@@ -1815,6 +1815,26 @@ def v6_decide(f, pick):
     return {"mode": "flip", "side": sd, "market": opp, "flip_label": label, "flip_price": price}
 
 
+def v6_matrix(f, pick):
+    """ตาราง ตาม/สวน/ข้าม (v6c · 28 พ.ย.): ใช้เฉพาะช่องที่ได้ผลทางเดียวกันทั้งครึ่งแรกและครึ่งหลังของข้อมูล
+    ทีมต่อ + เกราะ -> สวน (+24.2, z +2.19) · ทีมรอง/ต่ำ + ดาบ -> ตาม (+21.0 / +14.2) · ที่เหลือ -> ข้าม"""
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    sd = side_of(f, mk)
+    if sd is None or mk not in _PAIR_MK or any("ผิดปกติร้ายแรง" in x for x in pick.get("skip_reasons") or []):
+        return {"act": "skip", "market": None, "why": "ไม่เข้าเงื่อนไข"}
+    g, sw = guard_hits(f, pick), sword_hits(f, pick)
+    if sd == "FAV" and g:
+        opp = _PAIR_MK[mk]
+        try:
+            _, label = pick_label(None, f, opp)
+        except Exception:  # noqa
+            label = opp
+        return {"act": "fade", "market": opp, "label": label, "why": f"ทีมต่อที่ติดเกราะ {' '.join(g)} -> แทงสวน"}
+    if sd in ("DOG", "UNDER") and sw:
+        return {"act": "follow", "market": mk, "why": f"ฝั่ง{SIDE_TH[sd]}ที่มีดาบ {' '.join(sw)} -> แทงตาม"}
+    return {"act": "skip", "market": None, "why": "ไม่มีเกราะหรือดาบที่ชัดพอ -> ข้าม"}
+
+
 def side_record(history):
     """ผลที่ผ่านมาของไม้แต่ละฝั่ง (นับทุกไม้ที่ระบบเลือก รวมไม้ข้าม/กระดาษ) ใช้แทน "ความมั่นใจ" แบบเดิม"""
     acc = {k: [] for k in SIDE_TH}
@@ -1836,7 +1856,7 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb = [], [], []
+        v58, va, vb, vc = [], [], [], []
         for r in history:
             if r.get("status") != "settled" or not r.get("score"):
                 continue
@@ -1849,6 +1869,11 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mk)
                 if wm and wo:
                     v58.append((o[mk][1], p["price_win"], wo))
+            mx = p.get("v6c") or v6_matrix(f, p)
+            if mx.get("market") in o:
+                wm, wo = _mk_waters(f, mx["market"])
+                if wm and wo:
+                    vc.append((o[mx["market"]][1], wm, wo))
             d = p.get("v6") or v6_decide(f, p)
             if d["mode"] in ("keep", "flip") and d["market"] in o:
                 wm, wo = _mk_waters(f, d["market"])
@@ -1857,7 +1882,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc)}
     out["need"] = V6_TEST_N
     return out
 
@@ -1925,7 +1950,8 @@ def lab_summary(history, P):
     rows = []
     fmt = lambda x: {"n": x["n"], "w": x["w"], "l": x["l"], "profit": round(x["profit"], 2), "z": round(x["z"], 2)}
     v6 = v6_track(history)
-    for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)")):
+    for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)"),
+                  ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -2591,6 +2617,7 @@ def analyze_match(m, store):
         pass
     try:
         pick["v6"] = v6_decide(f, pick)
+        pick["v6c"] = v6_matrix(f, pick)
         sr = side_record(store.history)
         sd = side_of(f, pick.get("market", ""))
         if sd:
