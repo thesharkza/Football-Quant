@@ -285,6 +285,16 @@ def _hero(m, f, pick, res=None):
     elif v6.get("mode") == "keep":
         v6_box = (f'<div class="s-al v6"><div class="h">v6.0 (ทดลองคู่ขนาน)</div>'
                   f'<div class="d">เห็นด้วยกับไม้นี้ · ฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} เป็นฝั่งที่ทำกำไรมา</div></div>')
+    mx = pick.get("v6c") or {}
+    if not mx and hasattr(q, "v6_matrix"):           # รายงานที่วิเคราะห์ก่อนมีตาราง: คำนวณให้ตอนแสดง
+        try:
+            mx = q.v6_matrix(f, pick)
+        except Exception:  # noqa
+            mx = {}
+    if mx.get("act"):
+        t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(mx.get("label") or "")}', "skip": "<b>ข้าม</b>"}[mx["act"]]
+        v6_box += (f'<div class="s-al v6"><div class="h">ตาราง ตาม/สวน/ข้าม (ทดลอง)</div>'
+                   f'<div class="d">{t_} · {e(mx.get("why", ""))}</div></div>')
     pk = (f'<div class="s-pick {cls} s-rv" style="--dl:.25s"><div class="k">{"ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"}</div>'
           f'<div class="lb">{e(pick["label"])}</div>'
           f'<div class="row">{side_stat}{stats}</div>'
