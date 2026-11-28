@@ -1669,6 +1669,8 @@ GUARDS = {
            "why": "ราคาแฮนดิแคปกับราคา 1X2 มองทีมต่อไม่ตรงกัน แปลว่าตลาดเองก็ยังไม่มั่นใจทีมต่อ"},
     "G3": {"name": "แทงทีมต่อทั้งที่เส้นสูง/ต่ำลดลง", "level": "yel",
            "why": "เส้นสูง/ต่ำถูกลดลง แปลว่าตลาดคิดว่าจะยิงกันน้อย ทีมต่อจะชนะขาดได้ยากขึ้น"},
+    "G4": {"name": "แทงทีมต่อหลังเรตขยับเข้าทีมต่อแล้ว", "level": "yel", "from": "2026-11-29 01:00",
+           "why": "เรตขยับให้ทีมต่อต่อมากขึ้นแล้ว ราคาที่เหลือมักไม่คุ้ม (64 ไม้ 22-39, -19.2 หน่วย ทั้งครึ่งแรก/หลังติดลบ)"},
 }
 
 
@@ -1685,6 +1687,11 @@ def guard_hits(f, pick):
         out.append("G2")
     if "ou_move:down" in tags:
         out.append("G3")
+    try:
+        if f["fav_line_c"] - f["fav_line_o"] < 0:          # เรตทีมต่อลึกขึ้น (เช่น -0.5 -> -0.75)
+            out.append("G4")
+    except Exception:  # noqa
+        pass
     return out
 
 
@@ -1707,7 +1714,7 @@ def guard_track(history):
         it = (settle_all(r, *r["score"])[mk][1], p["price_win"], wo)
         for g in hits:
             acc[g]["all"].append(it)
-            if str(r.get("created", "")) >= GUARD_FROM:
+            if str(r.get("created", "")) >= GUARDS[g].get("from", GUARD_FROM):
                 acc[g]["fwd"].append(it)
     out = {}
     for g, d in acc.items():
@@ -1730,6 +1737,8 @@ SWORDS = {
            "why": "ค่าน้ำทีมรองลดลง = มีเงินไหลเข้าทีมรอง และระบบเลือกฝั่งเดียวกับเงิน"},
     "S3": {"name": "แทงทีมรองในบอลถ้วย",
            "why": "บอลถ้วยทีมต่อมักหมุนตัว/ไม่เต็มที่ ทีมรองเลยได้เปรียบกว่าที่ราคาบอก"},
+    "S4": {"name": "แทงทีมรองค่าน้ำสูง (≥ 0.97)", "from": "2026-11-29 01:00",
+           "why": "ทีมรองที่ได้ค่าน้ำเต็ม ราคาคุ้มกว่าปกติ (75 ไม้ 41-24, +16.3 หน่วย ทั้งครึ่งแรก/หลังเป็นบวก)"},
 }
 
 
@@ -1744,6 +1753,8 @@ def sword_hits(f, pick):
             out.append("S2")
         if f.get("ctx_type") == "cup" or f.get("continental") or "ctx:cup" in tags or "continental" in tags:
             out.append("S3")
+        if (pick.get("price_win") or 0) >= 0.97:
+            out.append("S4")
     return out
 
 
@@ -1766,7 +1777,7 @@ def sword_track(history):
         it = (settle_all(r, *r["score"])[mk][1], p["price_win"], wo)
         for g in hits:
             acc[g]["all"].append(it)
-            if str(r.get("created", "")) >= SWORD_FROM:
+            if str(r.get("created", "")) >= SWORDS[g].get("from", SWORD_FROM):
                 acc[g]["fwd"].append(it)
     out = {}
     for g, d in acc.items():
@@ -1822,7 +1833,8 @@ def v6_matrix(f, pick):
     sd = side_of(f, mk)
     if sd is None or mk not in _PAIR_MK or any("ผิดปกติร้ายแรง" in x for x in pick.get("skip_reasons") or []):
         return {"act": "skip", "market": None, "why": "ไม่เข้าเงื่อนไข"}
-    g, sw = guard_hits(f, pick), sword_hits(f, pick)
+    g = [x for x in guard_hits(f, pick) if x in ("G1", "G2", "G3")]   # ตารางล็อกตามที่ทดสอบไว้ 28 พ.ย.
+    sw = [x for x in sword_hits(f, pick) if x in ("S1", "S2", "S3")]
     if sd == "FAV" and g:
         opp = _PAIR_MK[mk]
         try:
@@ -1833,6 +1845,63 @@ def v6_matrix(f, pick):
     if sd in ("DOG", "UNDER") and sw:
         return {"act": "follow", "market": mk, "why": f"ฝั่ง{SIDE_TH[sd]}ที่มีดาบ {' '.join(sw)} -> แทงตาม"}
     return {"act": "skip", "market": None, "why": "ไม่มีเกราะหรือดาบที่ชัดพอ -> ข้าม"}
+
+
+def pick_mix(f, pick):
+    """ส่วนผสมของไม้: แยกองค์ประกอบทีละด้าน (ใช้จำแนกและเทียบผลในอดีต) -> {ด้าน: ค่า}"""
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    sd = side_of(f, mk)
+    if not sd:
+        return {}
+    c = {"ฝั่ง": SIDE_TH[sd]}
+    try:
+        if mk.startswith("HDP"):
+            dr = f.get("fav_drop_eq") if sd == "FAV" else f.get("dog_drop_eq")
+            if dr is not None:
+                c["เงิน"] = "เงินเข้าฝั่งที่แทง" if dr > 0.03 else "เงินออกจากฝั่งที่แทง" if dr < -0.03 else "เงินนิ่ง"
+            d = f["fav_line_c"] - f["fav_line_o"]
+            c["เรต"] = "เรตนิ่ง" if d == 0 else ("เรตขยับเข้าฝั่งที่แทง" if (d < 0) == (sd == "FAV") else "เรตขยับออกจากฝั่งที่แทง")
+            home = mk == "HDP_HOME"
+            mw, ow = f.get("home_wr5" if home else "away_wr5"), f.get("away_wr5" if home else "home_wr5")
+            if mw is not None and ow is not None:
+                c["ฟอร์ม"] = "ฟอร์มฝั่งที่แทงดีกว่า" if mw - ow >= 40 else "ฟอร์มฝั่งที่แทงแย่กว่า" if ow - mw >= 40 else "ฟอร์มพอกัน"
+            n = f.get("h2h_n") or 0
+            if n >= 3:
+                me = f.get("h2h_fav_w") if sd == "FAV" else f.get("h2h_dog_w")
+                op = f.get("h2h_dog_w") if sd == "FAV" else f.get("h2h_fav_w")
+                c["H2H"] = "ฝั่งที่แทงข่มทาง" if (me or 0) > (op or 0) else "ฝั่งที่แทงแพ้ทาง" if (op or 0) > (me or 0) else "H2H สูสี"
+        else:
+            sh = f.get("ou_shift") or 0
+            c["เรต"] = "เรตนิ่ง" if sh == 0 else ("เรตขยับเข้าฝั่งที่แทง" if (sh > 0) == (sd == "OVER") else "เรตขยับออกจากฝั่งที่แทง")
+            et, ou = f.get("exp_total"), f.get("ou_c")
+            if et is not None and ou:
+                agree = (et < ou - 0.3) if sd == "UNDER" else (et > ou + 0.3)
+                against = (et > ou + 0.3) if sd == "UNDER" else (et < ou - 0.3)
+                c["สถิติประตู"] = "สถิติเห็นด้วย" if agree else "สถิติแย้ง" if against else "สถิติกลางๆ"
+        w = pick.get("price_win") or 0
+        c["ค่าน้ำ"] = "ค่าน้ำต่ำ (< 0.85)" if w < 0.85 else "ค่าน้ำกลาง" if w < 0.97 else "ค่าน้ำสูง (≥ 0.97)"
+        c["รายการ"] = "บอลถ้วย" if (f.get("ctx_type") == "cup" or f.get("continental")) else "ลีก"
+    except Exception:  # noqa
+        pass
+    return c
+
+
+def mix_stats(history):
+    """ผลในอดีตของแต่ละส่วนผสม {(ด้าน, ค่า): stats}"""
+    acc = {}
+    for r in history:
+        if r.get("status") != "settled" or not r.get("score"):
+            continue
+        mk = r["pick"].get("market", "")
+        if mk[:2] not in ("HD", "OU"):
+            continue
+        wm, wo = _mk_waters(r["features"], mk)
+        if not wm or not wo:
+            continue
+        it = (settle_all(r, *r["score"])[mk][1], r["pick"]["price_win"], wo)
+        for kv in pick_mix(r["features"], r["pick"]).items():
+            acc.setdefault(kv, []).append(it)
+    return {k: _vs_noskill(v) for k, v in acc.items()}
 
 
 def side_record(history):
@@ -2618,6 +2687,10 @@ def analyze_match(m, store):
     try:
         pick["v6"] = v6_decide(f, pick)
         pick["v6c"] = v6_matrix(f, pick)
+        ms = mix_stats(store.history)
+        pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
+                                          for a in ("n", "w", "l", "profit", "z")}}
+                       if (k, v) in ms else {"k": k, "v": v, "n": 0} for k, v in pick_mix(f, pick).items()]
         sr = side_record(store.history)
         sd = side_of(f, pick.get("market", ""))
         if sd:
