@@ -184,6 +184,14 @@ STORY_CSS = """
 .s-al.v6 .h { color:var(--accent); }
 .s-al.v6 .d { font-size:13px; line-height:20px; color:var(--text-2); }
 .s-al.v6 .d b { color:var(--text); }
+.s-al.mixbox { margin-top:12px; background:var(--surface-2); border-color:var(--border); text-align:left; }
+.s-al.mixbox .h { color:var(--text-2); }
+.s-al.mixbox .mx { display:grid; grid-template-columns:64px minmax(0,1fr) auto; gap:8px; font-size:13px; line-height:22px;
+  border-bottom:1px solid var(--border); }
+.s-al.mixbox .mx:last-of-type { border-bottom:none; }
+.s-al.mixbox .mx .k { color:var(--text-3); } .s-al.mixbox .mx .v { color:var(--text); }
+.s-al.mixbox .mx span:last-child { font-family:"IBM Plex Mono", ui-monospace, monospace; text-align:right; }
+.s-al.mixbox .d { font-size:12px; color:var(--text-3); margin-top:4px; }
 .s-al .h { font-size:13px; line-height:20px; font-weight:600; }
 .s-al.red .h, .s-al.red li { color:var(--neg); }
 .s-al.yel .h, .s-al.yel li { color:var(--warn); }
