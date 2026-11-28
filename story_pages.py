@@ -295,6 +295,20 @@ def _hero(m, f, pick, res=None):
         t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(mx.get("label") or "")}', "skip": "<b>ข้าม</b>"}[mx["act"]]
         v6_box += (f'<div class="s-al v6"><div class="h">ตาราง ตาม/สวน/ข้าม (ทดลอง)</div>'
                    f'<div class="d">{t_} · {e(mx.get("why", ""))}</div></div>')
+    mix = pick.get("mix") or []
+    if not mix and hasattr(q, "pick_mix"):
+        mix = [{"k": k, "v": v, "n": 0} for k, v in q.pick_mix(f, pick).items()]
+    if mix:
+        rows_ = ""
+        for x in mix:
+            if x.get("n"):
+                c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+                st_ = f'<span class="{c_}">{x["w"]}-{x["l"]} {x["profit"]:+.1f}</span>'
+            else:
+                st_ = '<span class="s-mut">ยังไม่มีข้อมูล</span>'
+            rows_ += f'<div class="mx"><span class="k">{e(x["k"])}</span><span class="v">{e(x["v"])}</span>{st_}</div>'
+        v6_box += (f'<div class="s-al mixbox"><div class="h">ส่วนผสมของไม้นี้ · ผลที่ผ่านมาของแต่ละส่วน</div>{rows_}'
+                   f'<div class="d">ตัวเลข = ผลที่ผ่านมาของไม้ที่มีส่วนนั้น (ชนะ-แพ้ กำไรหน่วย) · ดูทีละส่วน ไม่ใช่ผลรวม</div></div>')
     pk = (f'<div class="s-pick {cls} s-rv" style="--dl:.25s"><div class="k">{"ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"}</div>'
           f'<div class="lb">{e(pick["label"])}</div>'
           f'<div class="row">{side_stat}{stats}</div>'
