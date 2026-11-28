@@ -1,1189 +1,1362 @@
 # -*- coding: utf-8 -*-
-"""Football Quant V5.9 — หน้าเว็บ Streamlit (ใช้ engine จาก football_quant_v58.py)"""
-import hmac
-import html as _html
-import json
-import os
-import tempfile
-import time
-
-import streamlit as st
-
-st.set_page_config(page_title="Football Quant", page_icon="⚽", layout="centered",
-                   initial_sidebar_state="collapsed")
-
-# ---- หน้าตรวจสอบระบบ: เปิดด้วยการเติม ?diag=1 ท้ายลิงก์ (ไม่แสดงข้อมูลลับ) ----
-if st.query_params.get("diag") == "1":
-    import platform
-    st.write("✓ เซิร์ฟเวอร์ Streamlit ทำงาน และส่งหน้านี้ถึงเบราว์เซอร์ได้")
-    st.write(f"Streamlit {st.__version__} · Python {platform.python_version()}")
-    try:
-        import football_quant_v58 as _q
-        st.write(f"✓ โหลดตัวคำนวณได้ (Rule {len(_q.RULES)} ข้อ)")
-    except Exception as _e:  # noqa
-        st.write(f"✕ โหลดตัวคำนวณไม่ได้: {str(_e)[:200]}")
-    st.write("ถ้าเห็นหน้านี้ แสดงว่าปัญหาอยู่ที่ส่วนหน้าตา/การแสดงผลของแอปหลัก ไม่ใช่เซิร์ฟเวอร์หรือเครือข่าย")
-    st.stop()
-
+"""ตัวสร้างหน้าเรื่องเล่า (visual story) ของแต่ละหน้าในแอป — ใช้ชิ้นส่วนจาก story.py"""
+import re
 import football_quant_v58 as q
-import dashboard as d
-import theme as _theme
-import backtest as bt
-import access
-import story as STORY
-import story_pages as SP
+import story as S
+from story import e, chip, chips, card, chapter, rv, bar, num, tipattr
 
-DATA_DIR = os.environ.get("QUANT_DATA_DIR", "quant_data")
-
-CSS = """
-<style>
-html, body, [class*="css"], .stMarkdown, button, input, textarea { font-family: -apple-system, BlinkMacSystemFont, 'Sukhumvit Set', 'Thonburi', 'Noto Sans Thai', 'Segoe UI', Tahoma, sans-serif !important; }
-.stApp { background: radial-gradient(900px 420px at 12% -8%, rgba(45,212,191,.14), transparent 60%),
-                     radial-gradient(800px 380px at 100% 0%, rgba(139,147,248,.13), transparent 55%),
-                     linear-gradient(180deg, #0b0f15 0%, #0b0f15 100%); }
-header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"],
-.stDeployButton, [data-testid="stStatusWidget"] { display: none !important; visibility: hidden !important; }
-.block-container { padding-top: 1.4rem; padding-bottom: 3rem; max-width: 1040px; }
-h1, h2, h3 { letter-spacing: -.01em; }
-
-.hero { display:flex; align-items:center; gap:14px; margin: 4px 0 18px; }
-.hero .logo { width:46px; height:46px; border-radius:14px; display:flex; align-items:center; justify-content:center;
-  font-size:24px; background: linear-gradient(135deg,#2dd4bf,#8b93f8); box-shadow: 0 8px 24px rgba(45,212,191,.35); }
-.hero .t { font-size:1.45rem; font-weight:700; line-height:1.1; }
-.hero .s { color:#a9b4c4; font-size:.86rem; margin-top:2px; }
-.pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:.72rem; font-weight:600;
-  background:rgba(45,212,191,.16); color:#2dd4bf; border:1px solid rgba(45,212,191,.3); margin-left:8px; vertical-align:middle; }
-
-.card { background: rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.09); border-radius:18px;
-  padding:16px 18px; margin: 12px 0; backdrop-filter: blur(6px); }
-.card h4 { margin:0 0 10px; font-size:.82rem; font-weight:600; color:#a9b4c4; letter-spacing:.06em; text-transform:uppercase; }
-.muted { color:#a9b4c4; font-size:.84rem; }
-
-.match { text-align:center; }
-.match .lg { color:#a9b4c4; font-size:.8rem; margin-bottom:10px; }
-.teams { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
-.team { flex:1; min-width:0; }
-.team .nm { font-size:1.15rem; font-weight:700; margin:4px 0 2px; }
-.team .tg { font-size:.74rem; color:#a9b4c4; }
-.team .rk { display:inline-block; font-size:.74rem; padding:1px 9px; border-radius:99px; background:rgba(255,255,255,.08); color:#a9b4c4; }
-.vs { align-self:center; font-weight:700; color:#7f8ba0; font-size:.9rem; padding:0 6px; }
-.fc { display:inline-flex; width:22px; height:22px; border-radius:50%; align-items:center; justify-content:center;
-  font-size:.68rem; font-weight:700; margin:6px 2px 0; color:#0b0f15; }
-.fc.w { background:#3ddc97; } .fc.d { background:#f5b942; } .fc.l { background:#ff6b6b; }
-
-.pick { position:relative; overflow:hidden; border-radius:22px; padding:22px 24px; margin:14px 0;
-  background: linear-gradient(135deg, #2dd4bf 0%, #2dd4bf 55%, #2dd4bf 120%); color:#042f2b;
-  box-shadow: 0 18px 50px rgba(45,212,191,.28); }
-.pick.low { background: linear-gradient(135deg, #3b4560 0%, #56627f 60%, #6b7aa0 120%); color:#e9eef5; box-shadow: 0 18px 50px rgba(80,95,130,.3); }
-.pick .top { display:flex; justify-content:space-between; align-items:center; }
-.pick .badge { font-size:.74rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; opacity:.85; }
-.pick .tier { font-size:.74rem; font-weight:700; padding:3px 11px; border-radius:99px; background:rgba(4,47,43,.16); }
-.pick.low .tier { background:rgba(255,255,255,.16); }
-.pick .lb { font-size:1.75rem; font-weight:700; line-height:1.2; margin:10px 0 4px; }
-.pick .sub { font-size:.86rem; opacity:.85; }
-.bar { height:8px; border-radius:99px; background:rgba(4,47,43,.2); margin:12px 0 4px; overflow:hidden; }
-.bar > div { height:100%; border-radius:99px; background:#042f2b; }
-.pick.low .bar { background:rgba(255,255,255,.2); } .pick.low .bar > div { background:#fff; }
-.flags { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; }
-.flag { font-size:.74rem; padding:3px 10px; border-radius:99px; background:rgba(4,47,43,.18); }
-.pick.low .flag { background:rgba(255,255,255,.14); }
-
-.grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
-.tile { background:rgba(255,255,255,.05); border-radius:14px; padding:12px 8px; text-align:center; }
-.tile .k { font-size:.72rem; color:#a9b4c4; } .tile .v { font-size:1.25rem; font-weight:700; margin:2px 0; } .tile .p { font-size:.74rem; color:#2dd4bf; }
-.row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid rgba(255,255,255,.06); font-size:.92rem; }
-.row:last-child { border-bottom:none; } .row .l { color:#9fb2cf; } .row .r { font-weight:600; text-align:right; }
-.up { color:#3ddc97; } .down { color:#ff6b6b; } .flat { color:#a9b4c4; }
-
-.sig { padding:10px 0; border-bottom:1px solid rgba(255,255,255,.06); }
-.sig:last-child { border-bottom:none; }
-.sig .h { display:flex; justify-content:space-between; gap:10px; font-size:.9rem; font-weight:600; }
-.sig .h .m { color:#2dd4bf; font-weight:500; font-size:.82rem; }
-.sig .b { height:5px; border-radius:99px; background:rgba(255,255,255,.08); margin:7px 0 5px; overflow:hidden; }
-.sig .b > div { height:100%; background:linear-gradient(90deg,#2dd4bf,#2dd4bf); border-radius:99px; }
-.sig .n { font-size:.8rem; color:#a9b4c4; line-height:1.45; }
-
-.chips { display:flex; flex-wrap:wrap; gap:7px; }
-.chip { font-size:.8rem; padding:4px 12px; border-radius:99px; background:rgba(139,147,248,.16); color:#8b93f8; border:1px solid rgba(139,147,248,.25); }
-.chip.ok { background:rgba(61,220,151,.14); color:#3ddc97; border-color:rgba(61,220,151,.3); }
-.chip.bad { background:rgba(255,107,107,.14); color:#ff6b6b; border-color:rgba(255,107,107,.3); }
-.chip.off { background:rgba(255,255,255,.05); color:#a9b4c4; border-color:rgba(255,255,255,.08); }
-ul.ev { margin:10px 0 0; padding-left:18px; color:#a9b4c4; font-size:.86rem; line-height:1.6; }
-
-.stat { background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:14px 10px; text-align:center; }
-.stat .v { font-size:1.45rem; font-weight:700; } .stat .k { font-size:.74rem; color:#a9b4c4; }
-.res { border-radius:16px; padding:14px 18px; margin:12px 0; font-weight:600; }
-.res.win { background:rgba(61,220,151,.14); border:1px solid rgba(61,220,151,.35); color:#3ddc97; }
-.res.lose { background:rgba(255,107,107,.13); border:1px solid rgba(255,107,107,.35); color:#ff6b6b; }
-.res.push { background:rgba(245,185,66,.12); border:1px solid rgba(245,185,66,.3); color:#f5b942; }
-.hist { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid rgba(255,255,255,.06); font-size:.88rem; }
-.hist:last-child { border-bottom:none; } .hist .a { min-width:0; } .hist .a small { color:#a9b4c4; display:block; }
-
-.stButton > button { width:100%; border-radius:14px; font-weight:600; padding:.65rem 1rem; border:1px solid rgba(255,255,255,.12); }
-.stButton > button[kind="primary"] { background:linear-gradient(135deg,#2dd4bf,#8b93f8); border:none; color:#fff;
-  box-shadow:0 10px 28px rgba(45,212,191,.28); }
-.stButton > button[kind="primary"]:hover { filter:brightness(1.08); }
-.stButton > button:disabled { opacity:.42; box-shadow:none !important; cursor:not-allowed; filter:none !important; }
-[data-testid="stFileUploader"] section { border:1.5px dashed rgba(45,212,191,.4); border-radius:16px; background:rgba(255,255,255,.03); }
-.stTabs [data-baseweb="tab-list"] { gap:6px; border-bottom:none; }
-.stTabs [data-baseweb="tab"] { border-radius:12px; padding:8px 14px; background:rgba(255,255,255,.04); }
-.stTabs [aria-selected="true"] { background:rgba(45,212,191,.18) !important; }
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display:none; }
-[data-testid="stExpander"] { border:1px solid rgba(255,255,255,.08); border-radius:14px; background:rgba(255,255,255,.03); }
-.tbl { overflow-x:auto; } .tbl table { width:100%; border-collapse:collapse; font-size:.82rem; }
-.tbl th { text-align:left; color:#a9b4c4; font-weight:600; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,.12); }
-.tbl td { padding:6px 8px; border-bottom:1px solid rgba(255,255,255,.06); }
-@media (max-width: 640px) { .pick .lb { font-size:1.4rem; } .grid3 { gap:6px; } .team .nm { font-size:1rem; } }
-</style>
-"""
-CSS = CSS.replace("</style>", d.CSS + bt.CSS + STORY.RUNTIME_CSS.replace(":host { display:block; }", "") + "</style>")
-CSS = CSS.replace("<style>", "<style>" + _theme.FONT_IMPORT, 1).replace("</style>", _theme.APP_CSS + "</style>")   # design system V2
-if st.query_params.get("plain") != "1":      # ?plain=1 = ปิดการตกแต่ง CSS (ไว้ทดสอบ)
-    st.markdown(CSS, unsafe_allow_html=True)
-
-
-# ---------------------------------------------------------------- เครื่องมือช่วย
-def esc(x):
-    return _html.escape(str(x))
-
-
-def secret(name):
-    try:
-        v = st.secrets[name]
-    except Exception:
-        v = os.environ.get(name)
-    if v is None:
-        return None
-    v = str(v).strip().strip('"').strip("'").strip()
-    return v or None
-
-
-for _k in ("SHEETS_URL", "SHEETS_TOKEN", "GITHUB_TOKEN", "GIST_ID"):          # ส่งค่าจาก Secrets ให้ตัวซิงก์ข้อมูล
-    _v = secret(_k)
-    if _v:
-        os.environ[_k] = _v
-
-
-def show(html_str, key, on_act=False):
-    """แสดงหน้าเรื่องเล่า (มีแอนิเมชัน/กราฟโต้ตอบ) · ถ้าเบราว์เซอร์/เวอร์ชันไม่รองรับ จะแสดงแบบนิ่งแทน"""
-    try:
-        return STORY.mount(html_str, key=key, on_act=on_act)
-    except Exception:  # noqa
-        st.markdown(html_str, unsafe_allow_html=True)
-        return None
-
-
-def cloud_warn():
-    rs = q.REMOTE_STATE
-    if rs.get("enabled") and rs.get("ok") is False:
-        st.warning(f"บันทึกในเครื่องแล้ว แต่ซิงก์ขึ้นคลาวด์ไม่สำเร็จ: {rs.get('error')}")
-
-
-def card(title, body):
-    st.markdown(f'<div class="card"><h4>{esc(title)}</h4>{body}</div>', unsafe_allow_html=True)
-
-
-def html_table(headers, rows):
-    th = "".join(f"<th>{esc(h)}</th>" for h in headers)
-    tr = "".join("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in r) + "</tr>" for r in rows)
-    return f'<div class="tbl"><table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table></div>'
-
-
-def chips_html(items):
-    return '<div class="chips">' + "".join(f'<span class="chip {c}">{esc(t)}</span>' for t, c in items) + "</div>"
-
-
-def form_chips(seq):
-    cls = {"W": "w", "D": "d", "L": "l"}
-    return "".join(f'<span class="fc {cls.get(c, "d")}">{esc(c)}</span>' for c in str(seq or "").upper())
-
-
-def market_th(mk, f):
-    return {"HDP_HOME": f"แฮนดิแคป {f['home']}", "HDP_AWAY": f"แฮนดิแคป {f['away']}", "OU_OVER": "สูง (Over)",
-            "OU_UNDER": "ต่ำ (Under)", "X12_HOME": f"1X2 {f['home']} ชนะ", "X12_AWAY": f"1X2 {f['away']} ชนะ"}.get(mk, mk)
-
-
-def arrow(v, eps=1e-9):
-    return ("up", "▲") if v > eps else (("down", "▼") if v < -eps else ("flat", "■"))
-
-
+GROUP_TH = {"flow": "การไหลของราคา", "price": "ราคาปัจจุบัน", "stats": "สถิติ", "context": "บริบท",
+            "table": "ตารางคะแนน", "override": "กฎเหนือกว่า"}
+PAIR = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
 CTX_LABELS = [("derby", "ดาร์บี้"), ("high_scoring_league", "ลีกประตูเยอะ"), ("high_draw_league", "ลีกเสมอสูง"),
               ("high_volatility", "ลีกผันผวนสูง"), ("cup_group_stage", "ถ้วยรอบแบ่งกลุ่ม"), ("knockout", "น็อคเอาต์"),
               ("continental_cup", "ถ้วยทวีป"), ("late_goal_tendency", "ยิงท้ายเกมสูง"),
               ("women_or_regional", "ฟุตบอลหญิง/ลีกรอง"), ("asian_cup", "ถ้วยเอเชีย")]
-TYPE_TH = {"league": "ลีก", "cup": "ถ้วย", "playoff": "เพลย์ออฟ"}
 
 
-# ---------------------------------------------------------------- รหัสผ่าน + หมดเวลาเมื่อไม่ได้ใช้งาน
-_pw = secret("APP_PASSWORD")
-try:
-    IDLE_SEC = 60 * max(1, int(secret("SESSION_MINUTES") or 10))
-except ValueError:
-    IDLE_SEC = 600
+def mth(mk, f):
+    return {"HDP_HOME": f"แฮนดิแคป {f['home']}", "HDP_AWAY": f"แฮนดิแคป {f['away']}", "OU_OVER": "สูง (Over)",
+            "OU_UNDER": "ต่ำ (Under)", "X12_HOME": f"1X2 {f['home']} ชนะ", "X12_AWAY": f"1X2 {f['away']} ชนะ"}.get(mk, mk)
 
 
-def _clear_token_param():
-    if "s" in st.query_params:
-        del st.query_params["s"]
+def base_of(mk):
+    return mk.replace("X12_", "HDP_") if str(mk).startswith("X12_") else mk
 
 
-def _auth_configured():
+def _fl(v):
     try:
-        return "auth" in st.secrets and bool(st.secrets["auth"].get("client_id"))
+        return q.fmt_line(v)
     except Exception:  # noqa
+        return f"{v:g}"
+
+
+def _wbar(w):
+    return max(0.04, min(1.0, (w - 0.6) / 0.7))
+
+
+def _delta(drop):
+    """drop = ค่าน้ำลดลงเท่าไร (+ = ลด = เงินเข้า)"""
+    if drop is None or abs(drop) < 0.005:
+        return chip("นิ่ง", "off")
+    return chip(f"{-drop:+.2f} {'เงินเข้า' if drop > 0 else 'เงินออก'}", "ok" if drop > 0 else "bad")
+
+
+def _src_tip(p):
+    return f"แหล่ง {p.get('source') or '-'} · {p.get('as_of') or '-'}"
+
+
+def _seq_count(seq):
+    s = str(seq or "").upper()
+    return s.count("W"), s.count("D"), s.count("L")
+
+
+# ============================================================================ หน้าผลวิเคราะห์
+def analysis_story(res, nav=True):
+    m, f, contribs, pick = res["m"], res["f"], res["contribs"] or [], res["pick"]
+    chs = [("ch-market", "ตลาด", _ch_market(f)), ("ch-flow", "เงินไหล", _ch_flow(f)), ("ch-score", "สกอร์", _ch_score(f)),
+           ("ch-rules", "Rule", _ch_rules(f, contribs, pick)), ("ch-form", "ฟอร์ม", _ch_form(m, f)),
+           ("ch-team", "ข้อมูลทีม", _ch_team(m, f)), ("ch-check", "ตรวจสอบ", _ch_check(res)),
+           ("ch-sum", "สรุป", _ch_summary(f, contribs, pick))]
+    chs = [(cid, sh, h.replace("@N@", str(i))) for i, (cid, sh, h) in enumerate(chs, 1)]
+    return S.story(chs, hero=_hero(m, f, pick, res), nav=nav)
+
+
+def analysis_document(res):
+    f = res["f"]
+    return S.document(f"{f['home']} vs {f['away']}", analysis_story(res),
+                      "Football Quant · รายงานวิเคราะห์ · ไม่ใช่คำแนะนำทางการเงิน ผลลัพธ์ไม่รับประกัน")
+
+
+# ---------------------------------------------------------------------------- ฉากเปิด
+def warn_level(w):
+    """จัดระดับคำเตือนจากการอ่านข้อมูล: red = ราคา/ข้อมูลผิดปกติ, yel = ต้องระวัง, "" = ข้อมูลทั่วไป"""
+    w = str(w)
+    if w.startswith("ตัดแถวออก"):                    # แถวที่อ่านผิดถูกตัดทิ้งไปแล้ว ไม่กระทบการคำนวณ -> ไม่ต้องเตือนบนการ์ด
+        return ""
+    if w.startswith("ร้ายแรง") or any(k in w for k in ("ผิดปกติ", "ค่าคอมมิชชันสูง", "ค่าต๋งสูง", "ดูแปลก", "เปลี่ยนฝั่ง", "กลับด้าน", "สลับเหย้า", "น่าจะอ่านผิด")):
+        return "red"
+    if any(k in w for k in ("ไม่ทำงาน", "ไม่พบ", "ตรวจรูป")):
+        return "yel"
+    return ""
+
+
+def _risk_items(f, contribs, pick):
+    """สิ่งที่ต้องระวัง (ใช้ทั้งการ์ดรวมและบทสรุป)"""
+    bm = base_of(pick["market"])
+    om = PAIR.get(bm)
+    opp = sorted([c for c in contribs if om and c["market"] == om], key=lambda c: -c["eff"])[:2]
+    risk = [f'มี Rule ที่ชี้อีกฝั่ง: {q.RULE_NAMES.get(c["rule"], c["rule"])} ({c["eff"]:+.2f}) — {c.get("note", "")}' for c in opp]
+    if pick.get("move_only"):
+        risk.append("ไม้นี้มาจากราคาที่ขยับอย่างเดียว ไม่มีอย่างอื่นช่วยยืนยัน (ระบบเลยลดคะแนนเหลือ 60%)")
+    risk += [x for x in (pick.get("skip_reasons") or []) if "ผิดปกติร้ายแรง" not in x]
+    return risk
+
+
+def _warn_book(w):
+    w = re.sub(r"^ร้ายแรง:\s*", "", str(w))
+    return re.split(r"\s+(?:แฮนดิแคป|1X2|สูง/ต่ำ)\s|:", w, maxsplit=1)[0].strip()
+
+
+def _same_book(a, b):
+    n = lambda x: re.sub(r"[^a-z0-9]", "", str(x).lower()).replace("1xet", "1xbet")
+    if not a or not b:
+        return False
+    if n(a) == n(b):
+        return True
+    try:
+        return q._book_key(a) == q._book_key(b)
+    except Exception:
         return False
 
 
-AUTH_ON = _auth_configured()
-ADMINS = access.admin_emails(secret)
-ROLE, EMAIL = "admin", None
-_GKEY = None
+def _sword_items(pick):
+    return [f'ดาบ {sd["id"]}: {sd["name"]} — ที่ผ่านมา {sd["w"]}-{sd["l"]} {sd["profit"]:+.2f} หน่วย · {sd["why"]}'
+            for sd in pick.get("swords") or []]
 
 
-def _hero(sub):
-    st.markdown('<div class="hero"><div class="logo">FQ</div><div><div class="t">Football Quant</div>'
-                f'<div class="s">{esc(sub)}</div></div></div>', unsafe_allow_html=True)
+def alerts(res):
+    """คืน (ผิดปกติ[แดง], ต้องระวัง[เหลือง]) สำหรับการ์ดรวม"""
+    m, f, pick = res["m"], res["f"], res["pick"]
+    warns = [str(w) for w in (res.get("warns") or [])]
+    red, yel = [], []
+    b = pick.get("best")
+    rw = [w for w in warns if warn_level(w) == "red"]
+    if b and any(_same_book(b["book"], _warn_book(w)) for w in rw):
+        red.append(f'ราคาดีสุดจาก {b["book"]} อาจอ่านรูปผิด — เช็คราคาบนเว็บอีกทีก่อนแทง')
+    if pick.get("verify_fail"):
+        red.append("เหย้า/เยือนอาจสลับกัน — เช็ครูปอีกที")
+    red += sorted(rw, key=lambda w: not w.startswith("ร้ายแรง"))
+    for gd in pick.get("guards") or []:                # เกาะป้องกันจากการวิเคราะห์ไม้ที่แพ้
+        t_ = (f'เกาะป้องกัน {gd["id"]}: {gd["name"]} — ที่ผ่านมา {gd["w"]}-{gd["l"]} {gd["profit"]:+.2f} หน่วย'
+              f' · {gd["why"]}')
+        (red if gd.get("level") == "red" else yel).insert(0, t_)
+    yel += _risk_items(f, res.get("contribs") or [], pick)
+    rs = m.get("research") or {}
+    yel += _disc_alerts(f, rs.get("discipline"))
+    if rs.get("confidence") == "low":
+        yel.append("ข้อมูลบริบทที่หามาได้ไม่ค่อยน่าเชื่อ")
+    if res.get("research_err"):
+        yel.append("หาข้อมูลบริบทไม่สำเร็จ (ใช้ค่าปกติแทน)")
+    yel += [w for w in warns if warn_level(w) == "yel"]
+    return red, yel
 
 
-if AUTH_ON:
-    # ---- ล็อกอินด้วย Google + สิทธิ์ 3 ระดับ (Admin / User / Local) ----
-    if not st.user.is_logged_in:
-        _hero("เข้าสู่ระบบด้วยบัญชี Google ที่ได้รับเชิญ")
-        if st.session_state.pop("idle_out", False):
-            st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาเข้าสู่ระบบใหม่")
-        st.button("เข้าสู่ระบบด้วย Google", type="primary", on_click=st.login)
-        st.stop()
-    EMAIL = access.norm(st.user.get("email"))
-    ROLE = access.role_of(EMAIL, ADMINS, access.load(DATA_DIR))
-    if ROLE is None:
-        _hero("บัญชีนี้ยังไม่ได้รับเชิญ")
-        st.warning(f"อีเมล {EMAIL or '(ไม่ทราบ)'} ยังไม่ได้รับเชิญให้ใช้งาน · ส่งอีเมลนี้ให้ผู้ดูแลระบบเพื่อขอสิทธิ์")
-        st.button("ออกจากระบบ", on_click=st.logout)
-        st.stop()
-    _GKEY = "g:" + EMAIL
-    if _GKEY in q.SESSIONS and not q.session_touch(_GKEY, IDLE_SEC):
-        st.session_state["idle_out"] = True       # หมดเวลา -> ออกจากระบบ ต้องล็อกอินใหม่
-        st.logout()
-        st.stop()
-    q.SESSIONS[_GKEY] = time.time()
-elif _pw:
-    # โทเค็นอยู่ในลิงก์ (?s=...) จึงรอดเมื่อมือถือพับแอป/เชื่อมต่อใหม่ แต่หมดอายุทันทีเมื่อเว้นว่างเกินเวลา
-    _tok = st.session_state.get("tok") or st.query_params.get("s")
-    if _tok and q.session_touch(_tok, IDLE_SEC):
-        st.session_state["tok"] = _tok
-        if st.query_params.get("s") != _tok:
-            st.query_params["s"] = _tok
-    else:
-        st.session_state.pop("tok", None)
-        _clear_token_param()
-        st.markdown('<div class="hero"><div class="logo">FQ</div><div><div class="t">Football Quant</div>'
-                    '<div class="s">กรุณาใส่รหัสผ่านเพื่อเข้าใช้งาน</div></div></div>', unsafe_allow_html=True)
-        if _tok:
-            st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาใส่รหัสผ่านใหม่")
-        entered = st.text_input("รหัสผ่าน", type="password", label_visibility="collapsed", placeholder="รหัสผ่าน")
-        if entered:
-            if hmac.compare_digest(str(entered), str(_pw)):
-                _new = q.session_new()
-                st.session_state["tok"] = _new
-                st.query_params["s"] = _new
-                st.rerun()
-            else:
-                st.error("รหัสผ่านไม่ถูกต้อง")
-        st.stop()
+def _alert_box(red, yel, top=3, grn=()):
+    if not red and not yel and not grn:
+        return ""
+    def blk(items, cls, title):
+        if not items:
+            return ""
+        li = "".join(f'<li class="{"b" if x.startswith(("ร้ายแรง", "เจ้าที่ให้ราคา", "เกาะป้องกัน", "ดาบ")) else ""}">{e(x)}</li>' for x in items[:top])
+        more = f'<li class="more">+ อีก {len(items) - top} ข้อ (ดูต่อในบทตรวจสอบ/สรุป)</li>' if len(items) > top else ""
+        return f'<div class="s-al {cls}"><div class="h">{title} ({len(items)})</div><ul>{li}{more}</ul></div>'
+    return ('<div class="s-alerts">' + blk(red, "red", "ระวังมาก: ข้อมูลแปลก / เสี่ยงสูง") + blk(yel, "yel", "ควรระวัง") + blk(list(grn), "grn", "จุดแข็งของไม้นี้ (ดาบ)") + "</div>")
 
 
-@st.fragment(run_every=15)
-def idle_guard():
-    """ตรวจเบื้องหลังทุก 15 วินาที: ถ้าเกินเวลาไม่ได้ใช้งาน ให้กลับหน้าเข้าสู่ระบบทันที (ไม่ต่ออายุเอง)"""
-    if not q.session_alive(_GKEY if AUTH_ON else st.session_state.get("tok"), IDLE_SEC):
-        st.rerun()
+def _disc_html(f, d):
+    """สถิติใบเหลือง/ใบแดง/ผู้ตัดสิน (จากการค้นบริบท)"""
+    if not d:
+        return '<div class="s-note">ใบเหลือง/ใบแดง: ค้นไม่พบข้อมูล</div>'
+    rows = []
+    if d.get("home_yellow_pg") is not None or d.get("away_yellow_pg") is not None:
+        fm = lambda v: "-" if v is None else f"{v:.1f}"
+        rows.append(("ใบเหลืองเฉลี่ย/นัด", f'{fm(d.get("home_yellow_pg"))} : {fm(d.get("away_yellow_pg"))}'))
+    if d.get("home_red_total") is not None or d.get("away_red_total") is not None:
+        fm = lambda v: "-" if v is None else f"{v:g}"
+        rows.append(("ใบแดงทั้งซีซัน", f'{fm(d.get("home_red_total"))} : {fm(d.get("away_red_total"))}'))
+    ref = d.get("referee")
+    rs_ = [f'เหลือง {d["referee_yellow_pg"]:.1f}' if d.get("referee_yellow_pg") is not None else "",
+           f'แดง {d["referee_red_pg"]:.2f}' if d.get("referee_red_pg") is not None else "",
+           f'จุดโทษ {d["referee_pen_pg"]:.2f}' if d.get("referee_pen_pg") is not None else ""]
+    rs_ = " · ".join(x for x in rs_ if x)
+    if ref or rs_:
+        rows.append(("ผู้ตัดสิน" + (f" {ref}" if ref else ""), (rs_ + " ต่อนัด") if rs_ else "ไม่พบสถิติ"))
+    for side, k in (("home", "suspended_home"), ("away", "suspended_away")):
+        if isinstance(d.get(k), list):
+            rows.append((f"ติดโทษแบน ({f[side]})", ", ".join(d[k]) if d[k] else "ไม่มี"))
+    if not rows:
+        return '<div class="s-note">ใบเหลือง/ใบแดง: ค้นไม่พบข้อมูล</div>'
+    return ('<div class="s-xs s-mut" style="margin-top:10px">วินัย (เหย้า : เยือน) · เก็บไว้ทดสอบ ยังไม่มีผลต่อการฟันธง</div>'
+            + "".join(f'<div class="s-kv"><span>{e(a)}</span><b>{e(b)}</b></div>' for a, b in rows))
 
 
-st.markdown('<div class="hero"><div class="logo">FQ</div><div><div class="t">Football Quant'
-            '<span class="pill">V5.9</span></div><div class="s">วิเคราะห์ราคาบอลอัตโนมัติ · ฟันธงเดี่ยว · เรียนรู้จากผลจริง</div></div></div>',
-            unsafe_allow_html=True)
-ss = st.session_state
-IS_ADMIN = ROLE == "admin"
-if not AUTH_ON and not _pw:
-    st.warning("! ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ (ไม่มี [auth] และไม่มี APP_PASSWORD ใน Secrets) — ทุกคนที่มีลิงก์เข้าใช้ได้เต็มสิทธิ์ Admin "
-               "รวมถึงใช้ API key ของคุณ ถ้าแอปนี้เปิดสาธารณะ ให้ตั้งค่าใน Secrets ทันที")
-if AUTH_ON:
-    idle_guard()
-    _acc = access.load(DATA_DIR)
-    _rem = access.remaining(EMAIL, ROLE, _acc)
-    _quota = "ไม่จำกัด" if _rem is None else f"เหลือ {_rem}/{access.limit_of(ROLE, _acc)} ครั้งวันนี้"
-    _c1, _c2 = st.columns([5, 1])
-    _c1.markdown(f'<div class="chips"><span class="chip">{esc(EMAIL)}</span><span class="chip ok">{access.ROLE_TH[ROLE]}</span>'
-                 f'<span class="chip">{esc(_quota)}</span></div>', unsafe_allow_html=True)
-    if _c2.button("ออกจากระบบ", key="logout"):
-        q.session_revoke(_GKEY)
-        st.logout()
-elif _pw:
-    idle_guard()
-    _c1, _c2 = st.columns([5, 1])
-    if _c2.button("ออกจากระบบ", key="logout"):
-        q.session_revoke(ss.get("tok"))
-        ss.pop("tok", None)
-        _clear_token_param()
-        st.rerun()
-
-
-# ---------------------------------------------------------------- ตัวประมวลผลหลัก
-def get_opts():
-    ctx = {k: bool(ss.get("opt_" + k)) for k, _ in CTX_LABELS}
-    return {"model": (ss.get("opt_model") or q.MODEL_IMAGES).strip(),
-            "model_ctx": (ss.get("opt_model_ctx") or q.MODEL_CONTEXT).strip(),
-            "model_clv": (ss.get("opt_model_clv") or q.MODEL_CLV).strip(),
-            "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
-            "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
-            "desp": ss.get("opt_desp") or "ไม่มี",
-            "team_news": bool(q.Store(DATA_DIR).params.get("team_news_enabled", False))}
-
-
-def make_result(m, opts, ext_warn=(), research_err=None, save=True):
-    m.pop("warnings", None)
-    m.pop("_need_research", None)
-    m, warns = q.validate_match(m)
-    ctx = m["context"]
-    ctx.update({k: True for k, v in opts["ctx"].items() if v})
-    if opts["desp"] != "ไม่มี":
-        ctx["desperation"] = "home" if opts["desp"] == "เจ้าบ้าน" else "away"
-    if opts["league_size"] > 0:
-        m["league_size"] = opts["league_size"]
-    if not m.get("id"):
-        m["id"] = q.slug(f"{m['home']}-vs-{m['away']}-{q.now_th('%Y%m%d-%H%M')}")
-    # เก็บสถานะการค้นบริบทไว้ในระเบียน (เดิมไม่เก็บ ทำให้ดูย้อนหลังไม่ได้ว่านัดไหนค้นไม่สำเร็จ)
-    m["research_status"] = ("ok" if m.get("research") else "missing") if research_err is None else f"error: {str(research_err)[:120]}"
-    store = q.Store(DATA_DIR)
-    f, contribs, pick = q.analyze_match(m, store)
-    crit = ["ร้ายแรง: " + x for x in (m.get("critical") or [])]
-    all_w = crit + list(ext_warn) + warns
-    saved = None
-    if save:
-        saved = q.record_prediction(store, m, f, contribs, pick, all_w)   # เก็บคำเตือนครบ (รวมร้ายแรง/จากการอ่านรูป) เพื่อเปิดรายงานย้อนหลังได้ตรงกัน
-    return {"m": m, "f": f, "contribs": contribs, "pick": pick, "warns": all_w,
-            "research_err": research_err, "saved": saved, "report": q.render_report(m, f, contribs, pick, store)}
-
-
-def run_research(m, opts, do_research=True, step=None):
-    """ค้นบริบทแมตช์ (+ข้อมูลทีมถ้าเปิดไว้) ใส่ลงใน m คืนข้อความผิดพลาดของการค้นบริบท (None = สำเร็จ)"""
-    m.pop("_need_research", None)
-    if not do_research:
-        return None
-    research_err = None
-    if step:
-        step("กำลังค้นหาข้อมูลบริบทแมตช์ (Google Search) ...")
-    try:
-        r, srcs, qs = q.research_context(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
-        q.apply_research(m, r, srcs, qs)
-    except SystemExit as e:
-        research_err = str(e.code)
-    except Exception as e:  # noqa
-        research_err = f"{type(e).__name__}: {str(e)[:150]}"
-    if opts.get("team_news"):
-        if step:
-            step("กำลังค้นข้อมูลทีม: xG/xGA, ตัวเจ็บ, บอลถ้วย, วันพัก ...")
-        try:
-            r2, srcs2, qs2 = q.research_team_news(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
-            q.apply_team_news(m, r2, srcs2, qs2)
-        except SystemExit as e:
-            m["team_news"] = {"error": str(e.code)}
-        except AttributeError:
-            m["team_news"] = {"error": "ไฟล์ football_quant_v58.py บน GitHub ยังเป็นรุ่นเก่า — อัปโหลดไฟล์รุ่นล่าสุดแล้วรีบูตแอป"}
-        except Exception as e:  # noqa  (ข้อมูลทีมเป็นส่วนเสริม ห้ามทำให้การวิเคราะห์ล้ม)
-            m["team_news"] = {"error": f"{type(e).__name__}: {str(e)[:150]}"}
-    return research_err
-
-
-def pipeline_job(job, blobs, opts, do_research, save):
-    """ขั้นตอนวิเคราะห์ทั้งหมด (รันในเธรดเบื้องหลัง ห้ามเรียกคำสั่งแสดงผลของ Streamlit) คืนผลลัพธ์หรือ raise"""
-    step = job["steps"].append
-    research_err = None
-    step("กำลังอ่านรูปด้วย Gemini ...")
-    with tempfile.TemporaryDirectory() as td:
-        paths = []
-        for i, (name, data) in enumerate(blobs, 1):
-            p = os.path.join(td, f"{i}_{os.path.basename(name)}")
-            with open(p, "wb") as fh:
-                fh.write(data)
-            paths.append(p)
-        m = q.extract_from_images(paths, opts["model"], opts["api_key"])
-    blobs.clear()                                   # ไม่เก็บรูปไว้ในหน่วยความจำ
-    ext_warn = m.pop("warnings", None) or []
-    # ตรวจราคาที่อ่านได้ก่อนค้นบริบท: ถ้าผิดปกติร้ายแรงจะหยุดไว้ก่อน ไม่เสียโควตา API ค้นบริบทไปฟรี ๆ
-    step("กำลังตรวจความสมเหตุสมผลของราคาที่อ่านได้ ...")
-    chk = json.loads(json.dumps(m))
-    chk.pop("warnings", None)
-    q.validate_match(chk)
-    if chk.get("critical"):
-        if do_research:
-            m["_need_research"] = True              # ค้นบริบทภายหลัง เมื่อผู้ใช้กดวิเคราะห์ต่อ/แก้ตัวเลขแล้ว
-        return {"_gate": True, "m": m, "ext_warn": ext_warn, "research_err": None,
-                "critical": chk["critical"], "save": save,
-                "match_json": json.dumps(m, ensure_ascii=False, indent=2, default=str)}
-    research_err = run_research(m, opts, do_research, step) if do_research else None
-    q._job_check()                                  # ถูกยกเลิก/หมดเวลา -> ไม่บันทึกผล
-    step("กำลังวิเคราะห์ราคาและฟันธง ...")
-    res = make_result(m, opts, ext_warn, research_err, save)
-    res["match_json"] = json.dumps({k: v for k, v in res["m"].items() if k != "warnings"}, ensure_ascii=False, indent=2, default=str)
-    return res
-
-
-JOB_OWNER = (_GKEY if AUTH_ON else st.session_state.get("tok")) or None
-
-
-def current_job():
-    """งานวิเคราะห์ของหน้านี้: จากรหัสในลิงก์ (?job=) หรืองานล่าสุดของผู้ใช้ (กู้คืนหลังหน้าเว็บหลุด/เปิดใหม่)"""
-    j = q.job_get(ss.get("job_id") or st.query_params.get("job"))
-    if j is None and JOB_OWNER:
-        j = q.job_latest(JOB_OWNER)
-    if j is not None and (j.get("dismissed") or (JOB_OWNER and j["owner"] not in (None, JOB_OWNER))):
-        return None                                  # ปิดไปแล้ว หรือเป็นงานของผู้ใช้อื่น
-    return j
-
-
-def dismiss_job():
-    jx = q.job_get(ss.get("job_id") or st.query_params.get("job"))
-    if jx and jx["status"] != "running":
-        jx["dismissed"] = True
-    ss.pop("job_id", None)
-    if "job" in st.query_params:
-        del st.query_params["job"]
-
-
-@st.fragment(run_every=2)
-def job_watch(jid):
-    """แสดงความคืบหน้าของงานเบื้องหลัง ตรวจทุก 2 วินาที เสร็จเมื่อไหร่โหลดผลทันที"""
-    j = q.job_get(jid)
-    if j is None or j["status"] != "running":
-        st.rerun()
-    sec = int(time.time() - j["started"])
-    steps = "".join(f'<div style="opacity:{1 if i == len(j["steps"]) - 1 else .55}">{"→" if i == len(j["steps"]) - 1 else "✓"} {esc(s_[2:].strip())}</div>'
-                    for i, s_ in enumerate(j["steps"]))
-    note = f'<div style="color:#f5b942;font-size:.85rem;margin-top:6px">! {esc(j["note"])}</div>' if j.get("note") else ""
-    st.markdown(f'<div class="card"><h4>กำลังวิเคราะห์เบื้องหลัง · {sec} วินาที (ไม่เกิน {q.JOB_MAX_SEC // 60} นาที)</h4>{steps}{note}'
-                '<div class="muted" style="margin-top:8px">ปกติใช้ 1–2 นาที · สลับไปแอปอื่นหรือปิดหน้าจอได้ งานยังเดินต่อบนเซิร์ฟเวอร์ กลับมาหน้านี้เมื่อไหร่ก็เห็นผล</div></div>',
-                unsafe_allow_html=True)
-    if st.button("✕ ยกเลิกการวิเคราะห์นี้", key=f"job_cancel_{jid}"):
-        j["cancelled"] = True                       # เธรดจะหยุดเองเมื่อคำขอที่ค้างอยู่จบ และไม่บันทึกผล · สิทธิ์ถูกคืนอัตโนมัติ
-        j["dismissed"] = True
-        ss.pop("job_id", None)
-        if "job" in st.query_params:
-            del st.query_params["job"]
-        st.rerun()
-
-
-_F_DEFAULTS = {"rank_off": "", "rank_home": None, "rank_away": None, "league_size": None, "verify": [], "verify_fail": False,
-               "fav_drop_adj": 0.0, "dog_drop_adj": 0.0, "value_ratio": None, "conflict": 0.0, "x12_pp": 0.0,
-               "hdp_shift_fav": 0.0, "has_ou": False, "form": None}
-
-
-def res_from_record(rec, store):
-    f = {**_F_DEFAULTS, **rec["features"]}
-    m = dict(rec.get("match") or {})
-    if not m:                                   # รายการเก่าที่ยังไม่ได้เก็บข้อมูลแมตช์ทั้งก้อน
-        m = {"context": {"type": f.get("ctx_type", "league"), "derby": f.get("derby"), "high_volatility": f.get("high_vol"),
-                         "high_scoring_league": f.get("high_scoring"), "cup_group_stage": f.get("cup_group"),
-                         "knockout": f.get("knockout"), "continental_cup": f.get("continental"),
-                         "high_draw_league": f.get("high_draw"), "late_goal_tendency": f.get("late_goal"),
-                         "desperation": f.get("desperation")}, "form": f.get("form")}
-    try:
-        report = q.render_report(m, f, rec["contribs"], rec["pick"], store)
-    except Exception:  # noqa
-        report = "(รายงานฉบับเต็มไม่พร้อมใช้งานสำหรับรายการเก่านี้)"
-    return {"m": m, "f": f, "contribs": rec["contribs"], "pick": rec["pick"], "warns": rec.get("warns", []),
-            "research_err": None, "saved": None, "report": report}
-
-
-# ---------------------------------------------------------------- แสดงผลลัพธ์
-def render_result(res, key="r"):
-    f = res["f"]
-    if res.get("saved"):
-        mid, ok = res["saved"]
-        if ok:
-            st.success("บันทึกสัญญาณแล้ว → ใส่ผลจริงที่แท็บ “บันทึกผล” หลังจบเกม")
-    show(SP.analysis_story(res), key=f"story_{key}")
-    st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
-                       file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
-    with st.expander("รายงานฉบับเต็ม (ข้อความ)"):
-        st.text(res["report"])
-    if res.get("saved"):
-        mid, ok = res["saved"]
-        if not ok:
-            st.warning("ไม่บันทึก: รายการนี้ถูกบันทึกผลไปแล้ว")
-        cloud_warn()
-
-
-# ---------------------------------------------------------------- แท็บ
-if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
-    _T = st.tabs(_tabs)
-    tab1, tab2, tab3, tab4, tab5 = _T[:5]
-    tab6 = _T[5] if AUTH_ON else None
-else:
-    tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
-
-# ================================================================ TAB 1
-def risk_banner(store_):
-    """แถบเตือนเมื่อถึงเพดานที่ตั้งไว้ (ไม้ที่ลงเงินจริงเท่านั้น)"""
-    rk = q.risk_status(store_.history, store_.params)
-    P_ = store_.params
-    if rk["day_hit"]:
-        st.error(f"ถึงเพดานขาดทุนวันนี้แล้ว ({rk['day']:+.2f} หน่วย · เพดาน −{float(P_['risk_day_limit']):.1f}) · แนะนำหยุดแทงเงินจริงวันนี้ "
-                 "(ยังวิเคราะห์และบันทึกเป็นไม้กระดาษได้)")
-    if rk["dd_hit"]:
-        st.error(f"ช่วงดิ่งถึงเพดานรวมแล้ว ({rk['dd']:+.2f} หน่วย · เพดาน −{float(P_['risk_dd_limit']):.1f}) · แนะนำพักเงินจริง "
-                 "แล้วเก็บข้อมูลเป็นไม้กระดาษจนกว่าจะกลับมาทบทวน")
-    elif rk.get("dd_pct") is not None and rk["dd_pct"] <= -0.30:
-        st.error(f"ตอนนี้ขาดทุนจากจุดสูงสุดไป {-rk['dd_pct']:.0%} ของทุนแล้ว ({rk['dd'] * rk['unit']:+,.0f} บาท จากทุน {rk['bank']:,.0f}) "
-                 "แม้จะยังไม่ถึงเพดานที่ตั้งไว้ · ควรลดเงินต่อไม้ หรือพักแทงเงินจริงก่อน")
-    return rk
-
-
-with tab1:
-    risk_banner(q.Store(DATA_DIR))
-    ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
-    files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
-                             type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
-                             key=f"uploader_{ss['up_ver']}")
-    if ss.pop("cleared_msg", False):
-        st.caption("ล้างรูปที่อัปโหลดออกแล้ว (ระบบไม่เก็บรูปไว้)")
-    t1, t2 = st.columns(2)
-    do_research = t1.toggle("ค้นหาบริบทแมตช์อัตโนมัติ", value=True, key="opt_research",
-                            help="ให้ Gemini ค้นหาข้อมูลจริงทาง Google Search (คิดค่าบริการตามจำนวนคำค้น)")
-    if IS_ADMIN:
-        do_save = t2.toggle("บันทึกสัญญาณลงประวัติ", value=True, key="opt_save")
-    else:
-        do_save = False                                 # User / Local ไม่บันทึกผลลงระบบ
-    quota_left = access.remaining(EMAIL, ROLE, access.load(DATA_DIR)) if AUTH_ON else None
-    if quota_left == 0:
-        st.markdown(f'<div class="res lose">ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()} (เที่ยงคืนเวลาไทย)</div>',
-                    unsafe_allow_html=True)
-    _running = (current_job() or {}).get("status") == "running"
-    go = st.button("วิเคราะห์อัตโนมัติ", type="primary", disabled=not files or quota_left == 0 or _running)
-    box = st.container()
-    opts = get_opts()
-    if go:
-        if not opts["api_key"]:
-            with box:
-                st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
-        elif AUTH_ON and not access.reserve(DATA_DIR, EMAIL, ROLE):
-            with box:
-                st.error(f"ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()}")
-        else:
-            dismiss_job()                            # งานก่อนหน้า (ถ้ามี) ไม่ต้องกู้คืนอีก
-            job = q.job_new(JOB_OWNER)
-            if AUTH_ON:
-                job["on_finish"] = lambda j_, e_=EMAIL, r_=ROLE: (access.refund(DATA_DIR, e_, r_) if j_["status"] == "error" else None)
-            q.job_start(job, pipeline_job, [(uf.name, uf.getvalue()) for uf in files], opts, do_research, do_save)
-            ss["job_id"] = job["id"]
-            st.query_params["job"] = job["id"]
-            ss.pop("res", None)
-            ss.pop("gate", None)
-            ss["up_ver"] += 1                 # ส่งรูปให้งานเบื้องหลังแล้ว -> เคลียร์รูปจากหน้าจอทันที
-            ss["cleared_msg"] = True
-            st.rerun()
-    job = current_job()
-    if job is not None:
-        if job["status"] == "running":
-            ss["job_id"] = job["id"]
-            with box:
-                job_watch(job["id"])
-        elif ss.get("job_seen") != job["id"]:      # โหลดผลครั้งเดียวต่อการเปิดหน้า (เปิดหน้าใหม่/เชื่อมต่อใหม่ = โหลดผลกลับมาให้)
-            ss["job_seen"] = job["id"]
-            ss["job_id"] = job["id"]
-            if job["status"] == "error":
-                ss["job_err"] = job["error"]
-            elif job["status"] == "gate":
-                ss["gate"] = job["result"]
-                ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
-            else:
-                ss["res"] = job["result"]
-                ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
-    if ss.get("job_err"):
-        with box:
-            st.error(ss["job_err"])
-            if st.button("ปิดข้อความ", key="job_err_close"):
-                ss.pop("job_err", None)
-                dismiss_job()
-                st.rerun()
-    if ss.get("gate"):
-        g = ss["gate"]
-        with box:
-            items = "".join(f"<li>{esc(x)}</li>" for x in g["critical"])
-            st.markdown(f'<div class="res lose">พบข้อมูลที่อาจอ่านผิดจากรูป ({len(g["critical"])} จุด) ระบบหยุดไว้ก่อนวิเคราะห์'
-                        f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{items}</ul></div>', unsafe_allow_html=True)
-            st.caption(("ตรวจตัวเลขในรูปเทียบกับข้อมูลที่อ่านได้ (เปิด “ตั้งค่าขั้นสูง” ด้านล่างเพื่อแก้ แล้วกด “วิเคราะห์ใหม่จากข้อมูลที่แก้ไข”) "
-                        if IS_ADMIN else "ตรวจตัวเลขในรูปอีกครั้ง ") + "หรือกดวิเคราะห์ต่อเพื่อดูผล (ไม่เสียสิทธิ์เพิ่ม) · "
-                       "ถ้าวิเคราะห์ต่อโดยไม่แก้ตัวเลข ไม้นี้จะถูก “ข้ามอัตโนมัติ” เป็นไม้เงา ไม่ควรลงเงิน"
-                       + (" · ระบบยังไม่ได้ค้นบริบท (ประหยัดโควตา API) จะค้นตอนกดวิเคราะห์ต่อ หรือหลังแก้ตัวเลขจนผ่านการตรวจ"
-                          if g["m"].get("_need_research") else ""))
-            g1, g2 = st.columns(2)
-            if g1.button("▶ วิเคราะห์ต่อ (ไม้นี้จะเป็นไม้เงา)", type="primary", key="gate_go"):
-                try:
-                    gm, rerr = json.loads(json.dumps(g["m"])), g["research_err"]
-                    if gm.get("_need_research"):
-                        with st.spinner("กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
-                            rerr = run_research(gm, get_opts())
-                    ss["res"] = make_result(gm, get_opts(), g["ext_warn"], rerr, g["save"])
-                    ss.pop("gate", None)
-                    dismiss_job()
-                    st.rerun()
-                except ValueError as e:
-                    st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
-            if g2.button("✕ ยกเลิก", key="gate_cancel"):
-                ss.pop("gate", None)
-                dismiss_job()
-                if AUTH_ON:
-                    access.refund(DATA_DIR, EMAIL, ROLE)      # ไม่ได้ผลวิเคราะห์ -> คืนสิทธิ์
-                st.rerun()
-    if ss.get("res"):
-        with box:
-            render_result(ss["res"], key="t1")
-
-    if not IS_ADMIN:
-        st.caption("ผลวิเคราะห์เป็นแบบจำลองเชิงสถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำทางการเงิน")
-        st.stop()                                     # User / Local: จบที่หน้าวิเคราะห์
-
-    with st.expander("ตั้งค่าขั้นสูง"):
-        mc1, mc2, mc3 = st.columns(3)
-        mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
-        mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
-        mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
-        if not q.get_api_key(secret):
-            st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
-        else:
-            st.caption("✓ พบ API key ใน Secrets แล้ว")
-        st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
-        cols = st.columns(2)
-        for i, (k, lb) in enumerate(CTX_LABELS):
-            cols[i % 2].checkbox(lb, key="opt_" + k)
-        c1, c2 = st.columns(2)
-        c1.number_input("จำนวนทีมในลีก (0 = ไม่ระบุ)", 0, 40, 0, key="opt_league_size")
-        c2.selectbox("ทีมที่หนีตาย/ลุ้นหนัก", ["ไม่มี", "เจ้าบ้าน", "ทีมเยือน"], key="opt_desp")
-        st.divider()
-        st.caption("แก้ไขข้อมูลแมตช์เอง แล้ววิเคราะห์ใหม่")
-        ss.setdefault("match_json", json.dumps(q.TEMPLATE, ensure_ascii=False, indent=2))
-        jf = st.file_uploader("หรือโหลดไฟล์ข้อมูลแมตช์", type=["json"], key="jsonfile")
-        if jf is not None and st.button("โหลดไฟล์ที่อัปโหลด"):
-            ss["match_json"] = jf.getvalue().decode("utf-8")
-            st.rerun()
-        st.text_area("ข้อมูลแมตช์", key="match_json", height=300, label_visibility="collapsed")
-        if st.button("วิเคราะห์ใหม่จากข้อมูลที่แก้ไข"):
-            try:
-                m2 = json.loads(ss["match_json"])
-                rerr = None
-                if m2.get("_need_research"):            # ข้ามการค้นบริบทไว้ตอนเจอราคาผิดปกติ -> ค้นตอนนี้ (ถ้าราคาที่แก้ผ่านแล้ว)
-                    chk2 = json.loads(json.dumps(m2))
-                    chk2.pop("warnings", None)
-                    q.validate_match(chk2)
-                    if not chk2.get("critical"):
-                        with st.spinner("ราคาผ่านการตรวจแล้ว กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
-                            rerr = run_research(m2, get_opts())
-                ss["res"] = make_result(m2, get_opts(), research_err=rerr, save=bool(ss.get("opt_save", True)))
-                ss.pop("gate", None)
-                dismiss_job()
-                st.rerun()
-            except json.JSONDecodeError as e:
-                st.error(f"รูปแบบข้อมูลไม่ถูกต้อง: {e}")
-            except ValueError as e:
-                st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
-
-# ================================================================ TAB 2
-with tab2:
-    store = q.Store(DATA_DIR)
-    if ss.get("settle_html"):
-        show(ss.pop("settle_html"), key="settle_res")
-        cloud_warn()
-    pend_list = [r for r in reversed(store.history) if r["status"] == "pending"]
-    pend = {r["id"]: r for r in pend_list}
-    if ss.get("settle_sel") not in pend:
-        ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
-    picked = show(SP.pending_cards(pend_list, ss["settle_sel"]), key="pend", on_act=True)
-    if picked and picked in pend and picked != ss["settle_sel"]:
-        ss["settle_sel"] = picked
-        st.rerun()
-    if pend:
-        rid = ss["settle_sel"]
-        rec = pend[rid]
-        fe = rec["features"]
-        st.markdown(f'<div class="fq"><div class="fq-sec">ใส่ผลจริง <small>{esc(fe["home"])} vs {esc(fe["away"])} · {esc(rec["pick"]["label"])}</small></div></div>',
-                    unsafe_allow_html=True)
-        c1, c2 = st.columns(2)
-        hg = c1.number_input(f"ประตู {fe['home']}", 0, 30, 0, key=f"hg_{rid}")
-        ag = c2.number_input(f"ประตู {fe['away']}", 0, 30, 0, key=f"ag_{rid}")
-        with st.expander("ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ" + (" · บันทึกแล้ว" if rec.get("clv") else "")):
-            pk_ = rec["pick"]
-            mk_ = pk_["market"]
-            if mk_.startswith("HDP") or mk_.startswith("OU"):
-                old_c = rec.get("clv") or {}
-                bk_ = (pk_.get("best") or {}).get("book")
-                st.caption(f"แคปตาราง{'แฮนดิแคป' if mk_.startswith('HDP') else 'สูง/ต่ำ'}ของคู่นี้ตอนใกล้เตะที่สุด (ราว 5–15 นาทีก่อนเตะ) แล้วส่งรูป "
-                           f"ระบบจะอ่านราคาปัจจุบันของ{('เจ้าเดิมที่ให้ราคาดีที่สุดตอนวิเคราะห์ (' + bk_ + ')') if bk_ else 'ทุกเจ้า'} "
-                           "แล้วคำนวณและบันทึก CLV ให้ทันที · CLV ไม่เปลี่ยนไม้และไม่เปลี่ยนการเรียนรู้")
-                if old_c and q.clv_suspect(rec):
-                    st.warning(f"ราคาปิดที่บันทึกไว้น่าสงสัย: {q.clv_suspect(rec)} · ไม่นับในสรุป CLV · ส่งรูปใหม่หรือแก้ตัวเลขเอง")
-                elif old_c:
-                    st.success(f"CLV ที่บันทึกไว้: {old_c.get('clv_best', old_c['clv']) * 100:+.2f}% ที่ราคาที่แทง "
-                               f"(ราคากลาง {old_c['clv'] * 100:+.2f}%) · ราคาปิด {old_c['line']:+.2f} @{old_c['w_mine']:.2f}/{old_c['w_other']:.2f}"
-                               + (f" · {old_c['source']}" if old_c.get("source") else "") + f" · {old_c.get('at', '')}")
-                up_ = st.file_uploader("รูปตารางราคาตอนใกล้เตะ", type=["png", "jpg", "jpeg", "webp"], key=f"clv_img_{rid}")
-                if up_ is not None and st.button("อ่านราคาและบันทึก CLV", key=f"clv_read_{rid}", type="primary"):
-                    o_ = get_opts()
-                    if not o_["api_key"]:
-                        st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY")
-                    else:
-                        try:
-                            with st.spinner("กำลังอ่านราคาจากรูป ..."):
-                                rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
-                            c_ = q.set_clv(store, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"])
-                            sus_ = q.clv_suspect(rec, c_) if c_ else None
-                            if sus_:
-                                st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
-                            if c_:
-                                st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
-                                           f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
-                                st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8]))
-                                cloud_warn()
-                            else:
-                                st.error("คำนวณ CLV ไม่ได้")
-                        except (ValueError, SystemExit) as ex_:
-                            st.error(str(ex_))
-                if st.checkbox("แก้ตัวเลขเอง (กรณีอ่านรูปผิด)", key=f"clv_man_{rid}"):
-                    if mk_.startswith("HDP"):
-                        tm_ = fe["home"] if mk_ == "HDP_HOME" else fe["away"]
-                        l0 = fe["line_c"] if mk_ == "HDP_HOME" else -fe["line_c"]
-                        mine0, oth0 = ((fe["fav_water_c"], fe["dog_water_c"]) if mk_ == fe["fav_hdp"] else (fe["dog_water_c"], fe["fav_water_c"]))
-                        l_lab = f"เรตของ {tm_} ตอนปิด"
-                    else:
-                        l0 = fe["ou_c"]
-                        mine0, oth0 = ((fe["over_water_c"], fe["under_water_c"]) if mk_ == "OU_OVER" else (fe["under_water_c"], fe["over_water_c"]))
-                        l_lab = "เส้นสูง/ต่ำตอนปิด"
-                    k1, k2, k3 = st.columns(3)
-                    cl_line = k1.number_input(l_lab, -10.0, 10.0, float(old_c.get("line", l0)), 0.25, format="%.2f", key=f"clv_l_{rid}")
-                    cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"clv_m_{rid}")
-                    cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"clv_o_{rid}")
-                    if st.button("บันทึกราคาปิด", key=f"clv_go_{rid}"):
-                        c_ = q.set_clv(store, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
-                        if c_:
-                            st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
-                            cloud_warn()
-                        else:
-                            st.error("คำนวณ CLV ไม่ได้ ตรวจตัวเลขอีกครั้ง")
-            else:
-                st.caption("ไม้ตลาด 1X2 ยังไม่รองรับ CLV")
-        paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
-                             value=bool(rec.get("paper", store.params.get("risk_paper_default", False))), key=f"paper_{rid}")
-        if st.button("✓ บันทึกผลจริง & ให้ระบบเรียนรู้", type="primary"):
-            rec["paper"] = bool(paper_)
-            outcomes, r, pf, changes, new = q.do_settle(store, rec, int(hg), int(ag))
-            ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [])
-            ss.pop("settle_sel", None)
-            st.rerun()
-        with st.expander("ลบรายการนี้ (ถ้าไม่ต้องการ)"):
-            sure = st.checkbox("ยืนยันลบรายการที่เลือกอยู่", key=f"del_{rid}")
-            if st.button("ลบรายการนี้", disabled=not sure):
-                q.delete_records(store, [rid])
-                ss.pop("settle_sel", None)
-                st.rerun()
-        render_result(res_from_record(rec, store), key="t2")
-
-    # ---------------- แก้ไข/ยกเลิกผลที่ใส่ผิด ----------------
-    st.markdown('<div class="fq"><div class="fq-sec">แก้ไขผลที่ใส่ผิด <small>แก้สกอร์แล้วระบบคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด</small></div></div>',
-                unsafe_allow_html=True)
-    em = ss.pop("edit_msg", None)
-    if em:
-        show(SP.edit_message(em), key="edit_msg")
-        cloud_warn()
-    done_recs = [r for r in reversed(store.history) if r["status"] == "settled"]
-    if not done_recs:
-        st.caption("ยังไม่มีรายการที่บันทึกผลแล้ว")
-    else:
-        eid = st.selectbox("เลือกรายการที่ต้องการแก้", [r["id"] for r in done_recs], key="edit_sel",
-                           format_func=lambda i: next(f"{r['features']['home']} {r['score'][0]}-{r['score'][1]} {r['features']['away']}"
-                                                      + (" (เคยแก้ไข)" if r.get("edits") else "") for r in done_recs if r["id"] == i))
-        er = next(r for r in done_recs if r["id"] == eid)
-        fe = er["features"]
-        show(SP.record_card(er), key="rec_card")
-        c1, c2 = st.columns(2)
-        ehg = c1.number_input(f"ประตู {fe['home']} (ที่ถูกต้อง)", 0, 30, int(er["score"][0]), key=f"ed_hg_{eid}")
-        eag = c2.number_input(f"ประตู {fe['away']} (ที่ถูกต้อง)", 0, 30, int(er["score"][1]), key=f"ed_ag_{eid}")
-        changed = (int(ehg), int(eag)) != tuple(er["score"])
-        sure = st.checkbox("ยืนยัน: ระบบจะคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด (ผลลัพธ์เท่ากับใส่สกอร์ที่ถูกตั้งแต่แรก)", key=f"ed_ok_{eid}")
-        b1, b2 = st.columns(2)
-        if b1.button("บันทึกการแก้ไขสกอร์", type="primary", disabled=not (sure and changed)):
-            with st.spinner("กำลังคำนวณการเรียนรู้ใหม่จากประวัติทั้งหมด (ประมาณ 10-20 วินาที) ..."):
-                r_ = q.edit_result(store, eid, int(ehg), int(eag))
-            ss["edit_msg"] = {"kind": "edit", "title": f"{fe['home']} vs {fe['away']}", **r_}
-            st.rerun()
-        if b2.button("↩ ยกเลิกผลนี้ (กลับเป็นรอผล)", disabled=not sure):
-            with st.spinner("กำลังยกเลิกผลและคำนวณการเรียนรู้ใหม่ (ประมาณ 10-20 วินาที) ..."):
-                r_ = q.revert_result(store, eid)
-            ss["edit_msg"] = {"kind": "revert", "title": f"{fe['home']} vs {fe['away']}", **r_}
-            st.rerun()
-        if not changed:
-            st.caption("แก้ตัวเลขสกอร์ให้ต่างจากที่บันทึกไว้ ปุ่มบันทึกจึงจะใช้งานได้")
-
-# ================================================================ TAB 3
-def _data_stamp():
-    """ลายเซ็นของไฟล์ข้อมูล (เวลาแก้ไข + ขนาด) เปลี่ยนเมื่อมีการบันทึกผล/แก้ไขจากเครื่องใดก็ได้"""
+def _disc_alerts(f, d):
     out = []
-    for fn in ("history.json", "state.json"):
-        try:
-            s_ = os.stat(os.path.join(DATA_DIR, fn))
-            out.append((s_.st_mtime_ns, s_.st_size))
-        except OSError:
-            out.append(None)
-    return tuple(out)
+    if not d:
+        return out
+    ry, rr = d.get("referee_yellow_pg"), d.get("referee_red_pg")
+    if (ry is not None and ry >= 5.0) or (rr is not None and rr >= 0.25):
+        out.append("กรรมการนัดนี้แจกใบบ่อย (" + " · ".join(x for x in (f"เหลือง {ry:.1f}/นัด" if ry is not None else "",
+                                                             f"แดง {rr:.2f}/นัด" if rr is not None else "") if x)
+                   + ") เกมอาจพลิกเพราะใบแดง/จุดโทษ")
+    for side, k in (("home", "suspended_home"), ("away", "suspended_away")):
+        if d.get(k):
+            out.append(f"{f[side]} มีคนติดแบน {len(d[k])} คน: " + ", ".join(d[k][:3]))
+    return out
 
 
-@st.fragment(run_every=10)
-def stats_live():
-    """หน้าสถิติแบบ realtime: ตรวจทุก 10 วินาที ถ้ามีผลใหม่ (จากเครื่องใดก็ได้) จะคำนวณกราฟใหม่ทันที"""
-    stamp = _data_stamp()
-    cache = ss.get("_stats_live")
-    if not cache or cache["stamp"] != stamp:
-        st_ = q.Store(DATA_DIR)
-        n_done = sum(1 for r in st_.history if r.get("status") == "settled")
-        html_ = SP.stats_story(st_.state, st_.history, st_.params)
-        if cache and n_done != cache["n"]:
-            st.toast(f"มีผลใหม่ อัปเดตสถิติแล้ว ({n_done} นัด)")
-        cache = {"stamp": stamp, "html": html_, "n": n_done, "at": q.now_th("%H:%M:%S")}
-        ss["_stats_live"] = cache
-    st.caption(f"อัปเดตอัตโนมัติ · ข้อมูลล่าสุดเมื่อ {cache['at']} · ตรวจผลใหม่ทุก 10 วินาที")
-    show(cache["html"], key="stats")
+def _hero(m, f, pick, res=None):
+    fm = m.get("form") or {}
+    rs = m.get("research") or {}
 
+    def team(side):
+        x = fm.get(side) or {}
+        rk = f.get("rank_home") if side == "home" else f.get("rank_away")
+        rr = (f.get("rank_raw") or {}).get(side) if f.get("rank_off") else None
+        sub = ("เจ้าบ้าน" if side == "home" else "ทีมเยือน") + (f" · อันดับ {rk:g}" if isinstance(rk, (int, float)) else
+                                                               f" · อันดับ {rr:g} (ไม่ใช้)" if isinstance(rr, (int, float)) else "")
+        fav = chip("ทีมต่อ", "acc") if f["fav"] == side else chip("ทีมรอง", "off")
+        return (f'<div class="s-team"><div class="s-chips" style="justify-content:center">{fav}</div>'
+                f'<div class="nm">{e(f[side])}</div><div class="sub">{e(sub)}</div>{S.dots(x.get("seq"))}</div>')
 
-with tab3:
-    store = q.Store(DATA_DIR)
-    S = store.state
-    rk_ = risk_banner(store)
-    with st.expander("v6.0 ทดลองคู่ขนาน: เทียบกับระบบปัจจุบัน (v5.8)", expanded=True):
-        v6t = q.v6_track(store.history)
-        def _r(x):
-            return f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย" if x["n"] else "-"
-        st.markdown(html_table(["", "v5.8 (ไม้เงินจริงตอนนี้)", "v6 แบบข้าม (ข้ามสูง/ทีมต่อ)", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)",
-                                "v6 ตาราง ตาม/สวน/ข้าม"],
-                               [["หลังเริ่มทดลอง (ของจริง)", _r(v6t["fwd"]["v58"]), _r(v6t["fwd"]["v6a"]), _r(v6t["fwd"]["v6b"]), _r(v6t["fwd"]["v6c"])],
-                                ["ไม้", v6t["fwd"]["v58"]["n"], v6t["fwd"]["v6a"]["n"], v6t["fwd"]["v6b"]["n"], v6t["fwd"]["v6c"]["n"]],
-                                ["ย้อนหลังทั้งหมด (ข้อมูลที่ใช้คิด v6)", _r(v6t["all"]["v58"]), _r(v6t["all"]["v6a"]), _r(v6t["all"]["v6b"]),
-                                 _r(v6t["all"]["v6c"])]]),
-                    unsafe_allow_html=True)
-        nf = v6t["fwd"]["v6b"]["n"]
-        st.caption(f"v6 ใช้ Rule คัดนัดเหมือนเดิม แต่ไม่แทงฝั่งสูง/ทีมต่อ (ที่ผ่านมาขาดทุนทั้งครึ่งแรกและครึ่งหลัง) · "
-                   f"ยังไม่ใช้กับเงินจริง เก็บผลมาแล้ว {nf}/{v6t['need']} ไม้ · ครบแล้วค่อยตัดสินใจว่าจะสลับไปใช้ v6 ไหม · "
-                   "แถวย้อนหลังดูดีเกินจริงเพราะเป็นข้อมูลชุดที่ใช้คิด v6 เอง ให้ดูแถวบนเป็นหลัก")
-    with st.expander("ห้องทดลอง: ทุกการทดลองในที่เดียว"):
-        lab_ = q.lab_summary(store.history, store.params)
-        f_ = lambda x: f"{x['w']}-{x['l']} {x['profit']:+.2f} (z {x['z']:+.2f})" if x and x.get("n") else "-"
-        st.markdown(html_table(["การทดลอง", "ทำอะไร / เทียบกับอะไร", "ย้อนหลังทั้งหมด", "หลังเริ่มทดลอง (ของจริง)", "ความคืบหน้า", "สถานะ"],
-                               [[x["name"], x["what"], f_(x["all"]), f_(x["fwd"]), x["prog"], x["status"]] for x in lab_]),
-                    unsafe_allow_html=True)
-        st.caption("กติกาเดียวกันทุกการทดลอง: ไม่เปลี่ยนไม้จริงจนกว่าผล “หลังเริ่มทดลอง” จะครบตามจำนวนและชัดว่าไม่ใช่ดวง · "
-                   "ช่อง “ย้อนหลังทั้งหมด” เป็นข้อมูลชุดที่ใช้คิดการทดลองนั้นเอง จึงมักดูดีเกินจริง · "
-                   "z ≥ +2 หรือ ≤ −2 = ชัดว่าไม่ใช่แค่ดวง")
-    stats_live()
-    with st.expander("คุมความเสี่ยง: ทุน · หน่วย · เพดานขาดทุน · ไม้กระดาษ"):
-        P0 = store.params
-        r1, r2 = st.columns(2)
-        n_bank = r1.number_input("ทุนทั้งหมด (บาท) · 0 = ไม่ระบุ", 0.0, 1e9, float(P0.get("risk_bankroll", 0.0)), 100.0, key="rk_bank")
-        n_unit = r2.number_input("1 หน่วย = กี่บาท · 0 = ไม่ระบุ", 0.0, 1e8, float(P0.get("risk_unit", 0.0)), 10.0, key="rk_unit")
-        r3, r4 = st.columns(2)
-        n_day = r3.number_input("เพดานขาดทุนต่อวัน (หน่วย) · 0 = ปิด", 0.0, 100.0, float(P0.get("risk_day_limit", 5.0)), 0.5, key="rk_day")
-        n_dd = r4.number_input("เพดานช่วงดิ่งรวม (หน่วย) · 0 = ปิด", 0.0, 500.0, float(P0.get("risk_dd_limit", 40.0)), 1.0, key="rk_dd")
-        n_pp = st.toggle("ติ๊ก “ไม้กระดาษ” ไว้เป็นค่าเริ่มต้นตอนบันทึกผล (สำหรับช่วงพักเงินจริง)", value=bool(P0.get("risk_paper_default", False)), key="rk_pp")
-        if n_unit and n_bank:
-            st.caption(f"1 หน่วย = {n_unit / n_bank:.2%} ของทุน · ช่วงดิ่ง 60 หน่วย (กรณีแย่ที่จำลองไว้) = {60 * n_unit / n_bank:.0%} ของทุน"
-                       + (" · แนะนำไม่เกิน 1% ต่อหน่วย" if n_unit / n_bank > 0.01 else ""))
-        if n_bank:
-            st.caption(f"แนะนำ 1 หน่วย ไม่เกิน 1-2% ของทุน = {n_bank * 0.01:,.0f}-{n_bank * 0.02:,.0f} บาท "
-                       "(ช่วง 3 สัปดาห์แรกของเดือนนี้ขาดทุนต่อเนื่อง ~11 หน่วย ถ้าหน่วยใหญ่เกิน ทุนจะหมดก่อนเห็นผลจริง)")
-        if n_unit and n_bank:                        # เพดานที่ตั้งเป็น "หน่วย" ต้องไม่เกินทุน ไม่เช่นนั้นทุนหมดก่อนระบบเตือน
-            cf = []
-            if n_dd and n_dd * n_unit > n_bank:
-                cf.append(f"เพดานช่วงดิ่ง {n_dd:g} หน่วย = {n_dd * n_unit:,.0f} บาท มากกว่าทุน {n_bank:,.0f} บาท "
-                          f"(ควรไม่เกิน {n_bank * 0.3 / n_unit:.0f} หน่วย = 30% ของทุน)")
-            if n_day and n_day * n_unit > n_bank * 0.2:
-                cf.append(f"เพดานต่อวัน {n_day:g} หน่วย = {n_day * n_unit:,.0f} บาท = {n_day * n_unit / n_bank:.0%} ของทุนในวันเดียว")
-            if cf:
-                st.warning("ค่าที่ตั้งไม่เข้ากับทุน: " + " · ".join(cf) + " — ทุนอาจหมดก่อนระบบจะเตือน")
-        if st.button("บันทึกการตั้งค่าความเสี่ยง", key="rk_save"):
-            store.state["params"].update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
-                                          "risk_dd_limit": float(n_dd), "risk_paper_default": bool(n_pp)})
-            store.save()
-            st.success("บันทึกแล้ว")
-            cloud_warn()
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("กำไรเงินจริง (หน่วย)", f"{rk_['cum']:+.2f}", f"{rk_['cum_money']:+,.0f} บาท" if "cum_money" in rk_ else None)
-        m2.metric("ช่วงดิ่งตอนนี้ (หน่วย)", f"{rk_['dd']:+.2f}", f"{rk_['dd_pct']:+.1%} ของทุน" if "dd_pct" in rk_ else None)
-        m3.metric("วันนี้ (หน่วย)", f"{rk_['day']:+.2f}", f"{rk_['day_n']} ไม้")
-        m4.metric("ไม้กระดาษ", f"{rk_['paper_n']}")
-        st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
-    with st.expander("ตั้งค่าระบบ: สถานะ “ข้าม” และการแช่แข็งน้ำหนัก Rule"):
-        P0 = store.params
-        a1, a2 = st.columns(2)
-        n_skip = a1.toggle("เปิดสถานะ “ข้าม” เมื่อสัญญาณอ่อน/ขัดกัน", value=bool(P0["skip_enabled"]), key="cfg_skip")
-        n_frz = a2.toggle("แช่แข็งน้ำหนัก Rule (เรียนรู้เบื้องหลัง)", value=bool(P0["freeze_weights"]), key="cfg_frz")
-        b1, b2 = st.columns(2)
-        n_min = b1.number_input("ข้ามเมื่อคะแนนต่ำกว่า", 0.0, 10.0, float(P0["skip_min_strength"]), 0.1, key="cfg_min")
-        n_cf = b2.number_input("ข้ามเมื่อฝั่งตรงข้ามได้คะแนน ≥ (สัดส่วนของฝั่งที่เลือก)", 0.1, 1.0, float(P0["skip_conflict"]), 0.05, key="cfg_cf")
-        c1_, c2_ = st.columns(2)
-        n_mv = c1_.checkbox("ข้ามเมื่อสัญญาณมาจากการไหลของราคาล้วน", value=bool(P0["skip_move_only"]), key="cfg_mv")
-        n_vf = c2_.checkbox("ข้ามเมื่อตรวจเหย้า/เยือนไม่ผ่าน", value=bool(P0["skip_verify_fail"]), key="cfg_vf")
-        g1_, g2_ = st.columns([3, 2])
-        n_gate = g1_.toggle("ตัวกรองช่วงคะแนน: งดลงทุนเมื่อประเภทไม้ × ช่วงคะแนนนั้นชนะต่ำกว่าจุดคุ้มทุนหรือขาดทุน",
-                            value=bool(P0.get("gate_enabled", True)), key="cfg_gate")
-        n_gmin = g2_.number_input("ตัดสินเมื่อช่วงนั้นมีอย่างน้อย (ไม้)", 5, 200, int(P0.get("gate_min_n", 20)), key="cfg_gmin")
-        n_tn = st.toggle("ค้นข่าวทีม (xG/ตัวเจ็บ/วันพัก) ทุกการวิเคราะห์ · ใช้โควตา Gemini เพิ่มราว 1 เท่า และยังไม่มีผลต่อการฟันธง",
-                         value=bool(P0.get("team_news_enabled", False)), key="cfg_tn")
-        n_cupr = st.toggle("บอลถ้วยรอบแบ่งกลุ่ม: ไม่ใช้อันดับตารางด้วย (ถ้าปิด จะใช้อันดับได้ เพราะสองทีมอยู่กลุ่มเดียวกัน · "
-                           "รอบน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร ไม่ใช้อันดับอยู่แล้ว)",
-                           value=bool(P0.get("cup_rank_off_all", False)), key="cfg_cupr")
-        n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
-                           value=bool(P0.get("lock_unlocks", True)), key="cfg_lock")
-        if st.button("บันทึกการตั้งค่า", key="cfg_save"):
-            store.state.setdefault("params", {}).update({"skip_enabled": n_skip, "freeze_weights": n_frz,
-                                                         "skip_min_strength": float(n_min), "skip_conflict": float(n_cf),
-                                                         "skip_move_only": n_mv, "skip_verify_fail": n_vf, "lock_unlocks": n_lock,
-                                                         "gate_enabled": n_gate, "gate_min_n": int(n_gmin),
-                                                         "team_news_enabled": n_tn, "cup_rank_off_all": n_cupr})
-            if n_frz:
-                q.weight_key(store)                # สร้างน้ำหนักเงาจากน้ำหนักปัจจุบัน
-            store.save()
-            st.success("บันทึกแล้ว · มีผลกับการวิเคราะห์ครั้งถัดไป (ไม้ที่บันทึกไว้แล้วไม่เปลี่ยน)")
-            cloud_warn()
-        st.caption("การตั้งค่าเหล่านี้ไม่เปลี่ยนไม้ที่ระบบเลือก แค่ติดป้าย “ข้าม” ให้ไม้ที่ไม่ผ่านเกณฑ์ และนับแยกในสถิติ")
-        ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "shadow" and v.get("ready"))
-        st.markdown("**อนุมัติ Rule ที่ผ่านเกณฑ์**")
-        if not ready_:
-            st.caption("ยังไม่มี Rule เงาที่ผ่านเกณฑ์ · เมื่อมี จะขึ้นที่นี่ให้อนุมัติทีละข้อ (Rule ที่อนุมัติแล้วจะมีผลต่อการฟันธงนัดถัดไป)")
+    comp = rs.get("competition") or f.get("league") or ""
+    skip = pick.get("skip")
+    tier = pick.get("tier", "ต่ำ")
+    lv = {"ต่ำ": 1, "กลาง": 2, "สูง": 3}.get(tier, 1)
+    cls = "skip" if skip else ("low" if tier == "ต่ำ" else "")
+    lvl = "".join(f'<i class="{"on" if i < lv else ""}" style="height:{14 + 12 * i}px;--dl:{.35 + .14 * i:.2f}s"></i>' for i in range(3))
+    flags = []
+    if pick.get("verify_fail"):
+        flags.append(("ตรวจเหย้า/เยือนไม่ผ่าน", "bad"))
+    if pick.get("move_only"):
+        flags.append(("มาจากการไหลของราคาล้วน", "warn"))
+    for v in pick.get("veto", []):
+        flags.append(("แบน " + mth(v, f), "bad"))
+    g = pick.get("gate")
+    if g:
+        rec_ = f" · ที่ผ่านมา {g['w']}-{g['l']} {g['profit']:+.2f}" if g["n"] else ""
+        flags.append(({"pass": "คะแนนช่วงนี้เคยกำไร" + rec_, "fail": "คะแนนช่วงนี้เคยขาดทุน" + rec_,
+                       "data": f"คะแนนช่วงนี้ยังมีข้อมูลน้อย ({g['n']}/{g['min_n']} ไม้)"}[g["status"]],
+                      {"pass": "ok", "fail": "bad", "data": "off"}[g["status"]]))
+    neg_band = ""
+    nbs = (g or {}).get("nb_status") or {}
+    if g and g.get("n", 0) >= 20 and g.get("profit", 0.0) <= -2.0 and not skip and nbs.get("status") != "fail":
+        # ป้ายอยู่ระหว่างทดสอบจนครบ NEGBAND_TEST_N ไม้ (ครบแล้วไม่ช่วย = เลิกแสดง)
+        if nbs.get("status") == "pass":
+            ttl, tst = "ช่วงคะแนนนี้ขาดทุนมาตลอด → แนะนำข้าม", ""
         else:
-            lc_ = store.state["lifecycle"]
-            k_tested = sum(1 for k, v in lc_.items() if k in q.EXPERIMENTAL and v.get("status") in ("shadow", "retired", "active"))
-            rows_ = []
-            for k in ready_:
-                p1, pk_ = q.rule_luck(lc_[k], k_tested, float(store.params.get("breakeven_wr", 0.5263)))
-                cv, cn = q.rule_clv(store.history, k)
-                verdict_ = ("น่าเชื่อ" if pk_ < 0.05 and (cv is None or cv > 0) else
-                            "ระวัง: อาจเป็นโชค" if pk_ >= 0.05 else "ระวัง: CLV ติดลบ")
-                rows_.append([k, q.RULE_NAMES.get(k, ""), f"{lc_[k]['w']}-{lc_[k]['l']}", f"{p1:.1%}", f"{pk_:.0%}",
-                              (f"{cv * 100:+.1f}% ({cn} ไม้)" if cv is not None else "ยังไม่มี"), verdict_])
-            st.markdown(html_table(["Rule", "ชื่อ", "ผล", "โอกาสเป็นโชค (ข้อเดียว)", f"เมื่อนับว่าทดสอบ {k_tested} ข้อ", "CLV", "สรุป"], rows_),
-                        unsafe_allow_html=True)
-            st.caption("อนุมัติเฉพาะข้อที่ “โอกาสเป็นโชคเมื่อนับจำนวนที่ทดสอบ” ต่ำกว่า 5% และ CLV ไม่ติดลบ · ยิ่งทดสอบหลายข้อพร้อมกัน ยิ่งมีข้อที่ผ่านเพราะโชคได้")
-            sel_ = st.multiselect("เลือก Rule ที่จะอนุมัติ", ready_, key="cfg_appr",
-                                  format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')} · ชนะ {lc_[k]['w']}-{lc_[k]['l']}")
-            ok_ap = st.checkbox("ยืนยัน: Rule ที่เลือกจะเริ่มมีผลต่อการฟันธง", key="cfg_appr_ok")
-            if st.button("อนุมัติ Rule ที่เลือก", disabled=not (sel_ and ok_ap), key="cfg_appr_go"):
-                for k_ in sel_:
-                    q.approve_rule(store, k_)
-                store.save()
-                st.success("อนุมัติแล้ว: " + ", ".join(sel_))
-                cloud_warn()
-        # ---- เฝ้าดู Rule หลัก: เสนอพักเมื่อครบ 150 ครั้งและ z ≤ −2.5 (ไม่พักเอง ต้องอนุมัติ) ----
-        st.markdown("**เฝ้าดู Rule หลัก**")
-        bw_ = q.base_rule_watch(store.history, store.params)
-        susp_ = list(store.params.get("suspended_base") or [])
-        flag_ = [x for x in bw_ if x["propose"] or x["propose_back"] or x["suspended"]]
-        show_ = flag_ + [x for x in bw_ if x not in flag_][:max(0, 6 - len(flag_))]
-        st.markdown(html_table(["Rule", "ชื่อ", "ครั้ง", "ผล", "กำไรถ้าแทงตาม", "z (เทียบแทงสุ่ม)", "สถานะ"],
-                               [[x["rule"], q.RULE_NAMES.get(x["rule"], ""), x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}",
-                                 f"{x['z']:+.2f}",
-                                 ("พักอยู่" + (" · ผลกลับมาบวก เสนอเปิดคืน" if x["propose_back"] else "")) if x["suspended"] else
-                                 "เสนอพัก" if x["propose"] else
-                                 (f"เฝ้าดู ({x['n']}/{q.BASE_WATCH_N})" if x["n"] < q.BASE_WATCH_N else "ใช้งานปกติ")] for x in show_]),
-                    unsafe_allow_html=True)
-        st.caption(f"Rule หลัก {len(show_)} ข้อที่ผลแย่สุด · จะเสนอให้พักเมื่อใช้ครบ {q.BASE_WATCH_N} ครั้งและแย่ชัดๆ (z ≤ {q.BASE_WATCH_Z}) เท่านั้น "
-                   "เพราะลองย้อนหลังแล้ว พักเร็วกว่านี้ผลกลับแย่ลง (มี Rule หลายสิบข้อ ย่อมมีบางข้อดวงไม่ดี) · "
-                   "Rule ที่พักยังเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน")
-        cand_ = [x["rule"] for x in bw_ if x["propose"] or x["suspended"]]
-        if cand_:
-            sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
-                                   key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
-            ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
-            if st.button("บันทึก Rule หลักที่พัก", disabled=not ok_b, key="cfg_susp_go"):
-                store.state["params"]["suspended_base"] = sorted(sel_b)
-                store.save()
-                st.success("บันทึกแล้ว: " + (", ".join(sel_b) if sel_b else "ไม่มี Rule หลักที่พัก"))
-                cloud_warn()
-        st.caption("เกราะ · ดาบ · ไม้ที่ข้ามเพราะคะแนนต่ำ · ป้ายช่วงคะแนน ย้ายไปรวมไว้ที่ “ห้องทดลอง” ในหน้าสถิติแล้ว")
-        sw_ = store.state.get("shadow_weights")
-        if sw_:
-            live = store.state["weights"]
-            diffs = sorted(((k, live.get(k, 1.0), v) for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS),
-                           key=lambda x: -abs(x[2] - x[1]))[:10]
-            st.markdown(html_table(["Rule", "ชื่อ", "ที่ใช้ฟันธง", "เบื้องหลัง (เงา)"],
-                                   [[k, q.RULE_NAMES.get(k, ""), f"{a:.3f}", f"{b:.3f}"] for k, a, b in diffs]),
-                        unsafe_allow_html=True)
-            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง ใช้แท็บ “ทดสอบย้อนหลัง” เทียบว่าการปรับน้ำหนักช่วยจริงไหมก่อนนำมาใช้")
-            w1, w2 = st.columns(2)
-            ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
-            if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=not ok_w, key="cfg_apply"):
-                store.state["weights"].update({k: v for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS})
-                store.save()
-                st.success("เปลี่ยนน้ำหนักที่ใช้ฟันธงเป็นค่าเบื้องหลังแล้ว")
-            if w2.button("รีเซ็ตน้ำหนักที่ใช้ฟันธงเป็นค่าเริ่มต้น", disabled=not ok_w, key="cfg_reset"):
-                store.state["weights"].update(q.DEFAULT_WEIGHTS)
-                store.save()
-                st.success("รีเซ็ตแล้ว (ค่าเริ่มต้นคือแบบที่ทำผลดีที่สุดใน backtest ของข้อมูลชุดปัจจุบัน)")
-    with st.expander("คำนวณสถานะ Rule ใหม่ทั้งหมดจากประวัติ"):
-        st.caption("ไล่คำนวณการเรียนรู้ใหม่ตั้งแต่นัดแรกตามลำดับที่บันทึกผล ด้วยเกณฑ์ปัจจุบัน: ตัวนับผลของ Rule ที่กำลังทดลองจะครบตั้งแต่วันที่ Rule ถูกสร้าง "
-                   "Rule ที่ผ่านเกณฑ์จะเปลี่ยนเป็น “ใช้งาน” และมีผลต่อการฟันธงนัดถัดไป · ไม้ที่บันทึกไว้แล้วและน้ำหนักที่ใช้ฟันธง (ขณะแช่แข็ง) ไม่เปลี่ยน · "
-                   "ระบบจะทำขั้นตอนเดียวกันนี้เองทุกครั้งที่คุณแก้สกอร์หรือยกเลิกผล")
-        ok_rb = st.checkbox("ยืนยันการคำนวณใหม่ (ควรดาวน์โหลดไฟล์สำรองที่แท็บ “สำรองข้อมูล” ก่อน)", key="rb_ok")
-        if st.button("คำนวณใหม่ทั้งหมด", disabled=not ok_rb, key="rb_go"):
-            before_ = {k: v.get("status") for k, v in (store.state.get("lifecycle") or {}).items()}
-            n_rb = q.rebuild_learning(store)
-            store.save()
-            life_ = store.state.get("lifecycle") or {}
-            act_ = sorted(k for k, v in life_.items() if v.get("status") == "active")
-            chg_ = sum(1 for k, v in life_.items() if before_.get(k) != v.get("status"))
-            st.success(f"คำนวณใหม่จาก {n_rb} นัดแล้ว · Rule ที่เปลี่ยนสถานะ {chg_} ข้อ · ใช้งานอยู่: {', '.join(act_) if act_ else 'ไม่มี'}")
-            cloud_warn()
-    with st.expander("ลบรายการในประวัติ"):
-        opts_h = {r["id"]: f"{r['features']['home']} vs {r['features']['away']} ({'ผลแล้ว' if r['status'] == 'settled' else 'รอผล'})"
-                  for r in reversed(store.history)}
-        pick_ids = st.multiselect("เลือกรายการที่จะลบ", list(opts_h), format_func=lambda i: opts_h[i])
-        st.caption("การลบรายการที่บันทึกผลแล้วจะไม่ย้อนน้ำหนัก Rule ที่เคยปรับไปแล้ว")
-        if st.button("ลบที่เลือก", disabled=not (pick_ids and st.checkbox("ยืนยันการลบ", key="confirm_hist_del"))):
-            q.delete_records(store, pick_ids)
-            st.rerun()
-
-# ================================================================ TAB 4 (ทดสอบย้อนหลัง)
-with tab4:
-    store = q.Store(DATA_DIR)
-    n_done = sum(1 for r in store.history if r["status"] == "settled" and r.get("features") and r.get("score"))
-    st.markdown('<div class="fq"><div class="fq-sec">ทดสอบย้อนหลัง <small>เทียบ “ไม่เรียนรู้” กับ “เรียนรู้ต่อเนื่อง” บนผลที่บันทึกไว้ · ไม่มองอนาคต (walk-forward)</small></div></div>',
-                unsafe_allow_html=True)
-    card("วิธีทดสอบ", '<div class="muted">เดินตามลำดับที่ใส่ผลทีละนัด · ให้ 3 แบบฟันธงด้วยสถานะ ณ ตอนนั้น: '
-         '<b>ไม่เรียนรู้</b> (Rule เดิมตลอด) · <b>เรียนรู้เฉพาะน้ำหนัก</b> · <b>เรียนรู้เต็มรูปแบบ</b> (น้ำหนัก + สร้าง Rule ใหม่) '
-         'แล้วตัดสินด้วยสกอร์จริงก่อนให้แบบที่เรียนรู้อัปเดตตัวเอง ทุกแบบเริ่มจากน้ำหนักเริ่มต้นเท่ากัน</div>')
-    if n_done < 2:
-        st.info(f"ตอนนี้มีรายการที่บันทึกผลแล้ว {n_done} นัด ต้องมีอย่างน้อย 2 นัด (และควรมี {bt.MIN_RELIABLE} นัดขึ้นไปจึงจะสรุปได้)")
+            ttl = "ช่วงคะแนนนี้ขาดทุนมาตลอด → ลองข้ามไม้นี้ดู (ป้ายนี้ยังทดลองอยู่)"
+            tst = (f' · ทดลองป้ายนี้มาแล้ว {nbs.get("n", 0)}/{nbs.get("need", 120)} ไม้ ถ้าข้ามตามป้ายจะเซฟได้ {nbs.get("saved", 0):+.2f} หน่วย'
+                   f' แต่ยังบอกไม่ได้ว่าช่วยจริงหรือแค่ดวง') if nbs else " · ป้ายนี้ยังทดลองอยู่"
+        neg_band = (f'<div class="s-negband" role="note"><b>{ttl}</b>'
+                    f'<span>{e(g["kind_th"])} คะแนน {e(g["label"])} ที่ผ่านมา {g["w"]}-{g["l"]} {g["profit"]:+.2f} จาก {g["n"]} ไม้ · '
+                    f'ไม่ต้องแทงฝั่งตรงข้าม{e(tst)}</span></div>')
+    sup, opp = pick.get("support"), pick.get("oppose")
+    stats = (f'<div class="s-statline"><div class="v">{num(pick["strength"], 2)}</div><div class="t">คะแนนรวม</div></div>')
+    if sup is not None and opp is not None:
+        stats += (f'<div class="s-statline"{tipattr("คะแนนรวมของฝั่งที่เลือก เทียบกับฝั่งตรงข้ามในตลาดเดียวกัน (หลังตัดฝั่งที่ถูกแบน)")}>'
+                  f'<div class="v">{sup:.2f} : {opp:.2f}</div><div class="t">คะแนนเชียร์ : คะแนนแย้ง</div></div>')
+    best = ""
+    b = pick.get("best")
+    if b and not skip:
+        best = (f'<div class="best">ราคาดีที่สุด <b>{e(b["book"])} @{b["price"]:.2f}</b> · ดีกว่าราคากลาง +{b["gain"]:.2f} · '
+                f'จุดคุ้มทุน {b["breakeven"]:.1%} (จาก {b["breakeven_median"]:.1%})</div>')
+    extra = ""
+    if skip:
+        extra = '<ul class="s-list" style="color:inherit;opacity:.9">' + "".join(f"<li>{e(x)}</li>" for x in pick.get("skip_reasons", [])) + "</ul>"
+    ru = [r for r in (pick.get("runner_up") or []) if r[1] > 0.05][:1]
+    if ru:
+        extra += f'<div class="s-sm" style="margin-top:8px;opacity:.8">ตัวเลือกที่สอง: {e(mth(ru[0][0], f))} ({ru[0][1]:.2f})</div>'
+    sm = f.get("score_model")
+    if sm:
+        cp = q.cover_probs(f, sm)
+        if cp:
+            hh, aa = cp["hdp"]["home"], cp["hdp"]["away"]
+            _hf = lambda d: f' (ได้ครึ่ง {d["half_win"]:.0%})' if d["half_win"] >= .005 else ""
+            extra += (f'<div class="sc">โอกาสชนะแฮนดิแคป (คิดจากทุกสกอร์): <b>{e(f["home"])} {hh["get"]:.0%}</b>{_hf(hh)} · '
+                      f'<b>{e(f["away"])} {aa["get"]:.0%}</b>{_hf(aa)}' + (f' · เสมอเงินคืน {hh["push"]:.0%}' if hh["push"] >= .005 else "") + "</div>")
+        extra += (f'<div class="sc">คาดว่าเหย้ายิง {sm["lh"]:.2f} เยือนยิง {sm["la"]:.2f} ลูก · สกอร์ที่น่าจะเป็น '
+                  + " · ".join(f"{h}-{a} ({p:.0%})" for h, a, p in sm["top"][:3]) + "</div>")
+    # v6.0: "ความมั่นใจ" = ผลจริงที่ผ่านมาของไม้ฝั่งเดียวกัน (แทนระดับจากคะแนนรวม ซึ่งไม่สัมพันธ์กับผล)
+    sr = pick.get("side_rec")
+    if sr and sr.get("n"):
+        side_stat = (f'<div class="s-statline"{tipattr("ทุกไม้ที่ระบบเคยเลือกฝั่งนี้ (รวมไม้ข้าม/กระดาษ) · ใช้แทนระดับความมั่นใจแบบเก่า")}>'
+                     f'<div class="v {"s-up" if sr["profit"] > 0 else "s-down"}">{sr["profit"]:+.1f}</div>'
+                     f'<div class="t">ไม้{e(sr["side_th"])}ที่ผ่านมา {sr["w"]}-{sr["l"]}</div></div>')
     else:
-        st.caption(f"ข้อมูลที่ใช้ได้: {n_done} นัด" + ("" if n_done >= bt.MIN_RELIABLE else f" · น้อยกว่า {bt.MIN_RELIABLE} นัด ผลที่ได้ใช้ตัดสินไม่ได้"))
-        b1, b2 = st.columns(2)
-        bt_min = b1.number_input("จำนวนนัดขั้นต่ำก่อนสร้าง Rule ใหม่", 3, 30, int(store.params["disc_min_n"]), key="bt_minn")
-        bt_mode = st.radio("วิธีรวมคะแนนสัญญาณ", ["sum", "grouped"], horizontal=True, key="bt_mode",
-                           format_func=lambda x: {"sum": "รวมทุก Rule (ปัจจุบัน)", "grouped": "นับกลุ่มข้อมูลละครั้ง (ไม่บวกซ้ำ)"}[x])
-        bt_perm = b2.number_input("จำนวนรอบสุ่มสลับสกอร์ (0 = ไม่รัน)", 0, 200, 60, step=20, key="bt_perm",
-                                  help="ยิ่งมากยิ่งแม่นแต่ช้าลง ใช้คำนวณ p-value ว่ากำไรจากการเรียนรู้สูงกว่าความบังเอิญหรือไม่")
-        if st.button("▶ รัน Backtest", type="primary"):
-            with st.spinner("กำลังทดสอบย้อนหลัง..."):
-                ss["bt"] = bt.run_backtest(store.history, {"disc_min_n": int(bt_min), "score_mode": bt_mode}, permute=int(bt_perm))
-        if ss.get("bt"):
-            show(SP.backtest_story(ss["bt"]), key="bt")
-            st.download_button("ดาวน์โหลดรายงาน Backtest (HTML แบบเล่าเรื่อง)", SP.backtest_document(ss["bt"]),
-                               file_name=f"backtest_{q.now_th('%Y%m%d')}.html", mime="text/html", key="dl_bt")
-
-# ================================================================ TAB 4
-with tab5:
-    store = q.Store(DATA_DIR)
-    rs = q.REMOTE_STATE
-    be = q.remote_backend()
-    cfg_ok = be is not None
-    be_name = {"sheets": "Google Sheets", "gist": "GitHub Gist"}.get(be, "")
-    show(SP.sync_story(be_name if cfg_ok else None, rs.get("ok"), rs.get("error"), rs.get("last"), len(store.history),
-                       sum(1 for r in store.history if r["status"] == "settled"), len(store.state.get("learned_rules", [])), be == "sheets"),
-         key="sync")
-    if cfg_ok:
-        c1, c2 = st.columns(2)
-        if c1.button("ซิงก์ขึ้นคลาวด์ตอนนี้"):
-            store.save()
-            if rs.get("ok"):
-                st.success("ซิงก์สำเร็จ")
-            else:
-                st.error(rs.get("error"))
-        if c2.button("ดึงข้อมูลจากคลาวด์"):
-            if store.pull_remote():
-                st.success("ดึงข้อมูลสำเร็จ")
-                st.rerun()
-            else:
-                st.error(rs.get("error") or "ดึงข้อมูลไม่สำเร็จ")
-    with st.expander("วิธีตั้งค่าด้วย Google Sheets (แนะนำ · ทำครั้งเดียว)"):
-        st.markdown(
-            "1. เปิดไฟล์ Google Sheets ของคุณ → เมนู **Extensions → Apps Script**  \n"
-            "2. ลบโค้ดเดิม แล้ววางโค้ดด้านล่าง จากนั้นแก้ค่า `TOKEN` เป็นรหัสลับที่คุณตั้งเอง (ยาว ๆ เดายาก) แล้วกด Save  \n"
-            "3. กด **Deploy → New deployment** → ประเภท **Web app** → Execute as: **Me** · Who has access: **Anyone** → Deploy "
-            "→ กดอนุญาตสิทธิ์ (ถ้าขึ้นว่า Google ยังไม่ได้ตรวจสอบแอป ให้เลือก Advanced → Go to ... เพราะเป็นสคริปต์ของคุณเอง)  \n"
-            "4. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`) แล้วใส่ใน Streamlit Secrets:")
-        st.code('SHEETS_URL = "https://script.google.com/macros/s/.../exec"\nSHEETS_TOKEN = "รหัสลับเดียวกับ TOKEN ในสคริปต์"', language="toml")
-        try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps_script", "Code.gs"), encoding="utf-8") as fh:
-                st.code(fh.read(), language="javascript")
-        except Exception:  # noqa
-            st.caption("ไม่พบไฟล์ apps_script/Code.gs ใน repo")
-        st.caption("แก้โค้ดสคริปต์ภายหลัง ต้อง Deploy → Manage deployments → แก้ไข → New version อีกครั้ง · "
-                   "แนะนำให้ตั้งการแชร์ชีตเป็น “Restricted” (เฉพาะคุณ) เพราะสคริปต์ทำงานในนามเจ้าของไฟล์ ไม่ต้องเปิดลิงก์สาธารณะ")
-    with st.expander("ทางเลือก: GitHub Gist"):
-        st.markdown(
-            "สร้าง Secret Gist ที่ gist.github.com (ไฟล์ `state.json` เนื้อหา `{}`) แล้วสร้าง Fine-grained token สิทธิ์ **Gists: Read and write**")
-        st.code('GITHUB_TOKEN = "github_pat_..."\nGIST_ID = "รหัส gist ของคุณ"', language="toml")
-        st.caption("ถ้าตั้งทั้ง Google Sheets และ Gist ระบบจะใช้ Google Sheets")
-    card("ไฟล์สำรอง (ทางเลือก)", '<div class="muted">ดาวน์โหลดเก็บไว้เองอีกชั้นหนึ่ง หรือใช้กู้คืนข้อมูลจากเครื่องอื่น</div>')
-    blob = json.dumps({"state": store.state, "history": store.history}, ensure_ascii=False, indent=1)
-    st.download_button("ดาวน์โหลดไฟล์สำรอง", blob, file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
-                       mime="application/json")
-    up = st.file_uploader("กู้คืนจากไฟล์สำรอง (เขียนทับข้อมูลปัจจุบัน)", type=["json"], key="restore")
-    if up is not None and st.button("กู้คืน", type="primary"):
-        try:
-            d = json.loads(up.getvalue().decode("utf-8"))
-            assert "state" in d and "history" in d
-            store.state, store.history = d["state"], d["history"]
-            for k, v in q.DEFAULT_WEIGHTS.items():
-                store.state["weights"].setdefault(k, v)
-            q.REMOTE_STATE["blocked"] = False          # ผู้ใช้ตั้งใจกู้คืนเอง -> อนุญาตให้ซิงก์ทับคลาวด์
-            store.save()
-            st.success("กู้คืนสำเร็จ")
-            cloud_warn()
-        except Exception:  # noqa
-            st.error("ไฟล์สำรองไม่ถูกต้อง")
+        side_stat = (f'<div style="display:flex;align-items:flex-end;gap:10px"><div class="s-lvl">{lvl}</div>'
+                     f'<div class="s-statline"><div class="v">{e(tier)}</div><div class="t">ความมั่นใจ</div></div></div>')
+    v6 = pick.get("v6") or {}
+    v6_box = ""
+    if v6.get("mode") == "flip":
+        v6_box = (f'<div class="s-al v6"><div class="h">v6.0 (ทดลองคู่ขนาน · ยังไม่ใช้เงินจริง)</div>'
+                  f'<div class="d">ไม้นี้เป็นฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} ซึ่งที่ผ่านมาขาดทุน · v6 จะ<b>ข้าม</b> '
+                  f'หรือ<b>กลับไปแทง {e(v6.get("flip_label") or "")}</b></div></div>')
+    elif v6.get("mode") == "keep":
+        v6_box = (f'<div class="s-al v6"><div class="h">v6.0 (ทดลองคู่ขนาน)</div>'
+                  f'<div class="d">เห็นด้วยกับไม้นี้ · ฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} เป็นฝั่งที่ทำกำไรมา</div></div>')
+    mx = pick.get("v6c") or {}
+    if mx.get("act"):
+        t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(mx.get("label") or "")}', "skip": "<b>ข้าม</b>"}[mx["act"]]
+        v6_box += (f'<div class="s-al v6"><div class="h">ตาราง ตาม/สวน/ข้าม (ทดลอง)</div>'
+                   f'<div class="d">{t_} · {e(mx.get("why", ""))}</div></div>')
+    pk = (f'<div class="s-pick {cls} s-rv" style="--dl:.25s"><div class="k">{"ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"}</div>'
+          f'<div class="lb">{e(pick["label"])}</div>'
+          f'<div class="row">{side_stat}{stats}</div>'
+          f'{v6_box}{neg_band}{_alert_box(*alerts(res), grn=_sword_items(pick)) if res else ""}{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in flags) + "</div>") if flags else ""}{best}{extra}</div>')
+    ko = f.get("kickoff_th")
+    if ko:
+        h_ = f.get("hrs_to_ko")
+        comp = f"{comp} · เตะ {ko[8:10]}/{ko[5:7]} {ko[11:16]}" + (f" (อีก {h_:g} ชม.)" if isinstance(h_, (int, float)) and h_ >= 0 else "")
+    return (f'<div class="s-hero s-rv"><div class="comp">{e(comp)}</div><div class="s-vs">{team("home")}<div class="s-vsx">VS</div>{team("away")}</div>'
+            f'{pk}<div class="s-xs s-mut" style="text-align:center;margin-top:10px">ตัวเลขใหญ่ซ้าย = กำไรรวมของไม้ฝั่งเดียวกันที่ผ่านมา (ไม่ใช่โอกาสชนะ) · '
+            f'เลื่อนลงดูว่าระบบคิดยังไงทีละขั้น</div></div>')
 
 
-# ================================================================ TAB 6 (จัดการผู้ใช้ · Admin)
-if tab6 is not None:
-    with tab6:
-        acc = access.load(DATA_DIR)
-        if access.ACCESS_REMOTE.get("ok") is False:
-            st.warning(f"บันทึกรายชื่อ/โควตาขึ้นที่เก็บถาวรไม่สำเร็จ: {access.ACCESS_REMOTE['error']}")
-        show(SP.users_story(acc, ADMINS, lambda e_: access.used_today(e_, acc), lambda r_: access.limit_of(r_, acc), access.ROLE_TH), key="users")
-        st.caption("Admin = อีเมลใน Secrets ADMIN_EMAILS · User / Local ต้องได้รับเชิญ เห็นเฉพาะหน้าวิเคราะห์ และไม่บันทึกผล · "
-                   "โควตารีเซ็ตเที่ยงคืนเวลาไทย · นับเฉพาะการวิเคราะห์ที่สำเร็จ")
-        st.markdown('<div class="fq"><div class="fq-sec">เชิญผู้ใช้</div></div>', unsafe_allow_html=True)
-        i1, i2, i3 = st.columns([3, 1.3, 1])
-        new_email = i1.text_input("อีเมล Google", key="inv_email", placeholder="name@gmail.com", label_visibility="collapsed")
-        new_role = i2.selectbox("ระดับ", ["user", "local"], key="inv_role", label_visibility="collapsed",
-                                format_func=lambda r: f"{access.ROLE_TH[r]} ({acc['limits'][r]} ครั้ง/วัน)")
-        if i3.button("เชิญ", type="primary", key="inv_go"):
-            try:
-                if access.norm(new_email) in ADMINS:
-                    st.info("อีเมลนี้เป็น Admin อยู่แล้ว")
-                else:
-                    access.invite(DATA_DIR, new_email, new_role, EMAIL)
-                    st.success(f"เชิญ {access.norm(new_email)} เป็น {access.ROLE_TH[new_role]} แล้ว")
-                    st.rerun()
-            except ValueError as e_:
-                st.error(str(e_))
-        st.caption("ถ้าแอปใน Google Cloud ยังอยู่สถานะ Testing ต้องเพิ่มอีเมลนี้ใน Test users ด้วย ไม่เช่นนั้น Google จะไม่ให้ล็อกอิน")
-        st.markdown('<div class="fq"><div class="fq-sec">จัดการผู้ใช้</div></div>', unsafe_allow_html=True)
-        if acc["users"]:
-            m1, m2 = st.columns([3, 2])
-            sel = m1.selectbox("เลือกผู้ใช้", sorted(acc["users"]), key="usr_sel")
-            act = m2.selectbox("การกระทำ", ["เปลี่ยนเป็น User", "เปลี่ยนเป็น Local", "รีเซ็ตโควตาวันนี้", "ลบผู้ใช้"], key="usr_act")
-            if st.checkbox("ยืนยัน", key="usr_ok") and st.button("ทำเลย", key="usr_go"):
-                if act == "ลบผู้ใช้":
-                    access.remove(DATA_DIR, sel, EMAIL)
-                elif act == "รีเซ็ตโควตาวันนี้":
-                    access.reset_usage(DATA_DIR, sel, EMAIL)
-                else:
-                    access.invite(DATA_DIR, sel, "user" if "User" in act else "local", EMAIL)
-                st.success("เรียบร้อย")
-                st.rerun()
-        st.markdown('<div class="fq"><div class="fq-sec">โควตาต่อวัน</div></div>', unsafe_allow_html=True)
-        l1, l2, l3 = st.columns([1, 1, 1])
-        nu = l1.number_input("User (ครั้ง/วัน)", 0, 100, int(acc["limits"]["user"]), key="lim_u")
-        nl = l2.number_input("Local (ครั้ง/วัน)", 0, 100, int(acc["limits"]["local"]), key="lim_l")
-        if l3.button("บันทึกโควตา", key="lim_go"):
-            access.set_limits(DATA_DIR, nu, nl, EMAIL)
-            st.success("บันทึกแล้ว")
-            st.rerun()
+# ---------------------------------------------------------------------------- บท: สกอร์ที่คาด
+def _ch_score(f):
+    sm = f.get("score_model")
+    kick, title = "บทที่ @N@ · สกอร์ที่คาด", "สกอร์ที่น่าจะเป็นจากราคาตลาด"
+    if not sm:
+        return chapter("ch-score", "@N@", kick, title, "ข้อมูลราคาไม่พอคำนวณสกอร์", "")
+    br = q.best_by_result(sm)
+    t1 = sm["top"][0]
+    lead = (f'ราคาตลาดตอนนี้เทียบเท่ากับ <b>{e(f["home"])}</b> ยิงเฉลี่ย <b>{sm["lh"]:.2f}</b> ประตู และ <b>{e(f["away"])}</b> <b>{sm["la"]:.2f}</b> ประตู '
+            f'(รวม {sm["exp_total"]:.2f}) · สกอร์อันดับ 1 คือ <b>{t1[0]}-{t1[1]}</b> แต่มีโอกาสเพียง <b>{t1[2]:.0%}</b> '
+            f'จึงควรดูเป็น "รูปเกม" มากกว่าทายสกอร์ตรง ๆ')
+    # สกอร์แยกตามผล
+    pr = sm["p"]
+    sc3 = (f'<div class="s-sc3">'
+           f'<div class="s-rv"><div class="t">ถ้า {e(f["home"])} ชนะ ({pr[0]:.0%})</div><div class="v">{br["home"][0]}-{br["home"][1]}</div><div class="t">{br["home"][2]:.1%}</div></div>'
+           f'<div class="s-rv" style="--dl:.1s"><div class="t">ถ้าเสมอ ({pr[1]:.0%})</div><div class="v">{br["draw"][0]}-{br["draw"][1]}</div><div class="t">{br["draw"][2]:.1%}</div></div>'
+           f'<div class="s-rv" style="--dl:.2s"><div class="t">ถ้า {e(f["away"])} ชนะ ({pr[2]:.0%})</div><div class="v">{br["away"][0]}-{br["away"][1]}</div><div class="t">{br["away"][2]:.1%}</div></div></div>')
+    # heatmap
+    g = sm["grid"]
+    mx = max(max(r) for r in g) or 1
+    tops = {(t[0], t[1]) for t in sm["top"][:3]}
+    cells = '<div class="ax"></div>' + "".join(f'<div class="ax">{a}</div>' for a in range(6))
+    for h in range(6):
+        cells += f'<div class="ax">{h}</div>'
+        for a in range(6):
+            v = g[h][a]
+            al = 0.05 + 0.85 * (v / mx)
+            fg = "#042f2b" if al > 0.55 else "#e9eef5"
+            tip = f"{f['home']} {h}-{a} {f['away']}\nโอกาส {v:.1%}"
+            cells += (f'<div class="c s-pop{" top" if (h, a) in tops else ""}" style="--a:{al:.2f};--fg:{fg};--dl:{.02 * (h + a):.2f}s"{tipattr(tip)}>'
+                      f'{h}-{a}<small>{v:.0%}</small></div>')
+    heat = (f'<div class="s-xs s-mut" style="margin-bottom:6px">แถวตั้ง = ประตู {e(f["home"])} · แถวนอน = ประตู {e(f["away"])} · กรอบเหลือง = 3 อันดับแรก</div>'
+            f'<div class="s-heat">{cells}</div>'
+            f'<div class="s-note">สกอร์นอกตาราง (ทีมใดทีมหนึ่งยิง 6+) รวม {sm["outside_5"]:.1%}</div>')
+    rows = "".join(f'<div class="s-brow s-rv" style="--dl:{.06 * i:.2f}s"><span class="l"><b>{h}-{a}</b></span>{bar(p_ / sm["top"][0][2], "t" if i == 0 else "i", dl=.06 * i)}'
+                   f'<span class="n">{p_:.1%}</span></div>' for i, (h, a, p_) in enumerate(sm["top"]))
+    mk = sm["market_p"]
+    fit = (f'<div class="s-note">ตรวจความเข้ากันกับตลาด: แบบจำลอง {pr[0]:.0%}/{pr[1]:.0%}/{pr[2]:.0%} เทียบราคา 1X2 {mk[0]:.0%}/{mk[1]:.0%}/{mk[2]:.0%} '
+           f'(คลาด {sm["rmse"]:.1%}) · ใช้ข้อมูล {sm["inputs"]} ตลาด · แบบจำลอง Dixon-Coles</div>')
+    cp = q.cover_probs(f, sm)
+    cov = ""
+    if cp:
+        def _row(name, d, cls):
+            seg = "".join(f'<div style="width:{d[k] * 100:.1f}%;background:{c_}" title="{lab} {d[k]:.1%}"></div>'
+                          for k, c_, lab in (("win", "var(--pos)", "ได้เต็ม"), ("half_win", "rgba(61,220,151,.45)", "ได้ครึ่ง"),
+                                             ("push", "var(--neutral)", "คืนทุน"), ("half_lose", "rgba(255,107,107,.45)", "เสียครึ่ง"),
+                                             ("lose", "var(--neg)", "เสียเต็ม")) if d[k] >= .001)
+            parts_ = " · ".join(f"{lab} {d[k]:.0%}" for k, lab in (("win", "ได้เต็ม"), ("half_win", "ได้ครึ่ง"), ("push", "คืนทุน"),
+                                                                  ("half_lose", "เสียครึ่ง"), ("lose", "เสียเต็ม")) if d[k] >= .005)
+            return (f'<div style="margin:10px 0 4px;display:flex;justify-content:space-between;gap:8px"><b>{e(name)}</b>'
+                    f'<span class="s-num">ได้ {d["get"]:.0%}</span></div>'
+                    f'<div style="display:flex;height:10px;border-radius:4px;overflow:hidden;background:var(--surface-3)">{seg}</div>'
+                    f'<div class="s-note" style="margin-top:4px">{parts_}</div>')
+        Lh = cp["hdp"]["line"]
+        _ln = (lambda x: "0" if abs(x) < 1e-9 else f"{x:+.2f}")
+        cov = (_row(f'{f["home"]} {_ln(Lh)}', cp["hdp"]["home"], "h") + _row(f'{f["away"]} {_ln(-Lh)}', cp["hdp"]["away"], "a"))
+        if cp.get("ou"):
+            T = cp["ou"]["line"]
+            cov += _row(f"สูง {T:g}", cp["ou"]["over"], "o") + _row(f"ต่ำ {T:g}", cp["ou"]["under"], "u")
+        cov += ('<div class="s-note" style="margin-top:8px">รวมความน่าจะเป็นของทุกสกอร์ในตาราง แล้วแยกว่าแต่ละฝั่งได้/เสียเต็มหรือครึ่ง · '
+                'มาจากราคาตลาด จึงมักใกล้ 50/50 หลังหักค่าน้ำ · ใช้ดูว่าไม้ที่ระบบเลือก ตลาดให้โอกาสเท่าไร ไม่ใช่สัญญาณแยก</div>')
+    body = (card("สกอร์ที่น่าจะเป็นที่สุดแยกตามผล", sc3)
+            + (card("โอกาสที่แต่ละฝั่งได้แฮนดิแคป · สูง/ต่ำ (รวมทุกสกอร์)", cov, dl=.03) if cov else "")
+            + '<div class="s-grid" style="margin-top:12px">'
+            + card("แผนที่ความน่าจะเป็นของสกอร์", heat, dl=.05) + card("6 อันดับแรก", rows + fit, dl=.1) + "</div>"
+            + '<div class="s-note s-rv">สกอร์คำนวณจากราคาตลาดเท่านั้น (ไม่ได้ใช้ Rule) และไม่มีผลต่อการฟันธง · จากข้อมูลจริงของระบบ '
+              'สกอร์อันดับ 1 ถูกประมาณ 1 ใน 8 นัด และอยู่ใน 3 อันดับแรกประมาณ 1 ใน 3 นัด</div>')
+    return chapter("ch-score", "@N@", kick, title, lead, body)
+
+
+def gate_chapter(history, params, n):
+    P = {**q.DEFAULT_PARAMS, **(params or {})}
+    edges = P.get("gate_edges") or q.DEFAULT_PARAMS["gate_edges"]
+    tab = q.gate_table(history, P)
+    kick, title = f"บทที่ {n} · ตัวกรองช่วงคะแนน", "ช่วงไหนลงทุนได้ ช่วงไหนงด"
+    cnt = {"pass": 0, "fail": 0, "data": 0}
+    head = '<div class="ax"></div>' + "".join(f'<div class="ax" style="font-size:.66rem">{e(q.gate_label(i, edges))}</div>' for i in range(len(edges) + 1))
+    cells = ""
+    for k in ("fav", "dog", "over", "under"):
+        cells += f'<div class="ax" style="font-size:.66rem;text-align:left;place-items:center start">{e(q.GATE_KIND_TH[k])}</div>'
+        for i in range(len(edges) + 1):
+            tt = tab.get((k, i))
+            stt = q.gate_status(tt, P)
+            cnt[stt] += 1 if tt else 0
+            if not tt:
+                cells += '<div class="c" style="--a:.03;opacity:.45">–</div>'
+                continue
+            col = {"pass": "rgba(61,220,151,.30)", "fail": "rgba(255,107,107,.32)", "data": "rgba(148,163,184,.12)"}[stt]
+            wr = f'{tt["wr"]:.0%}' if tt["wr"] is not None else "–"
+            tip = (f'{q.GATE_KIND_TH[k]} · คะแนน {q.gate_label(i, edges)}\n{tt["n"]} ไม้ · ชนะ {tt["w"]} แพ้ {tt["l"]} ({wr})\nกำไร {tt["profit"]:+.2f}\n'
+                   + {"pass": "ผ่าน → ลงทุนได้", "fail": "ไม่ผ่าน → งดลงทุน", "data": f"ข้อมูลยังไม่ถึง {P['gate_min_n']} ไม้ → ลงทุนตามปกติ"}[stt])
+            cells += (f'<div class="c s-pop" style="background:{col};color:#e9eef5;aspect-ratio:auto;padding:6px 2px"{tipattr(tip)}>'
+                      f'{wr}<small>{tt["profit"]:+.1f} · {tt["n"]}</small></div>')
+    grid = (f'<div class="s-heat" style="grid-template-columns:96px repeat({len(edges) + 1}, minmax(0,1fr))">{head}{cells}</div>'
+            '<div class="s-note">แต่ละช่อง: อัตราชนะ · กำไร · จำนวนไม้ · เขียว = ผ่าน (ลงทุนได้) · แดง = ไม่ผ่าน (งดลงทุน) · เทา = ข้อมูลยังไม่พอ (ลงทุนตามปกติ) · แตะเพื่อดูรายละเอียด</div>')
+    sus = [r for r in history if r.get("status") == "settled" and (r.get("pick") or {}).get("gate_suspended")]
+    if sus:
+        w = sum(r["pick_r"] > 0 for r in sus); l = sum(r["pick_r"] < 0 for r in sus); pf = sum(r["pick_profit"] for r in sus)
+        track = (f'<div class="s-kv"><span>ไม้ที่ตัวกรองงดไปแล้ว (ผลจริง)</span><b>{len(sus)} ไม้ · {w}-{l}</b></div>'
+                 f'<div class="s-kv"><span>ถ้าเล่นไม้เหล่านั้นจะได้</span><b class="{"s-up" if pf >= 0 else "s-down"}">{pf:+.2f}</b></div>'
+                 f'<div class="s-note">{"ติดลบ = ตัวกรองช่วยกันเงินไว้ได้" if pf < 0 else "เป็นบวก = ตัวกรองทำให้พลาดกำไร"} · ต้องสะสมหลายสิบไม้จึงจะสรุปได้</div>')
+    else:
+        track = '<div class="s-mut s-sm">ยังไม่มีไม้ที่ถูกตัวกรองงดและบันทึกผลแล้ว</div>'
+    onoff = "เปิดอยู่" if P.get("gate_enabled", True) else "ปิดอยู่ (แสดงผลอย่างเดียว ไม่งด)"
+    lead = (f'ตัวกรอง<b>{onoff}</b> · ช่วงที่ผ่าน <b>{cnt["pass"]}</b> · ไม่ผ่าน <b>{cnt["fail"]}</b> · ข้อมูลยังไม่พอ <b>{cnt["data"]}</b> — '
+            f'งดลงทุนเมื่อช่วงนั้นมีอย่างน้อย {P["gate_min_n"]} ไม้ แล้วชนะต่ำกว่า {P["breakeven_wr"]:.1%} หรือขาดทุน')
+    body = card("ประเภทไม้ × ช่วงคะแนน", grid) + card("ติดตามผลของตัวกรอง", track, dl=.1).replace('class="s-card s-rv', 'style="margin-top:12px" class="s-card s-rv', 1)
+    return chapter("st-gate", n, kick, title, lead, body)
+
+
+def score_accuracy_chapter(history, n):
+    a = q.score_accuracy(history)
+    kick, title = f"บทที่ {n} · ทายสกอร์แม่นแค่ไหน", "สกอร์ที่คาดเทียบผลจริง"
+    if not a.get("n"):
+        return chapter("st-score", n, kick, title, "ยังไม่มีผลที่บันทึก", "")
+    N = a["n"]
+    lead = (f'จาก <b>{N}</b> นัดที่บันทึกผล สกอร์อันดับ 1 ถูก <b>{a["top1"]}</b> นัด ({a["top1"] / N:.1%}) '
+            f'ใกล้กับที่แบบจำลองคาดไว้ ({a["exp_top1"]:.1%}) · อยู่ใน 3 อันดับแรก <b>{a["top3"]}</b> นัด ({a["top3"] / N:.1%})')
+    cs = a["common_score"]
+    k = (f'<div class="s-kpis">'
+         f'<div class="s-kpi s-rv"><div class="t">อันดับ 1 ถูก</div><div class="v">{num(a["top1"] / N * 100, 1, suf="%")}</div><div class="d">{a["top1"]}/{N} · แบบจำลองคาด {a["exp_top1"]:.1%}</div></div>'
+         f'<div class="s-kpi s-rv" style="--dl:.08s"><div class="t">อยู่ใน 3 อันดับแรก</div><div class="v">{num(a["top3"] / N * 100, 1, suf="%")}</div><div class="d">{a["top3"]}/{N}</div></div>'
+         f'<div class="s-kpi s-rv" style="--dl:.16s"><div class="t">ประตูรวมคลาดเฉลี่ย</div><div class="v">{num(a["mae_total"], 2)}</div><div class="d">ลูกต่อนัด</div></div></div>')
+    pf = ", ".join(f"{s_[0]}-{s_[1]} ({c} นัด)" for s_, c in a["pred_freq"][:3])
+    notes = [f"สกอร์ที่ออกบ่อยที่สุดในข้อมูลคือ {cs[0]}-{cs[1]} ({a['common_n']} นัด) — ถ้าทาย {cs[0]}-{cs[1]} ทุกนัดจะถูก {a['common_n'] / N:.1%}",
+             f"แบบจำลองเลือกสกอร์อันดับ 1 เป็น: {pf} — สกอร์เสมอ 1-1 มักเป็นอันดับ 1 แม้มีทีมเหนือกว่า เพราะโอกาสชนะกระจายไปหลายสกอร์",
+             "ค่าที่มีประโยชน์จริงคือการกระจายความน่าจะเป็นทั้งตาราง (ประตูคาดหมาย, สกอร์แยกตามผล) มากกว่าสกอร์อันดับ 1 เพียงตัวเดียว"]
+    if a.get("logloss") is not None:
+        notes.append(f"คะแนนความแม่นของการกระจาย (log-loss) {a['logloss']:.2f} — ยิ่งต่ำยิ่งดี")
+    body = k + card("อ่านผลอย่างไร", '<ul class="s-list">' + "".join(f"<li>{e(x)}</li>" for x in notes) + "</ul>", dl=.1).replace(
+        'class="s-card s-rv', 'style="margin-top:12px" class="s-card s-rv', 1)
+    return chapter("st-score", n, kick, title, lead, body)
+
+
+# ---------------------------------------------------------------------------- บท 1: ตลาดคาดอะไร
+def _ch_market(f):
+    xo, xc = q.implied(f["x12_open"]), q.implied(f["x12_cur"])
+    o, c = f["x12_open"], f["x12_cur"]
+    fi, di = (0, 2) if f["fav"] == "home" else (2, 0)
+    d = (xc[fi] - xo[fi]) * 100
+    lead = (f'ตลาดมอง <b>{e(f["fav_name"])}</b> เป็นต่อ ให้โอกาสชนะราว <b>{xc[fi]:.0%}</b> '
+            + (f'({"เพิ่มขึ้น" if d > 0 else "ลดลง"} {abs(d):.1f} จุดจากราคาเปิด)' if abs(d) >= 0.5 else "(ใกล้เคียงราคาเปิด)")
+            + f' · เสมอ {xc[1]:.0%} · {e(f["dog_name"])} {xc[di]:.0%}')
+    rows = ""
+    for i, (lab, col) in enumerate(((f["home"], "t"), ("เสมอ", "n"), (f["away"], "i"))):
+        dp = (xc[i] - xo[i]) * 100
+        cls = "s-up" if dp > 0.3 else "s-down" if dp < -0.3 else "s-mut"
+        tip = f"{lab}\nราคาเปิด {o[i]:.2f} → ปัจจุบัน {c[i]:.2f}\nโอกาสชนะ {xo[i]:.1%} → {xc[i]:.1%}"
+        rows += (f'<div class="s-prob"{tipattr(tip)}><span class="s-sm" style="overflow-wrap:anywhere">{e(lab)}</span>'
+                 f'<div class="stk">{bar(xo[i], "o", "thin", dl=.1 * i)}{bar(xc[i], col, "fat", dl=.1 * i + .1)}</div>'
+                 f'<span class="v">{xc[i]:.0%}<div class="s-xs {cls}">{dp:+.1f}pp</div></span></div>')
+    odds = "".join(f'<div class="s-kv"><span>{e(lab)}</span><b>{c[i]:.2f} <span class="s-mut s-xs">(เปิด {o[i]:.2f})</span></b></div>'
+                   for i, lab in enumerate((f["home"], "เสมอ", f["away"])))
+    body = ('<div class="s-grid">' + card("โอกาสชนะที่ราคา 1X2 บอก", rows + '<div class="s-note">แถบบาง = ราคาเปิด · แถบหนา = ราคาปัจจุบัน · แตะแถบเพื่อดูราคา</div>')
+            + card("ราคา 1X2 ปัจจุบัน", odds + f'<div class="s-note">ค่าความขัดแย้งระหว่างตลาด {f.get("conflict", 0):.0%} · '
+                   f'พูล 1X2 ทีมต่อ {f.get("x12_pp", 0):+.1f}pp</div>', dl=.1) + "</div>")
+    return chapter("ch-market", "@N@", "บทที่ @N@ · ตลาดคาดอะไร", "ราคาบอกว่าใครเหนือกว่า", lead, body)
+
+
+# ---------------------------------------------------------------------------- บท 2: เงินไหลไปทางไหน
+def _ch_flow(f):
+    sh = f.get("hdp_shift_fav", 0.0)
+    parts = []
+    if abs(sh) >= 0.01:
+        parts.append(f'เรตแฮนดิแคปขยับจาก <b>{e(_fl(f["line_o"]))}</b> เป็น <b>{e(_fl(f["line_c"]))}</b> — ทีมต่อ<b>{"แรงขึ้น" if sh > 0 else "อ่อนลง"}</b> {abs(sh):g} ลูก')
+    else:
+        parts.append(f'เรตแฮนดิแคปนิ่งที่ <b>{e(_fl(f["line_c"]))}</b> ตั้งแต่เปิดราคา')
+    fd, dd = f.get("fav_drop", 0.0), f.get("dog_drop", 0.0)
+    raw_fd, raw_dd = fd, dd
+    eq = None
+    if abs(sh) >= 0.01:                                  # เรตเปลี่ยน: ค่าน้ำดิบเทียบข้ามเรตไม่ได้ -> ใช้ค่าที่เทียบเรตเดิมแล้ว
+        eq = (f.get("fav_drop_eq"), f.get("dog_drop_eq")) if f.get("fav_drop_eq") is not None else q.flow_equiv(f)
+        if eq and eq[0] is not None:
+            fd, dd = eq
+    side = max(((f["fav_name"], fd), (f["dog_name"], dd)), key=lambda x: x[1])
+    if abs(sh) >= 0.01 and not (eq and eq[0] is not None):
+        parts.append("เรตเปลี่ยนจึงเทียบค่าน้ำตรง ๆ ไม่ได้ · ดูทิศเงินจากพูล 1X2 ในบทที่ 1 แทน")
+    elif side[1] >= 0.03:
+        how = "เมื่อเทียบที่เรตเดิมแล้ว ราคาฝั่ง" if abs(sh) >= 0.01 else "ค่าน้ำฝั่ง"
+        parts.append(f'{how} <b>{e(side[0])}</b> ถูกลง {side[1]:.2f} ซึ่งมักแปลว่ามีเงินเข้าฝั่งนี้')
+    else:
+        parts.append("ค่าน้ำแทบไม่ขยับ ยังไม่เห็นเงินไหลชัดเจน")
+    if f.get("has_ou"):
+        ov, un = f.get("over_drop", 0.0), f.get("under_drop", 0.0)
+        ou = f'สูง/ต่ำ {f["ou_o"]:g} → <b>{f["ou_c"]:g}</b>'
+        if max(ov, un) >= 0.03:
+            ou += f' และน้ำฝั่ง<b>{"สูง" if ov > un else "ต่ำ"}</b>ลด {max(ov, un):.2f}'
+        parts.append(ou)
+    lead = " · ".join(parts)
+
+    def linebox(o, c, delta, fmt):
+        col = "#3ddc97" if delta > 0 else "#ff6b6b" if delta < 0 else "#8a96a8"
+        return (f'<div class="s-line"><div class="b"><div class="t">เปิด</div><div class="v">{e(fmt(o))}</div></div>'
+                f'<div class="s-flow" style="--fc:{col}"></div><div class="b cur"><div class="t">ปัจจุบัน</div><div class="v">{e(fmt(c))}</div></div>'
+                f'<span class="s-sm" style="color:{col}">{"▲" if delta > 0 else "▼" if delta < 0 else "■"} {delta:+g}</span></div>')
+
+    def wrow(lab, w, drop, col, dl):
+        return (f'<div class="s-brow"{tipattr(f"{lab}: ค่าน้ำปัจจุบัน {w:.2f}" + (f" · เปลี่ยน {-drop:+.2f}" if drop else ""))}>'
+                f'<span class="l">{e(lab)}</span>{bar(_wbar(w), col, dl=dl)}<span class="n">{w:.2f} {_delta(drop)}</span></div>')
+
+    hb = linebox(f["line_o"], f["line_c"], sh, _fl)
+    hb += wrow(f'{f["fav_name"]} (ต่อ)', f["fav_water_c"], fd, "t", .1) + wrow(f'{f["dog_name"]} (รอง)', f["dog_water_c"], dd, "i", .2)
+    if abs(sh) >= 0.01:
+        if eq and eq[0] is not None:
+            hb += (f'<div class="s-note">เรตเปลี่ยน ค่าน้ำดิบจึงขยับตามเรต (ทีมต่อ {-raw_fd:+.2f} · ทีมรอง {-raw_dd:+.2f}) ซึ่งไม่ใช่สัญญาณ · '
+                   'ป้ายเงินเข้า/ออกด้านบนคิดแบบเทียบที่เรตเปิดเดิมแล้ว (ใช้การกระจายสกอร์จากราคาปัจจุบัน)</div>')
+        else:
+            hb += '<div class="s-note">เรตเปลี่ยนและเทียบเรตเดิมไม่ได้ · ป้ายด้านบนเป็นค่าน้ำดิบ อย่าอ่านเป็นทิศเงิน</div>'
+    hb += '<div class="s-note">เรตแสดงในมุมเจ้าบ้าน (ติดลบ = เจ้าบ้านต่อ)</div>'
+    cards = card("แฮนดิแคป", hb, chip(f"ทีมต่อ {f['fav_name']}", "acc"))
+    if f.get("has_ou"):
+        ob = linebox(f["ou_o"], f["ou_c"], f.get("ou_shift", 0.0), lambda v: f"{v:g}")
+        ob += wrow("สูง (Over)", f["over_water_c"], f.get("over_drop", 0.0), "t", .1) + wrow("ต่ำ (Under)", f["under_water_c"], f.get("under_drop", 0.0), "i", .2)
+        for lab, v in (("ประตูรวมคาดจากสถิติ", f.get("exp_total")), ("ประตูรวมคาดจาก xG (ข้อมูลทีม)", f.get("tn_xg_total"))):
+            if v is not None:
+                span = max(f["ou_c"] * 2, v + 0.5, 4.0)
+                tp = f"{lab} {v:.2f} เทียบเรต {f['ou_c']:g} (เส้นขาว)"
+                ob += (f'<div class="s-brow"{tipattr(tp)}>'
+                       f'<span class="l s-sm">{e(lab)}</span>{bar(v / span, "y", mark=f["ou_c"] / span, dl=.3)}'
+                       f'<span class="n">{v:.2f}</span></div>')
+        cards += card("สูง / ต่ำ", ob, dl=.12)
+    else:
+        cards += card("สูง / ต่ำ", '<div class="s-mut">ไม่มีข้อมูลราคาสูง/ต่ำ</div>', dl=.12)
+    return chapter("ch-flow", "@N@", "บทที่ @N@ · เงินไหลไปทางไหน", "ราคาเปิด → ราคาปัจจุบัน", lead, f'<div class="s-grid">{cards}</div>')
+
+
+# ---------------------------------------------------------------------------- บท 3: Rule ลงคะแนน
+def _rule_row(c, f, kind, dl):
+    rid = c["rule"]
+    w = c["eff"] / c["raw"] if c.get("raw") else 1.0
+    grp = GROUP_TH.get(c.get("group") or (q.rule_group(rid) if hasattr(q, "rule_group") else ""), "")
+    tip = f"{q.RULE_NAMES.get(rid, 'Rule ที่ระบบเรียนรู้เอง')} ({rid})\nทางเลือก: {mth(c['market'], f)}\nคะแนนดิบ {c.get('raw', 0):.2f} × น้ำหนัก {w:.2f} = {c['eff']:.2f}"
+    if c.get("counted") is False:
+        tip += "\n(ไม่ถูกนับซ้ำในโหมดนับกลุ่มละครั้ง)"
+    return (f'<div class="s-rule {kind} s-rv" style="--dl:{dl:.2f}s"{tipattr(tip)}><span class="edge"></span>'
+            f'<div><div class="nm">{e(q.RULE_NAMES.get(rid, "Rule ที่ระบบเรียนรู้เอง"))}<small>{e(rid)}</small></div>'
+            f'<div class="nt">{e(c.get("note", ""))}</div><div class="s-chips" style="margin-top:5px">{chip(mth(c["market"], f), "")}'
+            f'{chip(grp, "warn" if rid in q.MOVEMENT_RULES else "off") if grp else ""}</div></div>'
+            f'<div class="sc"><b>{c["eff"]:+.2f}</b>{bar(min(c["eff"] / 3.0, 1.0), "t" if kind == "sup" else "r" if kind == "opp" else "n", "thin", dl=dl)}'
+            f'<div class="s-xs s-mut">×{w:.2f}</div></div></div>')
+
+
+def _rule_list(rows, f, kind, key, top=6):
+    if not rows:
+        return '<div class="s-empty">ไม่มี</div>'
+    rows = sorted(rows, key=lambda c: -c["eff"])
+    head = "".join(_rule_row(c, f, kind, .05 * i) for i, c in enumerate(rows[:top]))
+    if len(rows) <= top:
+        return head
+    rest = "".join(_rule_row(c, f, kind, 0) for c in rows[top:])
+    return (head + f'<div class="s-more" data-pane="{key}">{rest}</div>'
+            f'<button class="s-btn" data-tg="{key}" data-alt="ย่อ">ดูอีก {len(rows) - top} ข้อ</button>')
+
+
+def _ch_rules(f, contribs, pick):
+    tot = {}
+    for c in contribs:
+        if c.get("counted", True):
+            tot[c["market"]] = tot.get(c["market"], 0.0) + c["eff"]
+    veto = set(pick.get("veto", []))
+    bm = base_of(pick["market"])
+    om = PAIR.get(bm)
+    sup = pick.get("support", tot.get(bm, 0.0))
+    opp = pick.get("oppose", tot.get(om, 0.0) if om else 0.0)
+    if opp <= 1e-9:
+        tone = "ไม่มีสัญญาณค้านในตลาดเดียวกันเลย"
+    elif sup > 0 and opp / sup >= 0.6:
+        tone = "สองฝั่งสูสี สัญญาณขัดกันค่อนข้างมาก"
+    else:
+        tone = "ฝั่งที่เลือกนำชัดเจน"
+    lead = (f'มี Rule ทำงาน <b>{len(contribs)}</b> ข้อ · ฝั่งที่เลือก (<b>{e(mth(bm, f))}</b>) ได้ <b>{sup:.2f}</b> คะแนน '
+            f'เทียบฝั่งตรงข้าม <b>{opp:.2f}</b> — {tone}')
+    mx = max([1.0] + [v for k, v in tot.items() if k not in veto])
+
+    def tug(ll, lr, kl, kr, dl):
+        vl, vr = (0.0 if kl in veto else tot.get(kl, 0.0)), (0.0 if kr in veto else tot.get(kr, 0.0))
+        wl, wr = pick["market"] in (kl, kl.replace("HDP_", "X12_")), pick["market"] in (kr, kr.replace("HDP_", "X12_"))
+        tl = '<span class="tg">แบน</span>' if kl in veto else ""
+        tr = '<span class="tg">แบน</span>' if kr in veto else ""
+        return (f'<div class="s-tug s-rv" style="--dl:{dl:.2f}s"><div class="sd{" win" if wl else ""}"><span class="nm">{e(ll)}</span><b>{vl:.2f}{" ★" if wl else ""}</b>{tl}</div>'
+                f'<div class="half l{" win" if wl else ""}{" ban" if kl in veto else ""}"><i class="s-fill" style="--w:{vl / mx * 100:.0f}%;--dl:{dl:.2f}s"></i></div>'
+                f'<div class="half r{" win" if wr else ""}{" ban" if kr in veto else ""}"><i class="s-fill" style="--w:{vr / mx * 100:.0f}%;--dl:{dl:.2f}s"></i></div>'
+                f'<div class="sd r{" win" if wr else ""}"><span class="nm">{e(lr)}</span><b>{"★ " if wr else ""}{vr:.2f}</b>{tr}</div></div>')
+
+    tb = '<div class="s-xs s-mut" style="letter-spacing:.06em">แฮนดิแคป</div>' + tug(f["home"], f["away"], "HDP_HOME", "HDP_AWAY", .05)
+    if f.get("has_ou"):
+        tb += '<div class="s-xs s-mut" style="letter-spacing:.06em;margin-top:6px">สูง / ต่ำ</div>' + tug("สูง (Over)", "ต่ำ (Under)", "OU_OVER", "OU_UNDER", .15)
+    if veto:
+        tb += '<div class="s-chips" style="margin-top:8px">' + "".join(chip("แบน: " + mth(v, f), "bad") for v in sorted(veto)) + "</div>"
+    tb += '<div class="s-note">ดึงเชือก: ยิ่งแถบยาวยิ่งได้คะแนนมาก · ★ = ทางเลือกที่ฟันธง · ฝั่งที่ถูกแบนห้ามนำคะแนนไปหักล้างอีกฝั่ง</div>'
+    sup_r = [c for c in contribs if c["market"] == bm]
+    opp_r = [c for c in contribs if om and c["market"] == om]
+    oth_r = [c for c in contribs if c["market"] not in (bm, om)]
+    tabs = (f'<div class="s-tabs"><div class="s-tabbar"><button class="on" data-tab="sup">หนุนไม้นี้ ({len(sup_r)})</button>'
+            f'<button data-tab="opp">ค้าน ({len(opp_r)})</button><button data-tab="oth">ตลาดอื่น ({len(oth_r)})</button></div>'
+            f'<div data-tabpane="sup" class="on">{_rule_list(sup_r, f, "sup", "m-sup")}</div>'
+            f'<div data-tabpane="opp">{_rule_list(opp_r, f, "opp", "m-opp")}</div>'
+            f'<div data-tabpane="oth">{_rule_list(oth_r, f, "", "m-oth")}</div></div>')
+    sh = pick.get("shadow") or []
+    if sh:
+        items = "".join(f'<li><b>{e(x["id"])}</b> → {e(mth(x["market"], f))}<div class="s-xs s-mut">{e(x.get("note", ""))}</div></li>' for x in sh)
+        tabs += (f'<div class="s-note">มี Rule เงา {len(sh)} ข้อที่เงื่อนไขตรงกับแมตช์นี้ (ติดตามผลเบื้องหลัง ไม่มีผลต่อการฟันธง)</div>'
+                 f'<button class="s-btn" data-tg="shadow" data-alt="ซ่อน Rule เงา">ดู Rule เงา</button>'
+                 f'<div class="s-more" data-pane="shadow"><ul class="s-list">{items}</ul></div>')
+    body = card("คะแนนต่อทางเลือก", tb) + card("Rule ที่ทำงาน · แตะแต่ละข้อเพื่อดูการคำนวณ", tabs, dl=.1)
+    return chapter("ch-rules", "@N@", "บทที่ @N@ · Rule ลงคะแนน", "สัญญาณแต่ละข้อหนุนฝั่งไหน", lead, body)
+
+
+# ---------------------------------------------------------------------------- บท 4: ฟอร์มและการพบกัน
+def _ch_form(m, f):
+    fm, tv, st = m.get("form") or {}, m.get("team_value") or {}, m.get("stats") or {}
+    parts = []
+    cols = ""
+    for i, side in enumerate(("home", "away")):
+        x = fm.get(side) or {}
+        w, d_, l_ = _seq_count(x.get("seq"))
+        if x.get("seq"):
+            parts.append(f'<b>{e(f[side])}</b> {w}ชนะ {d_}เสมอ {l_}แพ้')
+        rows = ""
+        if x.get("win_rate") is not None:
+            rows += f'<div class="s-brow"><span class="l s-sm">อัตราชนะ</span>{bar(x["win_rate"] / 100, "g", dl=.1)}<span class="n">{x["win_rate"]:g}%</span></div>'
+        if x.get("gf") is not None and x.get("ga") is not None:
+            rows += f'<div class="s-kv"><span>ประตูได้ / เสีย</span><b>{x["gf"]:g} / {x["ga"]:g}</b></div>'
+        if tv.get(side):
+            rows += f'<div class="s-kv"><span>มูลค่าทีม</span><b>{tv[side]:g}</b></div>'
+        rk = f.get("rank_home") if side == "home" else f.get("rank_away")
+        if isinstance(rk, (int, float)):
+            rows += f'<div class="s-kv"><span>อันดับ</span><b>{rk:g}{(" / " + str(f["league_size"])) if f.get("league_size") else ""}</b></div>'
+        elif f.get("rank_off") and isinstance((f.get("rank_raw") or {}).get(side), (int, float)):
+            rows += (f'<div class="s-kv"><span>อันดับ (ไม่นำมาวิเคราะห์ · {e(f["rank_off"])})</span>'
+                     f'<b class="s-mut">{f["rank_raw"][side]:g}</b></div>')
+        if st.get("venue"):
+            gf, ga = (st.get("home_gf"), st.get("home_ga")) if side == "home" else (st.get("away_gf"), st.get("away_ga"))
+            if gf is not None and ga is not None:
+                rows += f'<div class="s-kv"><span>{"ในบ้าน" if side == "home" else "นอกบ้าน"} ได้/เสียต่อนัด</span><b>{gf:.2f} / {ga:.2f}</b></div>'
+        cols += card(f"{f[side]} · {'เจ้าบ้าน' if side == 'home' else 'ทีมเยือน'}",
+                     (S.dots(x.get("seq")) or '<div class="s-mut s-sm">ไม่มีข้อมูลฟอร์ม</div>') + rows, dl=.1 * i)
+    h2h = m.get("h2h") or []
+    hb = ""
+    if h2h:
+        items = ""
+        for i, hh in enumerate(h2h[:5]):
+            same = hh.get("home_is_current_home", True)
+            ch_, ca = (hh["hg"], hh["ag"]) if same else (hh["ag"], hh["hg"])
+            k = "w" if ch_ > ca else "l" if ch_ < ca else "d"
+            tp = f"{f['home']} {ch_}–{ca} {f['away']}" + (f" · {hh.get('date')}" if hh.get("date") else "")
+            items += f'<span class="s-score {k} s-pop" style="--dl:{.08 * i:.2f}s"{tipattr(tp)}>{ch_}–{ca}</span>'
+        avg = f.get("h2h_avg_total")
+        hb = (f'<div class="s-chips" style="gap:8px">{items}</div>'
+              f'<div class="s-note">สกอร์มองจากเจ้าบ้านปัจจุบัน (เขียว = {e(f["home"])} ชนะ) · '
+              f'{e(f["fav_name"])} ชนะ {f.get("h2h_fav_w", 0)} · เสมอ {f.get("h2h_draw", 0)} · {e(f["dog_name"])} ชนะ {f.get("h2h_dog_w", 0)}'
+              + (f' · ประตูรวมเฉลี่ย {avg:.1f}' if avg is not None else "") + "</div>")
+        parts.append(f'พบกัน {len(h2h[:5])} นัดหลัง {e(f["fav_name"])} ชนะ {f.get("h2h_fav_w", 0)} เสมอ {f.get("h2h_draw", 0)}')
+    lead = " · ".join(parts) if parts else "ไม่มีข้อมูลฟอร์มจากรูป"
+    body = f'<div class="s-grid">{cols}</div>' + (card("เจอกัน 5 นัดล่าสุด (H2H)", hb, dl=.15) if hb else "")
+    return chapter("ch-form", "@N@", "บทที่ @N@ · ฟอร์มและการพบกัน", "ผลงานช่วงหลังของสองทีม", lead, body)
+
+
+# ---------------------------------------------------------------------------- บท 5: ข้อมูลทีม
+def _ch_team(m, f):
+    tn = m.get("team_news")
+    kick, title = "บทที่ @N@ · ข้อมูลทีม", "xG ตัวเจ็บ วันพัก และบอลถ้วย"
+    if not tn:
+        return chapter("ch-team", "@N@", kick, title, "ไม่ได้ค้นข้อมูลทีมในการวิเคราะห์นี้ (ปิดการค้นหา หรือเป็นรายการที่บันทึกก่อนมีฟีเจอร์นี้)", "")
+    if tn.get("error"):
+        return chapter("ch-team", "@N@", kick, title, f"ค้นข้อมูลทีมไม่สำเร็จ: {e(tn['error'])}", "")
+    xg = tn.get("xg") or {}
+    ok_n = sum(1 for s in ("home", "away") if (xg.get(s) or {}).get("status") == "ok")
+    ok_n += sum(1 for s in ("home", "away") for p in (tn.get("injuries") or {}).get(s, []) if p.get("st") == "ok")
+    ok_n += sum(1 for s in ("home", "away") if ((tn.get("rest") or {}).get(s) or {}).get("status") == "ok")
+    miss = (tn.get("problems") or []) + (tn.get("missing") or [])
+    rep_n = sum(1 for s in ("home", "away") if (xg.get(s) or {}).get("status") == "reported")
+    rep_n += sum(1 for s in ("home", "away") for p in (tn.get("injuries") or {}).get(s, []) if p.get("st") == "reported")
+    rep_n += sum(1 for s in ("home", "away") if ((tn.get("rest") or {}).get(s) or {}).get("status") == "reported")
+    lead = (f'ยืนยันแหล่งได้ <b>{ok_n}</b> รายการ'
+            + (f' · AI รายงานหลังค้นเว็บแต่รอยืนยัน <b>{rep_n}</b> รายการ (ตรวจเองก่อนใช้)' if rep_n else "")
+            + (f' · ไม่มีข้อมูลหรือไม่นำไปใช้ <b>{len(miss)}</b> รายการ' if miss else "")
+            + ' · ระบบไม่เดาค่าที่หาไม่เจอ และค่าเหล่านี้ยังไม่มีผลต่อการฟันธง')
+    na = '<span class="s-mut" style="font-style:italic">ไม่มีข้อมูล</span>'
+
+    # xG สองฝั่งแบบกระจก
+    h, a = xg.get("home") or {}, xg.get("away") or {}
+    xrows = ""
+    for lab, k, good_high in (("xG สร้างได้ต่อนัด", "xg", True), ("xGA เสียต่อนัด", "xga", False), ("ประตูได้จริง", "gf", True), ("ประตูเสียจริง", "ga", False)):
+        hv, av = h.get(k), a.get(k)
+        if hv is None and av is None:
+            continue
+        mx = max([0.5] + [v for v in (hv, av) if v is not None]) * 1.15
+        xrows += (f'<div class="s-tug s-rv" style="grid-template-columns:52px 1fr 1fr 52px"><div class="sd"><b>{f"{hv:.2f}" if hv is not None else "–"}</b></div>'
+                  f'<div class="half l"><i class="s-fill" style="--w:{(hv or 0) / mx * 100:.0f}%;background:#2dd4bf"></i></div>'
+                  f'<div class="half r"><i class="s-fill" style="--w:{(av or 0) / mx * 100:.0f}%;background:#818cf8"></i></div>'
+                  f'<div class="sd r"><b>{f"{av:.2f}" if av is not None else "–"}</b></div></div>'
+                  f'<div class="s-xs s-mut" style="text-align:center;margin-top:-8px">{e(lab)}</div>')
+    srcs = []
+    for s in ("home", "away"):
+        x = xg.get(s) or {}
+        if x.get("status") == "ok":
+            srcs.append(f'{f[s]}: {x.get("source")} {x.get("as_of") or ""} ({x.get("games") or "?"} นัด)')
+        elif x.get("status") == "reported":
+            srcs.append(f'{f[s]}: AI รายงานจาก {x.get("source")} {x.get("as_of") or ""} — รอยืนยัน ไม่นำไปคำนวณ')
+        elif x.get("status") in ("unverified", "invalid"):
+            srcs.append(f'{f[s]}: ไม่มีข้อมูลที่ยืนยันได้')
+        elif x.get("status") == "stale":
+            srcs.append(f'{f[s]}: ข้อมูลเก่า ไม่นำไปใช้')
+        else:
+            srcs.append(f'{f[s]}: ไม่มีข้อมูล')
+    xhead = (f'<div class="s-tug" style="grid-template-columns:1fr 1fr;margin:0 0 6px"><b class="s-sm" style="color:#2dd4bf">{e(f["home"])}</b>'
+             f'<b class="s-sm" style="color:#8b93f8;text-align:right">{e(f["away"])}</b></div>')
+    xbody = (xhead + xrows) if xrows else na
+    xbody += '<div class="s-note">' + " · ".join(e(x) for x in srcs) + "</div>"
+    cards = card("xG / xGA 5 นัดล่าสุด", xbody)
+
+    # ตัวเจ็บ + วันพัก
+    INJ = {"out": ("ไม่ได้ลง", "bad"), "doubtful": ("ไม่แน่", "warn"), "suspended": ("โดนแบน", "bad")}
+    ROLE = {"starter": "ตัวจริง", "rotation": "สำรอง", "unknown": "ไม่ทราบบทบาท"}
+    for i, s in enumerate(("home", "away")):
+        lst = (tn.get("injuries") or {}).get(s) or []
+        if lst:
+            body = "".join(
+                f'<div class="s-kv"{tipattr(_src_tip(p))}>'
+                f'<span>{"★ " if p.get("role") == "starter" else ""}{e(p["player"])} <span class="s-xs s-mut">{e(p.get("position"))} · {ROLE.get(p.get("role"), "")}</span></span>'
+                f'{chip(*INJ.get(p.get("status"), ("?", "off")))}{" " + chip("ข้อมูลเก่า", "warn") if p.get("st") == "stale" else ""}'
+                f'{" " + chip("AI รายงาน", "warn") if p.get("st") == "reported" else ""}</div>' for p in lst)
+        else:
+            body = ('<div class="s-up s-sm">ไม่พบรายงานตัวเจ็บ/แบน</div>' if (tn.get("injuries_checked") or {}).get(s) else na)
+        r = (tn.get("rest") or {}).get(s) or {}
+        if r.get("days") is not None and r.get("status") in ("ok", "reported"):
+            body += (f'<div class="s-kv" style="margin-top:6px"><span>พักมาแล้ว{" (AI รายงาน)" if r["status"] == "reported" else ""}</span><b class="{"s-warn" if r["days"] <= 3 else ""}">{num(r["days"], 0)} วัน</b></div>'
+                     f'<div class="s-xs s-mut">นัดก่อน {e(r.get("last_date"))} {e(r.get("competition") or "")}</div>')
+        else:
+            body += f'<div class="s-kv" style="margin-top:6px"><span>พักมาแล้ว</span>{na}</div>'
+        if ((tn.get("cup") or {}).get("rotation") or {}).get(s):
+            body += '<div style="margin-top:6px">' + chip("มีข่าวหมุนเวียน/พักตัวหลัก", "warn") + "</div>"
+        cards += card(f"{f[s]} · ตัวเจ็บและวันพัก", body, dl=.08 * (i + 1))
+    ex = []
+    c = tn.get("cup") or {}
+    if c.get("is_cup"):
+        ex.append(("บอลถ้วย" + (f" เลก {c['leg']}" if c.get("leg") else "") + (f" · เลกแรก {c['first_leg_score']}" if c.get("first_leg_score") else ""), "acc"))
+    lu = tn.get("lineups") or {}
+    ex.append(("ประกาศตัวจริงแล้ว", "ok") if lu.get("confirmed") else ("ตัวจริง: ยังไม่ประกาศ / ไม่มีข้อมูล", "off"))
+    if tn.get("match_date"):
+        ex.append((f"วันแข่ง {tn['match_date']}", "off"))
+    ob = chips(ex)
+    news = tn.get("other_news") or []
+    if news:
+        ob += '<ul class="s-list">' + "".join(f'<li>{e(n["text"])} <span class="s-xs s-mut">[{e(n.get("source") or "-")} {e(n.get("as_of") or "")}]</span></li>' for n in news) + "</ul>"
+    if miss:
+        ob += ('<div class="s-sm s-warn s-b" style="margin-top:10px">ไม่มีข้อมูล / ไม่นำไปใช้</div><ul class="s-list">'
+               + "".join(f"<li>{e(x)}</li>" for x in miss) + "</ul>")
+    used = []
+    if f.get("tn_xg_total") is not None:
+        used.append(f"xG รวมคาดการณ์ {f['tn_xg_total']:.2f}")
+    if f.get("tn_fav_overperf") is not None:
+        used.append(f"ทีมต่อ ผลจริง−xG {f['tn_fav_overperf']:+.2f}/นัด")
+    if f.get("tn_fav_starters_out") is not None and f.get("tn_dog_starters_out") is not None:
+        used.append(f"ตัวจริงหาย ต่อ {f['tn_fav_starters_out']} / รอง {f['tn_dog_starters_out']}")
+    if used:
+        ob += '<div class="s-note">ค่าที่ยืนยันแล้วและส่งให้ Rule เงา R42–R46: ' + e(" · ".join(used)) + "</div>"
+    srcl = [x for x in (tn.get("sources") or []) if x.get("uri")][:8]
+    if srcl:
+        ob += ('<div class="s-note">แหล่งที่ค้นเจอ: ' + " · ".join(
+            f'<a href="{e(x["uri"])}" target="_blank" rel="noopener">{e(x.get("title") or "ลิงก์")}</a>' for x in srcl) + "</div>")
+    ev = (chip(f"แหล่งยืนยัน {len(tn.get('grounded') or [])} เว็บ", "ok") if tn.get("grounded")
+          else chip("ค้นเว็บจริง · ไม่มีรายชื่อแหล่ง", "warn") if tn.get("searched") else chip("ไม่มีหลักฐานการค้น", "bad"))
+    cards += card("บริบทเพิ่มเติม", ob, ev, dl=.2)
+    return chapter("ch-team", "@N@", kick, title, lead, f'<div class="s-grid">{cards}</div>')
+
+
+# ---------------------------------------------------------------------------- บท 6: บริบทและการตรวจสอบ
+def _ch_check(res):
+    m, f = res["m"], res["f"]
+    ctx = m.get("context") or {}
+    cc = [({"league": "ลีก", "cup": "ถ้วย", "playoff": "เพลย์ออฟ"}.get(ctx.get("type", "league"), "ลีก"), "acc")]
+    cc += [(lb, "") for k, lb in CTX_LABELS if ctx.get(k)]
+    if ctx.get("desperation") in ("home", "away"):
+        cc.append(("หนีตาย/ลุ้นหนัก: " + f[ctx["desperation"]], "warn"))
+    rs = m.get("research") or {}
+    cb = chips(cc if len(cc) > 1 else cc + [("ไม่พบบริบทพิเศษ", "off")])
+    cb += _disc_html(f, rs.get("discipline"))
+    if rs.get("evidence"):
+        cb += '<ul class="s-list">' + "".join(f"<li>{e(x)}</li>" for x in rs["evidence"]) + "</ul>"
+    conf = {"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}.get(rs.get("confidence"))
+    if res.get("research_err"):
+        cb += f'<div class="s-note s-warn">ค้นหาบริบทอัตโนมัติไม่สำเร็จ (ใช้ค่าตั้งต้นแทน): {e(res["research_err"])}</div>'
+    srcl = [x for x in (rs.get("sources") or []) if x.get("uri")][:8]
+    if srcl:
+        cb += ('<div class="s-note">แหล่งที่ใช้: ' + " · ".join(
+            f'<a href="{e(x["uri"])}" target="_blank" rel="noopener">{e(x.get("title") or "ลิงก์")}</a>' for x in srcl) + "</div>")
+    ver = f.get("verify") or []
+    vb = "".join(f'<div class="s-kv s-rv" style="--dl:{.07 * i:.2f}s"><span>{e(t)}</span><b class="s-pop" style="--dl:{.07 * i + .2:.2f}s">{"✓" if ok else "✕"}</b></div>'
+                 for i, (ok, t) in enumerate(ver)) or '<div class="s-mut">ไม่มีข้อมูลการตรวจ</div>'
+    warns = res.get("warns") or []
+    ok_n = sum(1 for ok, _ in ver if ok)
+    lead = (f'ตรวจเหย้า/เยือนผ่าน <b>{ok_n}/{len(ver)}</b> ข้อ' + (" — มีข้อไม่ผ่าน ระบบลดระดับสัญญาณแล้ว" if f.get("verify_fail") else "")
+            + (f' · มีคำเตือนจากการอ่านข้อมูล <b>{len(warns)}</b> ข้อ' if warns else " · ไม่มีคำเตือนจากการอ่านข้อมูล"))
+    body = card("บริบทแมตช์", cb, chip("ค้นหาอัตโนมัติ" + (f" · ความน่าเชื่อถือ{conf}" if conf else ""), "off") if rs else "")
+    body += card("Home/Away Verification", vb, dl=.1)
+    if warns:
+        body += card(f"คำเตือนจากการอ่านข้อมูล ({len(warns)})", '<ul class="s-list">' + "".join(
+            f'<li class="s-al-{warn_level(w) or "info"}{" b" if str(w).startswith("ร้ายแรง") else ""}">{e(w)}</li>' for w in warns) + "</ul>", dl=.15)
+    return chapter("ch-check", "@N@", "บทที่ @N@ · ตรวจสอบ", "บริบทและความถูกต้องของข้อมูล", lead, f'<div class="s-grid">{body}</div>')
+
+
+# ---------------------------------------------------------------------------- บท 7: สรุป
+def _ch_summary(f, contribs, pick):
+    bm = base_of(pick["market"])
+    om = PAIR.get(bm)
+    sup = sorted([c for c in contribs if c["market"] == bm], key=lambda c: -c["eff"])[:3]
+    opp = sorted([c for c in contribs if om and c["market"] == om], key=lambda c: -c["eff"])[:2]
+    why = "".join(f'<li><b>{e(q.RULE_NAMES.get(c["rule"], c["rule"]))}</b> ({c["eff"]:+.2f}) — {e(c.get("note", ""))}</li>' for c in sup) \
+        or "<li>ไม่มี Rule หนุนโดยตรง (ระบบบังคับฟันธงตามกติกาข้อ 13)</li>"
+    risk = _risk_items(f, contribs, pick)
+    if pick.get("verify_fail"):
+        risk.append("ตรวจเหย้า/เยือนไม่ผ่าน ควรตรวจรูปอีกครั้ง")
+    rk = "".join(f'<li class="s-al-{"red" if "เหย้า/เยือนไม่ผ่าน" in x else "yel"}">{e(x)}</li>' for x in risk) or "<li>ไม่มีสัญญาณค้านที่สำคัญ</li>"
+    lead = (f'{"ระบบแนะนำให้<b>ข้ามไม้นี้</b> และติดตาม " if pick.get("skip") else "ไม้ของแมตช์นี้คือ "}<b>{e(pick["label"])}</b> '
+            f'ระดับสัญญาณ<b>{e(pick.get("tier", ""))}</b> (คะแนน {pick["strength"]:.2f})')
+    b = pick.get("best")
+    price = (f'<div class="s-big s-up">{e(b["book"])} @{b["price"]:.2f}</div><div class="s-sm s-mut">ดีกว่าราคากลาง +{b["gain"]:.2f} · '
+             f'จุดคุ้มทุนลดจาก {b["breakeven_median"]:.1%} เหลือ {b["breakeven"]:.1%}</div>') if b else \
+        f'<div class="s-mid">@{pick.get("price_win", 0):.2f}</div><div class="s-sm s-mut">ไม่มีเจ้าที่ให้ราคาดีกว่าราคากลาง</div>'
+    body = ('<div class="s-grid">' + card("เหตุผลหลัก", f'<ul class="s-list">{why}</ul>') + card("สิ่งที่ต้องระวัง", f'<ul class="s-list">{rk}</ul>', dl=.1)
+            + card("ราคาที่ควรหา", price, dl=.2) + "</div>"
+            + '<div class="s-note s-rv">ผลวิเคราะห์เป็นแบบจำลองเชิงสถิติจากราคาและข้อมูลที่อ่านได้ ไม่รับประกันผล และไม่ใช่คำแนะนำทางการเงิน</div>')
+    return chapter("ch-sum", "@N@", "บทที่ @N@ · สรุป", "ไม้นี้ เหตุผล และความเสี่ยง", lead, body)
+
+
+# ============================================================================ หน้าสถิติ
+KIND_ORDER = ("แฮนดิแคปทีมต่อ", "แฮนดิแคปทีมรอง", "สูง (Over)", "ต่ำ (Under)", "1X2")
+
+
+def pick_kind(r):
+    f, mk = r["features"], r["pick"]["market"]
+    if mk.startswith("HDP"):
+        return "แฮนดิแคปทีมต่อ" if mk == f.get("fav_hdp") else "แฮนดิแคปทีมรอง"
+    if mk.startswith("OU"):
+        return "สูง (Over)" if mk == "OU_OVER" else "ต่ำ (Under)"
+    return "1X2"
+
+
+def _wl(recs):
+    w = sum(1 for r in recs if r["pick_r"] > 0)
+    l = sum(1 for r in recs if r["pick_r"] < 0)
+    return w, len(recs) - w - l, l
+
+
+def _cum(vals):
+    out, run, peak, dd = [], 0.0, 0.0, 0.0
+    for v in vals:
+        run += v
+        out.append(run)
+        peak = max(peak, run)
+        dd = max(dd, peak - run)
+    return out, dd
+
+
+def _res_word(r):
+    return q.result_word(r)
+
+
+def stats_story(state, history, params):
+    be = params.get("breakeven_wr", 0.525)
+    allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]
+    skipped = [r for r in allset if (r.get("pick") or {}).get("skip")]
+    done = [r for r in allset if not (r.get("pick") or {}).get("skip")]
+    pend = [r for r in history if r.get("status") == "pending"]
+    if not done and not skipped:
+        return S.plain(f'<div class="s-empty">ยังไม่มีผลที่บันทึก · ใส่ผลจริงที่แท็บ “บันทึกผล” เพื่อดูสถิติและให้ระบบเรียนรู้<br>'
+                       f'<span class="s-sm">รอผล {len(pend)} นัด</span></div>')
+    chs = []
+    w, p_, l = _wl(done)
+    pr = sum(r["pick_profit"] for r in done)
+    wr = w / (w + l) if (w + l) else 0.0
+    roi = pr / len(done) if done else 0.0
+    cum, dd = _cum([r["pick_profit"] for r in done])
+
+    # 1 ภาพรวม
+    lead = (f'เล่นไปแล้ว <b>{len(done)}</b> ไม้ ชนะ {w} · เจ๊า {p_} · แพ้ {l} — อัตราชนะ <b>{wr:.1%}</b> '
+            f'{"สูงกว่า" if wr >= be else "ต่ำกว่า"}จุดคุ้มทุนราว {be:.1%} · กำไรสุทธิ <b class="{"s-up" if pr >= 0 else "s-down"}">{pr:+.2f}</b> หน่วย'
+            + (f' · ข้ามไว้ {len(skipped)} ไม้' if skipped else "") + f' · รอผล {len(pend)} นัด')
+    ring_html = S.ring(wr, '<div class="s-big">' + num(wr * 100, 1, suf="%") + "</div>", f"ชนะ {w} / แพ้ {l}", "#3ddc97" if wr >= be else "#ff6b6b")
+    k = (f'<div class="s-kpis">'
+         f'<div class="s-kpi wide s-rv">{ring_html}</div>'
+         f'<div class="s-kpi s-rv" style="--dl:.08s"><div class="t">กำไรสุทธิ</div><div class="v {"s-up" if pr >= 0 else "s-down"}">{num(pr, 2, sign=True)}</div><div class="d">ROI {roi:+.1%} ต่อไม้</div></div>'
+         f'<div class="s-kpi s-rv" style="--dl:.16s"><div class="t">ไม้ที่เล่น</div><div class="v">{num(len(done), 0)}</div><div class="d">เจ๊า {p_} · ข้าม {len(skipped)}</div></div>'
+         f'<div class="s-kpi s-rv" style="--dl:.24s"><div class="t">Drawdown สูงสุด</div><div class="v s-warn">{num(dd, 2)}</div><div class="d">หน่วย จากจุดสูงสุด</div></div>'
+         f'<div class="s-kpi s-rv" style="--dl:.32s"><div class="t">รอผล</div><div class="v">{num(len(pend), 0)}</div><div class="d">สัญญาณที่ยังไม่จบเกม</div></div></div>')
+    cs = q.clv_summary(history)
+    if cs["n"]:
+        verdict = ("ราคาที่ได้ดีกว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): หลักฐานว่าระบบมีฝีมือ" if cs["z"] >= 2 else
+                   "ราคาที่ได้แย่กว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): ระบบแทงช้ากว่าตลาดหรือเลือกฝั่งผิด" if cs["z"] <= -2 else
+                   ("ยังน้อยเกินสรุป · ควรมีอย่างน้อย 100 ไม้" if cs["n"] < 100 else "ยังบอกไม่ได้ว่าเก่งจริงหรือแค่ดวง"))
+        k += (f'<div class="s-card s-rv" style="margin-top:12px"><div class="s-h"><span>CLV · เทียบราคาที่แทงกับราคาปิดก่อนเตะ</span>'
+              f'{chip(str(cs["n"]) + " ไม้", "acc")}</div><div class="s-kpis">'
+              f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคากลาง)</div><div class="v {"s-up" if cs["mean"] >= 0 else "s-down"}">{num(cs["mean"] * 100, 2, sign=True, suf="%")}</div>'
+              f'<div class="d">ถ้าราคาก่อนเตะคือราคาที่ถูกต้อง แต่ละไม้เราได้เปรียบ/เสียเปรียบเท่านี้</div></div>'
+              f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคาดีสุด)</div><div class="v {"s-up" if cs["mean_best"] >= 0 else "s-down"}">{num(cs["mean_best"] * 100, 2, sign=True, suf="%")}</div>'
+              f'<div class="d">ถ้าแทงที่เจ้าที่ให้ราคาดีที่สุด</div></div>'
+              f'<div class="s-kpi"><div class="t">ไม้ที่ CLV เป็นบวก (ราคาที่แทง)</div><div class="v">{num(cs["pos"] * 100, 0, suf="%")}</div>'
+              f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
+              f'<div class="s-note">{e(verdict)} · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
+              f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
+    nb = q.negband_status(history)
+    if nb["n"]:
+        nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
+                "fail": f"ไม่ผ่าน: ครบ {nb['need']} ไม้แล้ว ข้ามไปก็ไม่ได้ช่วยชัดๆ · เลิกขึ้นป้ายแล้ว",
+                "testing": f"ยังทดลองอยู่ {nb['n']}/{nb['need']} ไม้ · ครบแล้วถ้าช่วยชัดๆ (z ≤ −2) จะเปลี่ยนเป็นแนะนำข้ามเต็มตัว"}[nb["status"]]
+        k += (f'<div class="s-card s-rv" style="margin-top:12px"><div class="s-h"><span>ติดตามป้าย “ช่วงคะแนนติดลบ → แนะนำข้าม”</span>'
+              f'{chip(str(nb["n"]) + " ไม้", "acc")}</div><div class="s-kpis">'
+              f'<div class="s-kpi"><div class="t">ผลของไม้ที่ขึ้นป้าย</div><div class="v">{nb["w"]}-{nb["l"]}</div>'
+              f'<div class="d">ถ้าแทงทุกไม้ {nb["profit"]:+.2f} หน่วย (ถ้าแทงมั่วๆ จะได้ราว {nb["expected"]:+.2f})</div></div>'
+              f'<div class="s-kpi"><div class="t">ข้ามตามป้ายแล้วประหยัดได้</div><div class="v {"s-up" if nb["saved"] >= 0 else "s-down"}">{num(nb["saved"], 2, sign=True)}</div>'
+              f'<div class="d">หน่วย · z = {nb["z"]:+.2f}</div></div></div>'
+              f'<div class="s-note">{e(nb_v)} · นับตั้งแต่เพิ่มป้าย ({q.NEGBAND_START})</div></div>')
+    chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
+
+    # 2 เส้นทางกำไร
+    if len(done) >= 2:
+        labels = [f"#{i + 1} {r['features']['home']} vs {r['features']['away']} · {r['pick']['label']} → {_res_word(r['pick_r'])} {r['pick_profit']:+.2f}"
+                  for i, r in enumerate(done)]
+        streak, sk = 0, None
+        for r in reversed(done):
+            s_ = "W" if r["pick_r"] > 0 else "L" if r["pick_r"] < 0 else "P"
+            if sk is None:
+                sk = s_
+            if s_ != sk:
+                break
+            streak += 1
+        sw = {"W": "ชนะติด", "L": "แพ้ติด", "P": "เจ๊าติด"}[sk]
+        lead = (f'กำไรสะสมสูงสุด <b>{max(cum):+.2f}</b> ต่ำสุด <b>{min(cum):+.2f}</b> ตอนนี้ <b>{cum[-1]:+.2f}</b> · '
+                f'ช่วงล่าสุด{sw} <b>{streak}</b> ไม้ · ชี้หรือแตะบนกราฟเพื่อดูแต่ละไม้')
+        last = done[-40:]
+        vb = S.vbars([r["pick_profit"] for r in last],
+                     [f"{r['features']['home']} vs {r['features']['away']}\n{r['pick']['label']}\n{_res_word(r['pick_r'])} {r['pick_profit']:+.2f}" for r in last])
+        body = card("กำไรสะสมตามลำดับไม้", S.line_chart([("กำไรสะสม", "#2dd4bf", cum)], labels, ends=("ไม้ที่ 1", f"ไม้ที่ {len(done)}"))) + \
+            card("กำไร/ขาดทุนต่อไม้ · 40 ไม้ล่าสุด", vb + '<div class="s-note">แท่งเขียว = กำไร · แดง = ขาดทุน · เทา = เจ๊า</div>', dl=.1)
+        chs.append(("st-path", "เส้นทางกำไร", chapter("st-path", 2, "บทที่ 2 · เส้นทางกำไร", "ขึ้นลงอย่างไรระหว่างทาง", lead, body)))
+
+    # 3 เล่นอะไรได้ผล
+    groups = {}
+    for r in done:
+        groups.setdefault(pick_kind(r), []).append(r)
+    rows, best_k = "", None
+    for i, kind in enumerate(KIND_ORDER):
+        g = groups.get(kind) or []
+        if not g:
+            continue
+        gw, gp, gl = _wl(g)
+        gwr = gw / (gw + gl) if (gw + gl) else 0
+        gpr = sum(r["pick_profit"] for r in g)
+        if best_k is None or gpr > best_k[1]:
+            best_k = (kind, gpr, len(g))
+        rows += (f'<div class="s-brow s-rv" style="--dl:{.06 * i:.2f}s"{tipattr(f"{kind}: {len(g)} ไม้ · ชนะ {gw} เจ๊า {gp} แพ้ {gl} · กำไร {gpr:+.2f}")}>'
+                 f'<span class="l">{e(kind)} <span class="s-xs s-mut">({len(g)})</span></span>{bar(gwr, "g" if gwr >= be else "r", "fat", mark=be, dl=.06 * i)}'
+                 f'<span class="n">{gwr:.0%} <span class="{"s-up" if gpr >= 0 else "s-down"} s-sm">{gpr:+.2f}</span></span></div>')
+    lead = (f'ประเภทไม้ที่ทำกำไรมากที่สุดคือ <b>{e(best_k[0])}</b> ({best_k[1]:+.2f} จาก {best_k[2]} ไม้) · เส้นขาวบนแถบ = จุดคุ้มทุน'
+            if best_k else "ยังไม่มีข้อมูล")
+    body = card("อัตราชนะและกำไรแยกประเภทไม้", rows or '<div class="s-mut">ไม่มีข้อมูล</div>')
+    wb = [r for r in done if "pick_profit_best" in r]
+    extra = ""
+    if wb:
+        pm, pb = sum(r["pick_profit"] for r in wb), sum(r["pick_profit_best"] for r in wb)
+        extra += card(f"Line shopping · {len(wb)} ไม้",
+                      f'<div class="s-kv"><span>กำไรที่ราคากลาง</span><b class="{"s-up" if pm >= 0 else "s-down"}">{pm:+.2f}</b></div>'
+                      f'<div class="s-kv"><span>ถ้าวางที่เจ้าที่ให้ราคาดีที่สุด</span><b class="{"s-up" if pb >= 0 else "s-down"}">{pb:+.2f}</b></div>'
+                      f'<div class="s-kv"><span>ส่วนต่าง</span><b class="s-up">{pb - pm:+.2f} ({(pb - pm) / len(wb):+.3f}/ไม้)</b></div>', dl=.1)
+    if skipped:
+        sw_, sp_, sl_ = _wl(skipped)
+        spr = sum(r["pick_profit"] for r in skipped)
+        verdict = ("ไม้ที่ข้ามทำผลแย่กว่าไม้ที่เล่น → การข้ามช่วย" if spr / len(skipped) < roi else
+                   "ไม้ที่ข้ามทำผลดีกว่าหรือพอ ๆ กับไม้ที่เล่น → การข้ามยังไม่ช่วย")
+        extra += card(f"ไม้ที่ข้าม (ไม้เงา) · {len(skipped)} ไม้",
+                      f'<div class="s-kv"><span>ชนะ / แพ้</span><b>{sw_} / {sl_}</b></div>'
+                      f'<div class="s-kv"><span>กำไรถ้าเล่น</span><b class="{"s-up" if spr >= 0 else "s-down"}">{spr:+.2f} (ROI {spr / len(skipped):+.1%})</b></div>'
+                      f'<div class="s-kv"><span>เทียบไม้ที่เล่น</span><b>ROI {roi:+.1%}</b></div><div class="s-note">{e(verdict)} · ต้องมีหลายสิบไม้จึงจะสรุปได้</div>', dl=.15)
+    if extra:
+        body += f'<div class="s-grid" style="margin-top:12px">{extra}</div>'
+    chs.append(("st-kind", "ประเภทไม้", chapter("st-kind", len(chs) + 1, f"บทที่ {len(chs) + 1} · เล่นอะไรได้ผล", "แยกตามประเภทไม้", lead, body)))
+
+    # 4 คะแนนเชื่อได้แค่ไหน
+    if len(done) >= 10:
+        chs.append(("st-ladder", "คะแนน", _ladder_chapter(done, be, len(chs) + 1)))
+    chs.append(("st-gate", "ตัวกรอง", gate_chapter(history, params, len(chs) + 1)))
+    chs.append(("st-score", "สกอร์", score_accuracy_chapter(history, len(chs) + 1)))
+    # 5 Rule
+    chs.append(("st-life", "Rule", lifecycle_chapter(state, params, len(chs) + 1)))
+    # 6 น้ำหนัก
+    chs.append(("st-w", "น้ำหนัก", _weights_chapter(state, len(chs) + 1)))
+    # 7 ล่าสุด
+    items = ""
+    for r in list(reversed(history))[:12]:
+        fe = r["features"]
+        if r["status"] == "settled":
+            k_ = "w" if r["pick_r"] > 0 else "l" if r["pick_r"] < 0 else "p"
+            tail = chip(f'{_res_word(r["pick_r"])} {r["pick_profit"]:+.2f}', {"w": "ok", "l": "bad", "p": "warn"}[k_])
+            sc = f' {r["score"][0]}-{r["score"][1]}' if r.get("score") else ""
+            tail += (" " + chip("ข้าม", "off") if r["pick"].get("skip") else "") + (" " + chip("แก้ไขแล้ว", "warn") if r.get("edits") else "")
+        else:
+            k_, sc, tail = "", "", chip("รอผล", "off")
+        items += (f'<div class="it {k_} s-rv"><div>{e(fe["home"])}{e(sc)} {e(fe["away"])}<small>{e(r["pick"]["label"])} · {e(r.get("created", ""))}</small></div>'
+                  f'<div>{tail}</div></div>')
+    n = len(chs) + 1
+    chs.append(("st-recent", "ล่าสุด", chapter("st-recent", n, f"บทที่ {n} · ล่าสุด", "12 รายการล่าสุด", "ไล่จากใหม่ไปเก่า", card("", f'<div class="s-tl">{items}</div>'))))
+    return S.story(chs)
+
+
+def _ladder_rows(recs, nb):
+    recs = sorted(recs, key=lambda r: r["pick"]["strength"])
+    n, out = len(recs), []
+    for i in range(nb):
+        seg = recs[i * n // nb:(i + 1) * n // nb]
+        if seg:
+            w, _, l = _wl(seg)
+            out.append((seg[0]["pick"]["strength"], seg[-1]["pick"]["strength"], len(seg), w, l, sum(r["pick_profit"] for r in seg) / len(seg)))
+    return out
+
+
+def _ladder_html(recs, nb, be):
+    h = ""
+    for i, (lo, hi, n, w, l, roi) in enumerate(_ladder_rows(recs, nb)):
+        wr = w / (w + l) if (w + l) else 0
+        h += (f'<div class="s-brow s-rv" style="--dl:{.07 * i:.2f}s"{tipattr(f"คะแนน {lo:.2f}–{hi:.2f}: {n} ไม้ · ชนะ {w} แพ้ {l} · ROI {roi:+.2f}/ไม้")}>'
+              f'<span class="l s-sm">{lo:.2f} – {hi:.2f} <span class="s-mut">({n})</span></span>{bar(wr, "g" if wr >= be else "r", "fat", mark=be, dl=.07 * i)}'
+              f'<span class="n">{wr:.0%} <span class="{"s-up" if roi >= 0 else "s-down"} s-sm">{roi:+.2f}</span></span></div>')
+    return h
+
+
+def _spearman(recs):
+    pts = [(r["pick"]["strength"], 1 if r["pick_r"] > 0 else 0) for r in recs if r["pick_r"] != 0]
+    n = len(pts)
+    if n < 8:
+        return None
+    xs = [p[0] for p in pts]
+    o = sorted(range(n), key=lambda i: xs[i])
+    rx, i = [0.0] * n, 0
+    while i < n:
+        j = i
+        while j + 1 < n and xs[o[j + 1]] == xs[o[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            rx[o[k]] = (i + j) / 2
+        i = j + 1
+    ys = [p[1] for p in pts]
+    mx, my = sum(rx) / n, sum(ys) / n
+    sx, sy = sum((a - mx) ** 2 for a in rx), sum((b - my) ** 2 for b in ys)
+    if sx <= 0 or sy <= 0:
+        return None
+    rho = sum((a - mx) * (b - my) for a, b in zip(rx, ys)) / (sx * sy) ** 0.5
+    return rho, rho * ((n - 1) ** 0.5)
+
+
+def _ladder_chapter(done, be, n):
+    nb = 5 if len(done) >= 75 else 3
+    sp = _spearman(done)
+    if sp:
+        rho, z = sp
+        trend = (f'คะแนนสูงแล้วชนะบ่อยขึ้นจริงไหม <b>{rho:+.2f}</b> (z ≈ {z:+.1f}) — '
+                 + ("คะแนนสูงชนะมากกว่า" if rho > 0 else "คะแนนสูงชนะน้อยกว่า")
+                 + (" แบบชัดเจน (ไม่ใช่แค่ดวง)" if abs(z) >= 1.96 else " แต่ยังไม่ชัด อาจเป็นแค่ดวง จึงยังใช้คะแนนเป็นตัวบอกโอกาสชนะไม่ได้"))
+    else:
+        trend = "ข้อมูลยังไม่พอวัดความสัมพันธ์"
+    groups = {}
+    for r in done:
+        groups.setdefault(pick_kind(r), []).append(r)
+    tabs = [("all", f"รวม ({len(done)})", _ladder_html(done, nb, be))]
+    for i, kind in enumerate(KIND_ORDER):
+        g = groups.get(kind) or []
+        if g:
+            tabs.append((f"k{i}", f"{kind} ({len(g)})", _ladder_html(g, 3, be) if len(g) >= 12 else '<div class="s-mut s-sm">ข้อมูลยังน้อย (ต้องมีอย่างน้อย 12 ไม้)</div>'))
+    tb = ('<div class="s-tabs"><div class="s-tabbar">' + "".join(f'<button class="{"on" if i == 0 else ""}" data-tab="{k}">{e(t)}</button>' for i, (k, t, _) in enumerate(tabs))
+          + "</div>" + "".join(f'<div data-tabpane="{k}" class="{"on" if i == 0 else ""}">{h}</div>' for i, (k, _, h) in enumerate(tabs)) + "</div>")
+    tb += ('<div class="s-note">แบ่งไม้เป็นกลุ่มเท่า ๆ กันตามคะแนน · แถบ = อัตราชนะ (เส้นขาว = จุดคุ้มทุน) · ตัวเลขสีเล็ก = ROI ต่อไม้ · '
+           'คะแนนต่างช่วงเวลาอาจคนละสเกลเพราะน้ำหนัก Rule ถูกปรับระหว่างทาง</div>')
+    return chapter("st-ladder", n, f"บทที่ {n} · คะแนนเชื่อได้แค่ไหน", "ไล่ระดับคะแนนสัญญาณ", trend, card("อัตราชนะตามช่วงคะแนน", tb))
+
+
+def lifecycle_chapter(state, params, n, cid="st-life"):
+    life = state.get("lifecycle") or {}
+    learned = {r["id"]: r for r in state.get("learned_rules", [])}
+    rows = [(rid, x) for rid, x in life.items()]
+    rows += [(rid, {"kind": "learned", "status": "shadow", "n": 0, "w": 0, "l": 0, "reason": "ยังไม่มีผลจริงหลังเริ่มทดลอง"})
+             for rid in learned if rid not in life]
+    title, kick = "Rule ไหนกำลังพิสูจน์ตัว", f"บทที่ {n} · สถานะ Rule ที่กำลังทดลอง"
+    if not rows:
+        return chapter(cid, n, kick, title, "ยังไม่มี Rule ที่กำลังทดลอง", "")
+    cnt = {k: sum(1 for _, x in rows if x["status"] == k) for k in ("active", "shadow", "retired")}
+    ready = sorted(rid for rid, x in rows if x.get("ready") and x["status"] == "shadow")
+    lead = ((f'<b>{", ".join(ready)}</b> ผ่านเกณฑ์แล้วแต่ยังไม่เปิดใช้เพราะล็อกสถานะ Rule อยู่ (ปลดล็อกได้ที่ “ตั้งค่าระบบ”) · ' if ready else "")
+            + f'ใช้งาน <b>{cnt["active"]}</b> · เงา (ติดตามผลเบื้องหลัง) <b>{cnt["shadow"]}</b> · ถอดแล้ว <b>{cnt["retired"]}</b> — '
+            f'Rule ใหม่ทุกข้อเริ่มเป็นเงา ปลดล็อคเมื่อชนะ ≥ {params["unlock_wr"]:.0%} จาก ≥ {params["unlock_min_n"]} ครั้ง '
+            f'หรือครบ {params["judge_n"]} ครั้งแล้วผ่านเกณฑ์')
+
+    def item(rid, x, i):
+        dec = x["w"] + x["l"]
+        wr = x["w"] / dec if dec else 0.0
+        if x.get("kind") == "learned" and rid in learned:
+            lr = learned[rid]
+            desc = f'{" + ".join(lr["tags"])} → {q.ROLE_TH[lr["role"]]}'
+        else:
+            desc = q.RULE_NAMES.get(rid, rid)
+        prog = min(1.0, x["n"] / max(params["judge_n"], 1))
+        tip = f'{rid}: {desc}\nผลจริงหลังเริ่มทดลอง {x["w"]}/{dec}' + (f' = {wr:.0%}' if dec else "") + f'\nใช้ไป {x["n"]}/{params["judge_n"]} ครั้ง\n{x.get("reason", "")}'
+        rdy = (" " + chip("พร้อมใช้ · ล็อกอยู่", "warn")) if x.get("ready") and x["status"] == "shadow" else ""
+        return (f'<div class="s-brow s-rv" style="--dl:{min(.03 * i, .6):.2f}s"{tipattr(tip)}><span class="l s-sm"><b>{e(rid)}</b>{rdy} '
+                f'<span class="s-mut">{e(desc[:60])}</span></span>{bar(prog, "t" if x["status"] == "active" else "n" if x["status"] == "shadow" else "r", mark=None)}'
+                f'<span class="n s-sm">{(f"{wr:.0%}" if dec else "–")} <span class="s-mut">({x["n"]})</span></span></div>')
+
+    order = {"active": 0, "shadow": 1, "retired": 2}
+    rows.sort(key=lambda t: (order.get(t[1]["status"], 3), not t[1].get("ready"), -t[1]["n"]))
+    tabs = []
+    for k, lab in (("active", "ใช้งาน"), ("shadow", "เงา"), ("retired", "ถอดแล้ว")):
+        sub = [t for t in rows if t[1]["status"] == k]
+        h = "".join(item(rid, x, i) for i, (rid, x) in enumerate(sub[:60])) or '<div class="s-mut s-sm">ไม่มี</div>'
+        tabs.append((k, f"{lab} ({len(sub)})", h))
+    first = next((i for i, t in enumerate(tabs) if not t[2].startswith('<div class="s-mut')), 1)
+    tb = ('<div class="s-tabs"><div class="s-tabbar">' + "".join(f'<button class="{"on" if i == first else ""}" data-tab="{k}">{e(t)}</button>' for i, (k, t, _) in enumerate(tabs))
+          + "</div>" + "".join(f'<div data-tabpane="{k}" class="{"on" if i == first else ""}">{h}</div>' for i, (k, _, h) in enumerate(tabs)) + "</div>"
+          + f'<div class="s-note">แถบ = ความคืบหน้าสู่การตัดสิน ({params["judge_n"]} ครั้ง) · ตัวเลข = อัตราชนะจากผลจริงหลังเริ่มทดลอง (จำนวนครั้งที่ใช้) · แตะเพื่อดูเหตุผลสถานะ</div>')
+    tag = "".join(chip(f"{t} {cnt[k]}", c) for k, t, c in (("active", "ใช้งาน", "ok"), ("shadow", "เงา", "off"), ("retired", "ถอด", "bad")))
+    return chapter(cid, n, kick, title, lead, card("Rule ที่กำลังทดลอง", tb, f'<span class="s-chips">{tag}</span>'))
+
+
+def _weights_chapter(state, n):
+    wts = state.get("weights") or {}
+    rs = state.get("rule_stats") or {}
+    items = sorted(((rs.get(k, {}).get("n", 0), k, v, q.DEFAULT_WEIGHTS.get(k, 1.0)) for k, v in wts.items()), key=lambda x: (-x[0], x[1]))[:16]
+    rows = ""
+    for i, (cnt, k, v, d0) in enumerate(items):
+        col = "g" if v > d0 + 0.005 else "r" if v < d0 - 0.005 else "n"
+        tp = f"{k} {q.RULE_NAMES.get(k, '')}\nน้ำหนักปัจจุบัน {v:.2f} · ค่าเริ่มต้น {d0:.2f} · ใช้ {cnt} ครั้ง"
+        rows += (f'<div class="s-brow s-rv" style="--dl:{.03 * i:.2f}s"{tipattr(tp)}>'
+                 f'<span class="l s-sm"><b>{e(k)}</b> <span class="s-mut">{e(q.RULE_NAMES.get(k, "Rule ที่เรียนรู้เอง"))[:40]}</span></span>'
+                 f'{bar(min(v / 3, 1), col, mark=min(d0 / 3, 1), dl=.03 * i)}<span class="n s-sm">{v:.2f} <span class="s-mut">({cnt})</span></span></div>')
+    frz = (state.get("params") or {}).get("freeze_weights", q.DEFAULT_PARAMS.get("freeze_weights"))
+    lead = ("ตอนนี้<b>แช่แข็งน้ำหนัก</b>อยู่ ระบบเรียนรู้เบื้องหลังโดยไม่เปลี่ยนน้ำหนักที่ใช้ฟันธง" if frz else
+            "น้ำหนักที่ใช้ฟันธงถูกปรับตามผลจริงหลังบันทึกผลแต่ละนัด") + " · เขียว = สูงกว่าค่าเริ่มต้น · แดง = ต่ำกว่า · เส้นขาว = ค่าเริ่มต้น"
+    return chapter("st-w", n, f"บทที่ {n} · น้ำหนัก Rule", "Rule ไหนมีเสียงดังแค่ไหน", lead, card("น้ำหนัก Rule (เรียงตามจำนวนครั้งที่ใช้)", rows))
+
+
+# ============================================================================ หน้าทดสอบย้อนหลัง
+ARM_SHORT = {"static": "ไม่เรียนรู้", "weights": "ปรับน้ำหนัก", "full": "มีด่านคัดกรอง", "legacy": "แบบเดิม"}
+
+
+def backtest_story(res):
+    import backtest as bt
+    n = res["n"]
+    if n < 2:
+        return S.plain('<div class="s-empty">ต้องมีรายการที่บันทึกผลแล้วอย่างน้อย 2 นัดจึงจะทดสอบย้อนหลังได้</div>')
+    ms, cp, vd = res["metrics"], res["compare"], res["verdict"]
+    tone = {"full": ("w", "✓"), "static": ("p", "!")}.get(vd["tag"], ("p", ""))
+    hero = (f'<div class="s-result {tone[0]} s-rv" style="text-align:left"><div class="s-kick">ข้อสรุปของการทดสอบ · {n} นัด'
+            f'{(" · ข้าม " + str(res["skipped"]) + " นัดที่ข้อมูลไม่ครบ") if res["skipped"] else ""}</div>'
+            f'<div class="vd" style="margin:6px 0">{tone[1]} {e(vd["title"])}</div><ul class="s-list">' + "".join(f"<li>{e(x)}</li>" for x in vd["lines"]) + "</ul></div>")
+    chs = []
+    # 1 เส้นกำไร
+    labels = ["เริ่ม"] + [f"#{i + 1} {b['home']} vs {b['away']}" for i, b in enumerate(res["bets"]["static"])]
+    series = [(bt.ARM_LABEL[k], bt.ARM_COLOR[k], [0.0] + ms[k]["cum"]) for k in ("full", "static", "weights", "legacy")]
+    fin = sorted(((ms[k]["profit"], k) for k in bt.ARMS), reverse=True)
+    lead = (f'ทุกแบบเริ่มจากน้ำหนักเริ่มต้นเท่ากันแล้วเดินไปทีละนัดแบบไม่มองอนาคต · ปลายทางสูงสุดคือ <b>{e(bt.ARM_LABEL[fin[0][1]])}</b> '
+            f'({fin[0][0]:+.2f}) · ชี้หรือแตะบนกราฟเพื่อเทียบทั้ง 4 แบบในแต่ละนัด')
+    chs.append(("bt-curve", "เส้นกำไร", chapter("bt-curve", 1, "บทที่ 1 · เส้นทางกำไร", "4 แบบเดินคู่กัน", lead, card("กำไรสะสม (walk-forward)", S.line_chart(series, labels, ends=("เริ่ม", f"นัดที่ {n}"))))))
+    # 2 เทียบตัวชี้วัด
+    rows = [("อัตราชนะ", "win_rate", "pct", 1), ("กำไรสุทธิ", "profit", "sgn", 1), ("ROI ต่อไม้", "roi", "sgn", 1),
+            ("Drawdown สูงสุด (ต่ำ = ดี)", "max_dd", "num", -1), ("แพ้ติดสูงสุด (ต่ำ = ดี)", "loss_streak", "n", -1),
+            ("ช่วง 10 ไม้ที่กำไร", "roll_pos", "pct", 1), ("ROI ครึ่งแรก", "roi_first", "sgn", None), ("ROI ครึ่งหลัง", "roi_second", "sgn", None)]
+    blocks = ""
+    for j, (lab, key, kind, dirn) in enumerate(rows):
+        vals = {k: ms[k].get(key) for k in bt.ARMS}
+        cand = [v for v in vals.values() if v is not None]
+        if not cand:
+            continue
+        span = max(abs(v) for v in cand) or 1
+        best = (max(cand) if dirn > 0 else min(cand)) if dirn and len({round(v, 6) for v in cand}) > 1 else None
+        inner = ""
+        for k in bt.ARMS:
+            v = vals[k]
+            if v is None:
+                continue
+            isb = best is not None and abs(v - best) < 1e-9
+            inner += (f'<div class="s-brow" style="margin:4px 0;grid-template-columns:92px 1fr 70px"{tipattr(bt.ARM_LABEL[k])}><span class="l s-xs">{e(ARM_SHORT[k])}</span>'
+                      f'<div class="s-bar"><i class="s-fill" style="--w:{abs(v) / span * 100:.0f}%;background:{bt.ARM_COLOR[k]};opacity:{1 if isb or best is None else .55}"></i></div>'
+                      f'<span class="n s-sm {"s-up" if isb else ""}">{bt._fmt(v, kind)}{" ★" if isb else ""}</span></div>')
+        blocks += card(lab, inner, dl=.04 * j)
+    chs.append(("bt-cmp", "ตัวชี้วัด", chapter("bt-cmp", 2, "บทที่ 2 · เทียบตัวชี้วัด", "ใครดีกว่าในมุมไหน",
+                                                "★ = ดีที่สุดในตัวชี้วัดนั้น (เฉพาะเมื่อค่าต่างกัน) · แถบโปร่ง = ไม่ใช่อันดับหนึ่ง", f'<div class="s-grid">{blocks}</div>')))
+    # 3 ความต่างรายนัด + bootstrap
+    cf = cp["full"]
+    span = max(abs(cf["lo"]), abs(cf["hi"]), abs(cf["mean"]), 0.05) * 1.3
+    pos = lambda v: (v + span) / (2 * span) * 100
+    ci = (f'<div style="position:relative;height:46px;margin:6px 4px"><div style="position:absolute;left:0;right:0;top:22px;height:2px;background:rgba(255,255,255,.12)"></div>'
+          f'<div style="position:absolute;left:50%;top:8px;height:30px;width:2px;background:rgba(255,255,255,.5)"></div>'
+          f'<div class="s-rv" style="position:absolute;left:{pos(cf["lo"]):.1f}%;width:{pos(cf["hi"]) - pos(cf["lo"]):.1f}%;top:16px;height:14px;border-radius:8px;'
+          f'background:{"rgba(61,220,151,.35)" if cf["lo"] > 0 else "rgba(255,107,107,.35)" if cf["hi"] < 0 else "rgba(148,163,184,.35)"}"></div>'
+          f'<div style="position:absolute;left:calc({pos(cf["mean"]):.1f}% - 6px);top:17px;width:12px;height:12px;border-radius:50%;background:#fff"></div>'
+          f'<span class="s-xs s-mut" style="position:absolute;left:50%;top:38px;transform:translateX(-50%)">0</span></div>'
+          f'<div class="s-sm" style="text-align:center">ค่าเฉลี่ย <b>{cf["mean"]:+.3f}</b> ต่อไม้ · ช่วงที่น่าจะเป็น 95% [{cf["lo"]:+.3f}, {cf["hi"]:+.3f}] · P(ต่าง &gt; 0) ≈ {cf["p_pos"]:.0%}</div>')
+    dif = [(i, x) for i, x in enumerate(cf["diffs"]) if abs(x) > 1e-9][-60:]
+    bf, bs = res["bets"]["full"], res["bets"]["static"]
+    tips = [f"นัดที่ {i + 1} {bf[i]['home']} vs {bf[i]['away']}\nมีด่าน: {bf[i].get('label', bf[i].get('market', ''))}\nไม่เรียนรู้: {bs[i].get('label', bs[i].get('market', ''))}\nต่างกัน {x:+.2f}" for i, x in dif]
+    lead = (f'แบบเรียนรู้มีด่านคัดกรองฟันธงต่างจากแบบไม่เรียนรู้ <b>{cf["changed"]}</b>/{n} นัด · ดีกว่า {cf["better"]} นัด · แย่กว่า {cf["worse"]} นัด · '
+            + ("ช่วงที่น่าจะเป็นอยู่เหนือศูนย์" if cf["lo"] > 0 else "ช่วงที่น่าจะเป็นอยู่ใต้ศูนย์" if cf["hi"] < 0 else "ช่วงที่น่าจะเป็นคร่อมศูนย์ = แยกไม่ออกจากความบังเอิญ"))
+    body = card("ช่วงที่น่าจะเป็นของกำไรต่อไม้ที่ต่างกัน (bootstrap)", ci) + (card(f"เฉพาะนัดที่ฟันธงต่างกัน ({len(dif)} นัด)", S.vbars([x for _, x in dif], tips)
+                                                                              + '<div class="s-note">เขียว = แบบมีด่านคัดกรองได้ดีกว่า · แดง = แย่กว่า · แตะแท่งเพื่อดูไม้ของทั้งสองแบบ</div>', dl=.1)
+                                                                              if dif else card("ความต่างรายนัด", '<div class="s-mut">ทั้งสองแบบฟันธงเหมือนกันทุกนัด</div>', dl=.1))
+    pm = res.get("perm")
+    if pm:
+        z = (pm["obs"] - pm["null_mean"]) / pm["null_sd"] if pm["null_sd"] > 1e-9 else 0.0
+        body += card("การทดสอบสุ่มสลับสกอร์ (permutation)",
+                     f'<div class="s-kv"><span>ถ้าไม่มีความสัมพันธ์จริง (สุ่ม {pm["B"]} รอบ)</span><b>{pm["null_mean"]:+.3f} ± {pm["null_sd"]:.3f}</b></div>'
+                     f'<div class="s-kv"><span>ของจริง</span><b class="{"s-up" if pm["p"] < 0.05 else ""}">{pm["obs"]:+.3f} (z ≈ {z:+.1f})</b></div>'
+                     f'<div class="s-kv"><span>p-value</span><b>{pm["p"]:.3f} {chip("ผ่าน", "ok") if pm["p"] < 0.05 else chip("ไม่ผ่าน", "off")}</b></div>', dl=.15)
+    chs.append(("bt-diff", "ความต่าง", chapter("bt-diff", 3, "บทที่ 3 · การเรียนรู้ช่วยจริงไหม", "แยกฝีมือออกจากความบังเอิญ", lead, body)))
+    # 4 ข้าม + นโยบาย
+    sk, lg = res.get("skip"), cp.get("legacy")
+    extra = ""
+    if sk and sk["skipped"].get("n"):
+        def ln(lab, x):
+            return (f'<div class="s-kv"><span>{e(lab)}</span><b>{x.get("n", 0)} ไม้ · {bt._fmt(x.get("win_rate"), "pct")} · '
+                    f'{bt._fmt(x.get("profit"), "sgn")} (ROI {bt._fmt(x.get("roi"), "sgn")})</b></div>') if x.get("n") else ""
+        gap = (sk["played"].get("roi") or 0) - (sk["skipped"].get("roi") or 0)
+        extra += card("ผลของเกณฑ์ “ข้าม”", ln("เล่นทุกนัด", sk["all"]) + ln("เล่นเฉพาะไม้ที่ไม่ถูกข้าม", sk["played"]) + ln("ไม้ที่ถูกข้าม (เงา)", sk["skipped"])
+                      + f'<div class="s-note">{"ไม้ที่ข้ามแย่กว่าไม้ที่เล่น (การข้ามน่าจะช่วย)" if gap > 0 else "ไม้ที่ข้ามดีกว่าหรือพอ ๆ กับไม้ที่เล่น (การข้ามยังไม่ช่วย)"}</div>')
+    if lg:
+        extra += card("นโยบายเดิม vs ด่านคัดกรอง",
+                      f'<div class="s-kv"><span>ใช้ Rule ใหม่ทันที − ไม่เรียนรู้</span><b class="{"s-up" if lg["mean"] > 0 else "s-down"}">{lg["mean"]:+.3f} [{lg["lo"]:+.3f}, {lg["hi"]:+.3f}]</b></div>'
+                      f'<div class="s-kv"><span>มีด่านคัดกรอง − ไม่เรียนรู้</span><b class="{"s-up" if cf["mean"] > 0 else "s-down"}">{cf["mean"]:+.3f} [{cf["lo"]:+.3f}, {cf["hi"]:+.3f}]</b></div>', dl=.1)
+    if extra:
+        chs.append(("bt-pol", "ข้าม/นโยบาย", chapter("bt-pol", 4, "บทที่ 4 · เกณฑ์ข้ามและนโยบาย Rule", "ตัวกรองช่วยอะไรบ้าง", "เทียบผลเมื่อใช้และไม่ใช้ตัวกรอง", f'<div class="s-grid">{extra}</div>')))
+    import football_quant_v58 as _q
+    chs.append(("bt-life", "Rule", lifecycle_chapter({"lifecycle": res.get("lifecycle") or {}, "learned_rules": res["learned"]}, dict(_q.DEFAULT_PARAMS), len(chs) + 1, "bt-life")))
+    notes = ["ผลทั้งหมดคำนวณจากประวัติที่บันทึกในระบบ ฟันธงซ้ำด้วย features ที่เก็บไว้ ไม่ใช่ไม้ที่คุณเดิมพันจริง",
+             "ทุกแบบเริ่มจากน้ำหนักเริ่มต้นเท่ากัน ทดสอบตั้งแต่ “เริ่มเรียนรู้จากศูนย์”",
+             f"ข้อมูลน้อยกว่า {bt.MIN_RELIABLE} นัด ผลต่างเกือบทั้งหมดเป็นการสุ่ม · แม้ข้อมูลมาก ผลย้อนหลังก็ไม่รับประกันผลในอนาคต",
+             "การสร้าง Rule ใหม่จากข้อมูลน้อยเสี่ยงจับรูปแบบบังเอิญ ซึ่งการทดสอบแบบ walk-forward นี้ช่วยเปิดเผยได้"]
+    k = len(chs) + 1
+    chs.append(("bt-note", "ข้อจำกัด", chapter("bt-note", k, f"บทที่ {k} · ข้อจำกัด", "อ่านผลอย่างระวัง", "สิ่งที่การทดสอบนี้บอกไม่ได้",
+                                               card("", '<ul class="s-list">' + "".join(f"<li>{e(x)}</li>" for x in notes) + "</ul>"))))
+    return S.story(chs, hero=hero)
+
+
+def backtest_document(res):
+    return S.document("Backtest: ไม่เรียนรู้ vs เรียนรู้ต่อเนื่อง", backtest_story(res), "Football Quant · ทดสอบย้อนหลังแบบ walk-forward")
+
+
+# ============================================================================ หน้าบันทึกผล
+def pending_cards(pend, sel):
+    """การ์ดแมตช์ที่รอผล กดเพื่อเลือก (ส่งค่า id กลับ Python)"""
+    if not pend:
+        return S.plain('<div class="s-empty">ยังไม่มีสัญญาณที่รอผล — วิเคราะห์ในแท็บแรกโดยเปิด “บันทึกสัญญาณลงประวัติ”</div>')
+    items = ""
+    for i, r in enumerate(pend):
+        fe, pk = r["features"], r["pick"]
+        tier = pk.get("tier", "")
+        items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s" data-act="{e(r["id"])}">'
+                  f'<div class="tm">{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>'
+                  f'<div class="s-chips">{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
+                  f'{chip("ข้าม", "warn") if pk.get("skip") else ""}{chip(r.get("created", ""), "off")}</div></button>')
+    return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div><div class="s-pickgrid">{items}</div>')
+
+
+def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes):
+    k = "w" if r > 0 else "l" if r < 0 else "p"
+    word = q.result_word(r)
+    skp = ' <span class="s-chip warn">ไม้เงา · ไม่นับเป็นไม้ที่เล่น</span>' if pick.get("skip") else ""
+    hero = (f'<div class="s-result {k} s-rv"><div class="s-kick">ผลออกแล้ว</div><div class="sc">{e(fe["home"])} {hg} – {ag} {e(fe["away"])}</div>'
+            f'<div class="s-sm s-mut">{e(pick["label"])}{skp}</div><div class="vd s-pop" style="--dl:.4s;margin-top:8px">{e(word)} '
+            f'<span class="{"s-up" if pf > 0 else "s-down" if pf < 0 else ""}">{num(pf, 2, sign=True)}</span> หน่วย</div></div>')
+    th = {"HDP_HOME": f"แฮนดิแคป {fe['home']}", "HDP_AWAY": f"แฮนดิแคป {fe['away']}", "OU_OVER": "สูง (Over)", "OU_UNDER": "ต่ำ (Under)",
+          "X12_HOME": f"1X2 {fe['home']}", "X12_AWAY": f"1X2 {fe['away']}"}
+    cells = "".join(f'<div class="s-kv s-rv" style="--dl:{.05 * i:.2f}s"><span>{e(th.get(mk, mk))}{" ★" if mk == pick["market"] else ""}</span>'
+                    f'{chip(q.result_word(v[0]), "ok" if v[0] > 0 else "bad" if v[0] < 0 else "warn")}</div>' for i, (mk, v) in enumerate(outcomes.items()))
+    body = card("ผลของทุกตลาด (Post-mortem)", cells)
+    if changes:
+        wr = "".join(f'<div class="s-kv"><span>{e(q.RULE_NAMES.get(k_, "Rule ที่เรียนรู้เอง"))} <span class="s-mut s-xs">{e(k_)}</span></span>'
+                     f'<b class="{"s-up" if n_ > o_ else "s-down" if n_ < o_ else ""}">{o_:.2f} → {n_:.2f}</b></div>' for k_, (o_, n_, _) in changes.items())
+        body += card("ระบบปรับน้ำหนัก Rule", wr, dl=.1)
+    if life_changes:
+        lab = {"active": "ใช้งาน", "shadow": "เงา", "retired": "ถอด"}
+        body += card("สถานะ Rule ที่กำลังทดลองที่เปลี่ยน", "".join(
+            f'<div class="s-kv"><span><b>{e(x[0])}</b> {lab.get(x[1], x[1])} → {lab.get(x[2], x[2])}<div class="s-xs s-mut">{e(x[3])}</div></span></div>' for x in life_changes), dl=.15)
+    if new:
+        body += card("Rule ใหม่ที่ระบบสร้าง (เริ่มเป็นเงา)", "".join(
+            f'<div class="s-kv"><span><b>{e(r_["id"])}</b> {e(" + ".join(r_["tags"]))} → {e(q.ROLE_TH[r_["role"]])}</span>'
+            f'<b>ชนะ {r_["wr"]:.0%} จาก {r_["n"]} นัด</b></div>' for r_ in new), dl=.2)
+    return S.plain(hero + f'<div class="s-grid">{body}</div>')
+
+
+def record_card(er):
+    fe = er["features"]
+    k = "ok" if er["pick_r"] > 0 else "bad" if er["pick_r"] < 0 else "warn"
+    return S.plain(card("ผลที่บันทึกไว้",
+                        f'<div class="s-mid">{e(fe["home"])} {er["score"][0]}–{er["score"][1]} {e(fe["away"])}</div>'
+                        f'<div class="s-sm s-mut" style="margin:4px 0 8px">{e(er["pick"]["label"])}</div>'
+                        + chips([(f'{q.result_word(er["pick_r"])} · {er["pick_profit"]:+.2f} หน่วย', k)] + ([(f'แก้ไขแล้ว {er["edits"]} ครั้ง', "warn")] if er.get("edits") else []))))
+
+
+def edit_message(em):
+    if em["kind"] == "edit":
+        o, n = em["old"], em["new"]
+        k = "w" if n["r"] > 0 else "l" if n["r"] < 0 else "p"
+        head = (f'<div class="s-result {k} s-rv"><div class="s-kick">แก้สกอร์แล้ว · {e(em["title"])}</div>'
+                f'<div class="sc" style="font-size:1.8rem">{o["score"][0]}-{o["score"][1]} → {n["score"][0]}-{n["score"][1]}</div>'
+                f'<div class="s-sm">ผลสัญญาณ {e(q.result_word(o["r"]))} ({o["profit"]:+.2f}) → <b>{e(q.result_word(n["r"]))} ({n["profit"]:+.2f})</b></div></div>')
+    else:
+        head = (f'<div class="s-result p s-rv"><div class="s-kick">ยกเลิกผลแล้ว</div><div class="vd">{e(em["title"])}</div>'
+                '<div class="s-sm">กลับเป็น “รอผล” (บันทึกผลใหม่ได้ด้านบน)</div></div>')
+    wc = sorted(em["weight_changes"], key=lambda x: -abs((x[2] or 1.0) - (x[1] or 1.0)))[:8]
+    body = "".join(f'<div class="s-kv"><span>{e(k_)} · {e(q.RULE_NAMES.get(k_, "Rule ที่เรียนรู้เอง"))}</span>'
+                   f'<b>{("-" if a is None else f"{a:.2f}")} → {("ถูกลบ" if b is None else f"{b:.2f}")}</b></div>' for k_, a, b in wc)
+    body += (f'<div class="s-note">คำนวณการเรียนรู้ใหม่จาก {em["replayed"]} นัด · Rule ที่ระบบสร้างเอง {em["rules_before"]} → {em["rules_after"]}</div>')
+    return S.plain(head + card("ผลของการคำนวณการเรียนรู้ใหม่" + ("" if wc else " (น้ำหนัก Rule ไม่เปลี่ยน)"), body))
+
+
+# ============================================================================ หน้าสำรองข้อมูล / ผู้ใช้
+def sync_story(be_name, ok, err, last, n_hist, n_settled, n_rules, sheets):
+    if not be_name:
+        st_ = ("bad", "ยังไม่ได้เปิดซิงก์", "ข้อมูลจะหายเมื่อแอปรีสตาร์ท ตั้งค่าตามขั้นตอนด้านล่างครั้งเดียว")
+    elif ok is False:
+        st_ = ("bad", "ซิงก์มีปัญหา", err or "")
+    else:
+        st_ = ("ok", f"ซิงก์อัตโนมัติเปิดอยู่ · {be_name}", f"ซิงก์ล่าสุด {last or 'ยังไม่มีการซิงก์ในรอบนี้'}")
+    k = {"ok": "w", "bad": "l"}[st_[0]]
+    hero = (f'<div class="s-result {k} s-rv" style="text-align:left"><div class="s-kick">เก็บข้อมูลถาวร</div><div class="vd">{"" if st_[0] == "ok" else "!"} {e(st_[1])}</div>'
+            f'<div class="s-sm" style="margin-top:4px">{e(st_[2])}</div>'
+            + ('<div class="s-note">ใน Google Sheets มีชีต “ประวัติ” และ “น้ำหนัก Rule” ให้เปิดดูได้</div>' if sheets else "") + "</div>")
+    kp = (f'<div class="s-kpis"><div class="s-kpi s-rv"><div class="t">รายการทั้งหมด</div><div class="v">{num(n_hist, 0)}</div></div>'
+          f'<div class="s-kpi s-rv" style="--dl:.08s"><div class="t">บันทึกผลแล้ว</div><div class="v">{num(n_settled, 0)}</div></div>'
+          f'<div class="s-kpi s-rv" style="--dl:.16s"><div class="t">Rule ที่ระบบสร้าง</div><div class="v">{num(n_rules, 0)}</div></div></div>')
+    return S.plain(hero + kp)
+
+
+def users_story(acc, admins, used_today, limit_of, role_th):
+    users = acc.get("users") or {}
+    total_today = sum(used_today(u) for u in users)
+    kp = (f'<div class="s-kpis"><div class="s-kpi s-rv"><div class="t">Admin</div><div class="v">{num(len(admins), 0)}</div><div class="d">จาก Secrets</div></div>'
+          f'<div class="s-kpi s-rv" style="--dl:.08s"><div class="t">User</div><div class="v">{num(sum(1 for u in users.values() if u["role"] == "user"), 0)}</div><div class="d">{acc["limits"]["user"]} ครั้ง/วัน</div></div>'
+          f'<div class="s-kpi s-rv" style="--dl:.16s"><div class="t">Local</div><div class="v">{num(sum(1 for u in users.values() if u["role"] == "local"), 0)}</div><div class="d">{acc["limits"]["local"]} ครั้ง/วัน</div></div>'
+          f'<div class="s-kpi s-rv" style="--dl:.24s"><div class="t">วิเคราะห์วันนี้</div><div class="v">{num(total_today, 0)}</div><div class="d">รวมผู้ใช้ที่เชิญ</div></div></div>')
+    cards = "".join(f'<div class="s-sel s-rv" style="cursor:default"><div class="tm" style="overflow-wrap:anywhere">{e(a)}</div>'
+                    f'<div class="s-chips" style="margin-top:6px">{chip("Admin", "acc")}{chip("ไม่จำกัด", "off")}</div></div>' for a in sorted(admins))
+    for i, (em, u) in enumerate(sorted(users.items())):
+        lim = limit_of(u["role"]) or 0
+        used = used_today(em)
+        cards += (f'<div class="s-sel s-rv" style="cursor:default;--dl:{min(.04 * i, .5):.2f}s"><div class="tm" style="overflow-wrap:anywhere">{e(em)}</div>'
+                  f'<div class="s-chips" style="margin:6px 0 8px">{chip(role_th[u["role"]], "ok" if u["role"] == "user" else "")}{chip("เชิญ " + str(u.get("added", "")), "off")}</div>'
+                  f'<div class="s-brow" style="margin:0;grid-template-columns:auto 1fr auto"><span class="s-xs s-mut">ใช้วันนี้</span>'
+                  f'{bar(used / lim if lim else 1, "r" if lim and used >= lim else "t")}<span class="n s-sm">{used}/{lim}</span></div></div>')
+    log = acc.get("log") or []
+    tl = ""
+    act_th = {"invite": "เชิญ", "role": "เปลี่ยนระดับ", "remove": "ลบ", "limits": "ตั้งโควตา", "reset": "รีเซ็ตโควตา"}
+    for x in list(reversed(log))[:12]:
+        tl += f'<div class="it"><div>{e(act_th.get(x[2], x[2]))} {e(x[3])} {e(x[4])}<small>{e(x[0])} · โดย {e(x[1])}</small></div></div>'
+    body = kp + f'<div class="s-pickgrid" style="margin-top:14px">{cards}</div>'
+    if tl:
+        body += card("ประวัติการจัดการผู้ใช้", f'<div class="s-tl">{tl}</div>')
+        body = body.replace('class="s-card s-rv', 'style="margin-top:14px" class="s-card s-rv', 1)
+    return S.plain(body)
