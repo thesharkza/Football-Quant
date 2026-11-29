@@ -192,6 +192,8 @@ STORY_CSS = """
 .s-al.mixbox .mx .k { color:var(--text-3); } .s-al.mixbox .mx .v { color:var(--text); }
 .s-al.mixbox .mx span:last-child { font-family:"IBM Plex Mono", ui-monospace, monospace; text-align:right; }
 .s-al.mixbox .d { font-size:12px; color:var(--text-3); margin-top:4px; }
+.s-al.mixbox .mx.cb { grid-template-columns:minmax(0,1fr) auto; }
+.s-al.mixbox .d b { color:var(--text); }
 .s-al .h { font-size:13px; line-height:20px; font-weight:600; }
 .s-al.red .h, .s-al.red li { color:var(--neg); }
 .s-al.yel .h, .s-al.yel li { color:var(--warn); }
