@@ -195,6 +195,25 @@ def _disc_alerts(f, d):
     return out
 
 
+def _grp_line_risk(gm, f):
+    """ผลของกลุ่มนี้เฉพาะช่วงไลน์/เรตเดียวกับนัดนี้ + เตือนถ้าช่วงนี้เสี่ยงกว่าปกติ"""
+    if "bands" not in gm or not hasattr(q, "grp_band_risk"):
+        return ""
+    b, me, risky = q.grp_band_risk(gm, f)
+    if not me:
+        return ""
+    t = (f'<br>{e(b)} ในกลุ่มนี้: {me["w"]}-{me["l"]} {me["profit"]:+.1f} จาก {me["n"]} คู่'
+         f' · คืนทุน {me["push"]} · แพ้เต็ม {me["full_l"] / me["n"] * 100:.0f}%')
+    if risky:
+        t += ' → <b>ช่วงนี้กลุ่มนี้แค่เท่าทุน เสี่ยงกว่าปกติ</b>'
+    try:
+        if gm["market"].startswith("OU") and float(f.get("ou_c")) == 3:
+            t += ' · ไลน์ 3 พอดี: ยิงครบ 3 ลูก = ได้เงินคืน'
+    except Exception:  # noqa
+        pass
+    return t
+
+
 def _hero(m, f, pick, res=None):
     fm = m.get("form") or {}
     rs = m.get("research") or {}
@@ -304,6 +323,7 @@ def _hero(m, f, pick, res=None):
                    f' · ฟันธง <b>{e(gm.get("label") or "")}</b>'
                    + (f'<br>ตัวกรอง: <b>ไม่ผ่าน</b> ({e(" · ".join(gm["cut"]))}) → คู่แบบนี้ในกลุ่มเดียวกันมักแพ้ ควรข้าม' if gm.get("cut")
                       else '<br>ตัวกรอง: <b>ผ่าน</b>' if "cut" in gm else '')
+                   + _grp_line_risk(gm, f)
                    + '</div></div>')
     elif "grp" in pick:
         v6_box += ('<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
