@@ -2259,7 +2259,7 @@ def v6_track(history):
             f, p = r["features"], r["pick"]
             o = settle_all(r, *r["score"])
             mk = p.get("market", "")
-            if mk[:2] in ("HD", "OU") and not p.get("skip") and not r.get("paper"):
+            if mk[:2] in ("HD", "OU") and not p.get("skip"):
                 wm, wo = _mk_waters(f, mk)
                 if wm and wo:
                     v58.append((o[mk][1], p["price_win"], wo))
@@ -2371,7 +2371,7 @@ def lab_summary(history, P):
                   ("v6g", "กลุ่มส่วนผสม + ตัวกรอง (ตัดแพ้ทาง/เงินออก/น้ำต่อต่ำ/ระบบข้าม)"),
                   ("v6h", "กลุ่มส่วนผสม ตัดช่วงไลน์/เรตที่เสี่ยง")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
-        rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
+        rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
                      "status": "ครบแล้ว · รอคุณตัดสินใจ" if fw["n"] >= V6_TEST_N else "เก็บผลอยู่"})
     vt = variant_track(history)
