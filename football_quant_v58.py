@@ -1904,6 +1904,110 @@ def mix_stats(history):
     return {k: _vs_noskill(v) for k, v in acc.items()}
 
 
+# ---- ระบบแยก (29 พ.ย.): ส่วนผสมแบบรวมหลายส่วน · ไม่แตะไม้ของระบบเดิม ----
+# ดูผลในอดีตของ "ชุดส่วนผสม" ที่ตรงกับนัดนี้ (ฝั่ง + เรต + ฟอร์ม/สถิติ) แล้วเสนอ ตาม/สวน/ข้าม
+# ทดสอบย้อนหลังแบบไม่รู้อนาคตแล้ว (29 พ.ย.): ยังไม่ได้เปรียบ (−2.8 หน่วยจาก 255 ไม้) -> เป็นการทดลองในห้องทดลองเท่านั้น
+COMBO_MIN_N, COMBO_Z = 20, 1.0
+
+
+def _combo_keysets(c):
+    import itertools
+    ks = [k for k in c if k != "ฝั่ง"]
+    out = []
+    for n in (3, 2, 1):
+        for comb in itertools.combinations(ks, n):
+            out.append(("ฝั่ง",) + comb)
+    return out + [("ฝั่ง",)]
+
+
+def _combo_items(r):
+    f, p = r["features"], r["pick"]
+    mk = p.get("market", "")
+    if mk not in _PAIR_MK:
+        return None
+    o = settle_all(r, *r["score"])
+    wm, wo = _mk_waters(f, mk)
+    opp = _PAIR_MK[mk]
+    w2, o2 = _mk_waters(f, opp)
+    if not wm or not wo:
+        return None
+    return (o[mk][1], p["price_win"], wo), ((o[opp][1], w2, o2) if w2 and o2 else None)
+
+
+def combo_index(history, upto=None):
+    """{(keys, values): {"f": [items], "d": [items]}} จากนัดที่ลงผลแล้ว (เรียงตามลำดับลงผล)"""
+    idx = {}
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
+    for r in rs[:upto]:
+        it = _combo_items(r)
+        if not it:
+            continue
+        c = pick_mix(r["features"], r["pick"])
+        for ks in _combo_keysets(c):
+            d = idx.setdefault((ks, tuple(c[k] for k in ks)), {"f": [], "d": []})
+            d["f"].append(it[0])
+            if it[1]:
+                d["d"].append(it[1])
+    return idx
+
+
+def combo_decide(idx, f, pick):
+    """ใช้ชุดส่วนผสมที่ละเอียดที่สุดที่มีข้อมูล >= COMBO_MIN_N -> {"act","market","label","level","n","w","l","profit","fade"}"""
+    c = pick_mix(f, pick)
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    for ks in _combo_keysets(c):
+        d = idx.get((ks, tuple(c[k] for k in ks)))
+        if not d or len(d["f"]) < COMBO_MIN_N:
+            continue
+        a, b = _vs_noskill(d["f"]), _vs_noskill(d["d"])
+        act = "follow" if a["z"] >= COMBO_Z else "fade" if b["z"] >= COMBO_Z else "skip"
+        out = {"act": act, "level": " + ".join(c[k] for k in ks), "n": a["n"], "w": a["w"], "l": a["l"],
+               "profit": round(a["profit"], 2), "z": round(a["z"], 2), "fade": round(b["profit"], 2),
+               "market": mk if act == "follow" else _PAIR_MK.get(mk) if act == "fade" else None}
+        if act == "fade" and out["market"]:
+            try:
+                out["label"] = pick_label(None, f, out["market"])[1]
+            except Exception:  # noqa
+                out["label"] = out["market"]
+        return out
+    return {"act": "skip", "level": "", "n": 0, "market": None}
+
+
+def combo_rows(idx, f, pick):
+    """แถวสำหรับแสดงบนการ์ด: ชุดส่วนผสม 2-3 ส่วนที่มีข้อมูลพอ (สูงสุด 4 แถว)"""
+    c = pick_mix(f, pick)
+    rows = []
+    for ks in _combo_keysets(c):
+        if len(ks) < 2:
+            continue
+        d = idx.get((ks, tuple(c[k] for k in ks)))
+        if not d or len(d["f"]) < 10:
+            continue
+        a = _vs_noskill(d["f"])
+        rows.append({"level": " + ".join(c[k] for k in ks), "n": a["n"], "w": a["w"], "l": a["l"],
+                     "profit": round(a["profit"], 2), "z": round(a["z"], 2)})
+    rows.sort(key=lambda x: (-len(x["level"].split(" + ")), -x["n"]))
+    return rows[:4]
+
+
+def combo_walk(history):
+    """จำลองย้อนหลังแบบไม่รู้อนาคต: ทุกนัดตัดสินจากนัดก่อนหน้าเท่านั้น -> {id: decision}"""
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
+    idx, out = {}, {}
+    for r in rs:
+        out[r["id"]] = combo_decide(idx, r["features"], r["pick"])
+        it = _combo_items(r)
+        if not it:
+            continue
+        c = pick_mix(r["features"], r["pick"])
+        for ks in _combo_keysets(c):
+            d = idx.setdefault((ks, tuple(c[k] for k in ks)), {"f": [], "d": []})
+            d["f"].append(it[0])
+            if it[1]:
+                d["d"].append(it[1])
+    return out
+
+
 def side_record(history):
     """ผลที่ผ่านมาของไม้แต่ละฝั่ง (นับทุกไม้ที่ระบบเลือก รวมไม้ข้าม/กระดาษ) ใช้แทน "ความมั่นใจ" แบบเดิม"""
     acc = {k: [] for k in SIDE_TH}
@@ -1925,7 +2029,8 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc = [], [], [], []
+        v58, va, vb, vc, vd = [], [], [], [], []
+        walk = combo_walk(history)
         for r in history:
             if r.get("status") != "settled" or not r.get("score"):
                 continue
@@ -1943,6 +2048,11 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mx["market"])
                 if wm and wo:
                     vc.append((o[mx["market"]][1], wm, wo))
+            cd = p.get("v6d") or walk.get(r.get("id")) or {}
+            if cd.get("market") in o:
+                wm, wo = _mk_waters(f, cd["market"])
+                if wm and wo:
+                    vd.append((o[cd["market"]][1], wm, wo))
             d = p.get("v6") or v6_decide(f, p)
             if d["mode"] in ("keep", "flip") and d["market"] in o:
                 wm, wo = _mk_waters(f, d["market"])
@@ -1951,7 +2061,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2020,7 +2130,8 @@ def lab_summary(history, P):
     fmt = lambda x: {"n": x["n"], "w": x["w"], "l": x["l"], "profit": round(x["profit"], 2), "z": round(x["z"], 2)}
     v6 = v6_track(history)
     for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)"),
-                  ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)")):
+                  ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)"),
+                  ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -2687,6 +2798,9 @@ def analyze_match(m, store):
     try:
         pick["v6"] = v6_decide(f, pick)
         pick["v6c"] = v6_matrix(f, pick)
+        cidx = combo_index(store.history)
+        pick["v6d"] = combo_decide(cidx, f, pick)
+        pick["combo"] = combo_rows(cidx, f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
