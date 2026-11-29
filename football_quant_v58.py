@@ -2092,6 +2092,34 @@ def grp_components(f, pick):
     return c
 
 
+GRP_BANDS = {"OU": ("ไลน์ต่ำกว่า 3", "ไลน์ 3 ขึ้นไป"), "HDP": ("เรต 0-0.25", "เรต 0.5-0.75", "เรต 1 ขึ้นไป")}
+
+
+def grp_band(f, market):
+    """ช่วงไลน์สูง/ต่ำ หรือขนาดเรตแฮนดิแคปของนัดนี้"""
+    try:
+        if market.startswith("OU"):
+            return GRP_BANDS["OU"][0] if float(f["ou_c"]) < 3 else GRP_BANDS["OU"][1]
+        L = abs(float(f["fav_line_c"]))
+        return GRP_BANDS["HDP"][0] if L <= 0.25 else GRP_BANDS["HDP"][1] if L <= 0.75 else GRP_BANDS["HDP"][2]
+    except Exception:  # noqa
+        return None
+
+
+def grp_band_risk(gm, f):
+    """(ช่วงของนัดนี้, ผลของช่วงนั้น, เสี่ยงกว่าปกติไหม) · เสี่ยง = ช่วงนี้ >= 15 คู่ แค่เท่าทุน และช่วงอื่นของกลุ่มดีกว่าชัด"""
+    b = grp_band(f, gm.get("market", ""))
+    bs = gm.get("bands") or {}
+    me = bs.get(b)
+    if not b or not me or not me.get("n"):
+        return b, None, False
+    rest = [a for k, a in bs.items() if k != b and a.get("n")]
+    rn = sum(a["n"] for a in rest)
+    rb = sum(a["profit"] for a in rest) / rn if rn else 0.0
+    pb = me["profit"] / me["n"]
+    return b, me, me["n"] >= 15 and pb <= 0.03 and rb - pb >= 0.10
+
+
 def grp_mine(history):
     """คืนรายการกลุ่ม [{key, market, n, w, l, profit, z, text}] เรียงจากชัดที่สุด"""
     import itertools
@@ -2113,10 +2141,10 @@ def grp_mine(history):
             if wm and wo:
                 outs[m2] = (o[m2][1], wm, wo)
         if len(outs) == 2:
-            rows.append((c, outs))
+            rows.append((c, outs, r["features"]))
     H = len(rows) // 2
     groups = {}
-    for i, (c, outs) in enumerate(rows):
+    for i, (c, outs, _L) in enumerate(rows):
         ks = sorted(k for k in c if k != "ไม้")
         for n in (1, 2, 3):
             for comb in itertools.combinations(ks, n):
@@ -2143,6 +2171,16 @@ def grp_mine(history):
         if any(set(k["key"]) <= set(x["key"]) and k["market"] == x["market"] for k in kept):
             continue
         kept.append(x)
+    for x in kept:                                    # แยกผลของกลุ่มตามช่วงไลน์/เรต ไว้ดูความเสี่ยง
+        mem = [(grp_band(f_, x["market"]), outs[x["market"]]) for c, outs, f_ in rows
+               if all(c.get(k) == v for k, v in x["key"])]
+        x["bands"] = {}
+        for b in GRP_BANDS["OU" if x["market"].startswith("OU") else "HDP"]:
+            its = [it for bb, it in mem if bb == b]
+            a = _vs_noskill(its)
+            a["push"] = sum(1 for hv, _, _ in its if all(v == 0 for v in hv))
+            a["full_l"] = sum(1 for hv, _, _ in its if sum(hv) / len(hv) == -1)
+            x["bands"][b] = a
     _GRP_CACHE.clear()
     _GRP_CACHE[ck] = kept
     return kept
@@ -2152,6 +2190,7 @@ def grp_mine(history):
 # ทดสอบแบบไม่รู้อนาคต 452 ไม้: ผ่านตัวกรอง 122-86 +23.4 · โดนตัด 98-117 −28.6 (ครึ่งแรก/หลังไปทางเดียวกัน)
 # แต่ตัวกรองถูกเลือกจากข้อมูลชุดนี้เอง -> เก็บผลจริงต่อจากนี้ก่อน
 GRP_FILTER_FROM = "2026-11-29 14:00"
+GRP_BAND_FROM = "2026-11-30 01:30"     # เริ่มนับผลจริงของ "ตัดช่วงไลน์/เรตที่เสี่ยง"
 
 
 def grp_filter(f, pick):
@@ -2209,7 +2248,7 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg = [], [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg, vh = [], [], [], [], [], [], [], [], []
         grules = grp_mine(history)
         walk = combo_walk(history)
         for r in history:
@@ -2236,6 +2275,8 @@ def v6_track(history):
                     vf.append((o[gm["market"]][1], wm, wo))
                     if not grp_filter(f, p) and (per == "all" or str(r.get("created", "")) >= GRP_FILTER_FROM):
                         vg.append((o[gm["market"]][1], wm, wo))
+                    if "bands" in gm and not grp_band_risk(gm, f)[2] and (per == "all" or str(r.get("created", "")) >= GRP_BAND_FROM):
+                        vh.append((o[gm["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
             if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
                 wm, wo = _mk_waters(f, ur["market"])
@@ -2254,7 +2295,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2327,7 +2368,8 @@ def lab_summary(history, P):
                   ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)"),
                   ("v6e", "กฎของคุณ (U6-U20)"),
                   ("v6f", "ระบบกลุ่มส่วนผสม (จัดกลุ่มคู่ที่คล้ายกัน)"),
-                  ("v6g", "กลุ่มส่วนผสม + ตัวกรอง (ตัดแพ้ทาง/เงินออก/น้ำต่อต่ำ/ระบบข้าม)")):
+                  ("v6g", "กลุ่มส่วนผสม + ตัวกรอง (ตัดแพ้ทาง/เงินออก/น้ำต่อต่ำ/ระบบข้าม)"),
+                  ("v6h", "กลุ่มส่วนผสม ตัดช่วงไลน์/เรตที่เสี่ยง")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
