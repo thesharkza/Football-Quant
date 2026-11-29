@@ -295,6 +295,16 @@ def _hero(m, f, pick, res=None):
         t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(mx.get("label") or "")}', "skip": "<b>ข้าม</b>"}[mx["act"]]
         v6_box += (f'<div class="s-al v6"><div class="h">ตาราง ตาม/สวน/ข้าม (ทดลอง)</div>'
                    f'<div class="d">{t_} · {e(mx.get("why", ""))}</div></div>')
+    ur = pick.get("urule")
+    if ur is None and hasattr(q, "user_rule") and "urule" not in pick:
+        try:
+            ur = q.user_rule(f, pick)
+        except Exception:  # noqa
+            ur = None
+    if ur:
+        t_ = f'ฟันธง <b>{e(ur.get("label") or "")}</b>' if ur.get("market") else "<b>เสมอคืนทุน → ข้าม</b>"
+        v6_box += (f'<div class="s-al v6"><div class="h">กฎของคุณ {e(ur["id"])} (ทดลอง)</div>'
+                   f'<div class="d">{e(ur["txt"])} · {t_}</div></div>')
     mix = pick.get("mix") or []
     if not mix and hasattr(q, "pick_mix"):
         mix = [{"k": k, "v": v, "n": 0} for k, v in q.pick_mix(f, pick).items()]
