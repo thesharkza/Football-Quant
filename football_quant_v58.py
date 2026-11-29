@@ -2008,6 +2008,66 @@ def combo_walk(history):
     return out
 
 
+# ---- กฎของผู้ใช้ (29 พ.ย.): ส่วนผสมที่ผู้ใช้สังเกต -> ฟันธงผลตามที่ผู้ใช้กำหนด ----
+# ระบบแยก ไม่เปลี่ยนไม้ของระบบเดิม · เก็บผลในห้องทดลอง
+# (side, market, rate, stat/form, skip?) -> ผลที่คาด: "OVER"/"UNDER" หรือ "HOME"/"AWAY" (ฝั่งที่ชนะราคา) หรือ None (เสมอคืนทุน = ข้าม)
+USER_RULES = [
+    # สูง/ต่ำ (ข้อ 1-5 ขัดกันเอง: ต่ำ+สถิติกลางๆ / ต่ำ+สถิติแย้ง มีทั้งออกสูงและต่ำ -> ยังไม่ใส่ รอผู้ใช้เลือก)
+    {"id": "U6", "side": "OVER", "stat": "สถิติกลางๆ", "skip": False, "res": "OVER", "txt": "ระบบเลือกสูง + สถิติกลางๆ → สกอร์สูง"},
+    {"id": "U7", "side": "OVER", "stat": "สถิติเห็นด้วย", "skip": False, "res": "UNDER", "txt": "ระบบเลือกสูง + สถิติเห็นด้วย → สกอร์ต่ำ"},
+    {"id": "U8", "side": "UNDER", "rate": "เรตขยับออกจากฝั่งที่แทง", "stat": "สถิติกลางๆ", "skip": True, "res": "UNDER",
+     "txt": "ระบบข้าม ต่ำ + เรตขยับออก + สถิติกลางๆ → สกอร์ต่ำ"},
+    {"id": "U9", "side": "OVER", "rate": "เรตขยับเข้าฝั่งที่แทง", "stat": "สถิติกลางๆ", "skip": True, "res": "UNDER",
+     "txt": "ระบบข้าม สูง + เรตขยับเข้า + สถิติกลางๆ → สกอร์ต่ำ"},
+    {"id": "U10", "side": "OVER", "rate": "เรตขยับออกจากฝั่งที่แทง", "stat": "สถิติกลางๆ", "skip": True, "res": "OVER",
+     "txt": "ระบบข้าม สูง + เรตขยับออก + สถิติกลางๆ → สกอร์สูง"},
+    # แฮนดิแคป
+    {"id": "U14", "side": "FAV", "mk": "HDP_HOME", "rate": "เรตนิ่ง", "form": "ฟอร์มฝั่งที่แทงดีกว่า", "res": "AWAY",
+     "txt": "ต่อเหย้า + เรตนิ่ง + ฟอร์มดีกว่า → เยือนชนะราคา"},
+    {"id": "U15", "side": "FAV", "mk": "HDP_HOME", "rate": "เรตขยับออกจากฝั่งที่แทง", "form": "ฟอร์มฝั่งที่แทงดีกว่า", "res": "AWAY",
+     "txt": "ต่อเหย้า + เรตขยับออก + ฟอร์มดีกว่า → เยือนชนะราคา"},
+    {"id": "U16", "side": "FAV", "mk": "HDP_HOME", "rate": "เรตขยับออกจากฝั่งที่แทง", "form": "ฟอร์มพอกัน", "res": "HOME",
+     "txt": "ต่อเหย้า + เรตขยับออก + ฟอร์มพอกัน → เหย้าชนะราคา"},
+    {"id": "U17", "side": "DOG", "mk": "HDP_AWAY", "rate": "เรตนิ่ง", "form": "ฟอร์มฝั่งที่แทงดีกว่า", "res": None,
+     "txt": "รองเยือน + เรตนิ่ง + ฟอร์มดีกว่า → เสมอคืนทุน (ข้าม)"},
+    {"id": "U18", "side": "DOG", "mk": "HDP_AWAY", "rate": "เรตนิ่ง", "form": "ฟอร์มพอกัน", "res": "HOME",
+     "txt": "รองเยือน + เรตนิ่ง + ฟอร์มพอกัน → เหย้าชนะราคา"},
+    {"id": "U19", "side": "DOG", "mk": "HDP_AWAY", "rate": "เรตขยับออกจากฝั่งที่แทง", "form": "ฟอร์มฝั่งที่แทงแย่กว่า", "res": "AWAY",
+     "txt": "รองเยือน + เรตขยับออก + ฟอร์มแย่กว่า → เยือนชนะราคา"},
+    {"id": "U20", "side": "DOG", "mk": "HDP_AWAY", "rate": "เรตขยับเข้าฝั่งที่แทง", "form": "ฟอร์มพอกัน", "res": "AWAY",
+     "txt": "รองเยือน + เรตขยับเข้า + ฟอร์มพอกัน → เยือนชนะราคา"},
+]
+USER_RULES_FROM = "2026-11-29 13:30"
+
+
+def user_rule(f, pick):
+    """กฎของผู้ใช้ที่ตรงกับไม้นี้ -> {"id","txt","market"(None=ข้าม)} หรือ None"""
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    sd = side_of(f, mk)
+    c = pick_mix(f, pick)
+    skip = bool(pick.get("skip"))
+    for u in USER_RULES:
+        if u["side"] != sd or ("mk" in u and u["mk"] != mk):
+            continue
+        if "skip" in u and u["skip"] != skip:
+            continue
+        if "rate" in u and c.get("เรต") != u["rate"]:
+            continue
+        if "stat" in u and c.get("สถิติประตู") != u["stat"]:
+            continue
+        if "form" in u and c.get("ฟอร์ม") != u["form"]:
+            continue
+        market = {"OVER": "OU_OVER", "UNDER": "OU_UNDER", "HOME": "HDP_HOME", "AWAY": "HDP_AWAY", None: None}[u["res"]]
+        out = {"id": u["id"], "txt": u["txt"], "market": market}
+        if market:
+            try:
+                out["label"] = pick_label(None, f, market)[1]
+            except Exception:  # noqa
+                out["label"] = market
+        return out
+    return None
+
+
 def side_record(history):
     """ผลที่ผ่านมาของไม้แต่ละฝั่ง (นับทุกไม้ที่ระบบเลือก รวมไม้ข้าม/กระดาษ) ใช้แทน "ความมั่นใจ" แบบเดิม"""
     acc = {k: [] for k in SIDE_TH}
@@ -2029,7 +2089,7 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd = [], [], [], [], []
+        v58, va, vb, vc, vd, ve = [], [], [], [], [], []
         walk = combo_walk(history)
         for r in history:
             if r.get("status") != "settled" or not r.get("score"):
@@ -2048,6 +2108,11 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mx["market"])
                 if wm and wo:
                     vc.append((o[mx["market"]][1], wm, wo))
+            ur = user_rule(f, p) or {}
+            if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
+                wm, wo = _mk_waters(f, ur["market"])
+                if wm and wo:
+                    ve.append((o[ur["market"]][1], wm, wo))
             cd = p.get("v6d") or walk.get(r.get("id")) or {}
             if cd.get("market") in o:
                 wm, wo = _mk_waters(f, cd["market"])
@@ -2061,7 +2126,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2131,7 +2196,8 @@ def lab_summary(history, P):
     v6 = v6_track(history)
     for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)"),
                   ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)"),
-                  ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)")):
+                  ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)"),
+                  ("v6e", "กฎของคุณ (U6-U20)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -2801,6 +2867,7 @@ def analyze_match(m, store):
         cidx = combo_index(store.history)
         pick["v6d"] = combo_decide(cidx, f, pick)
         pick["combo"] = combo_rows(cidx, f, pick)
+        pick["urule"] = user_rule(f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
