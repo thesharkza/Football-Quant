@@ -301,7 +301,10 @@ def _hero(m, f, pick, res=None):
     if gm:
         v6_box += (f'<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
                    f'<div class="d">คู่แบบนี้: {e(gm["text"])} · ที่ผ่านมา {gm["w"]}-{gm["l"]} {gm["profit"]:+.1f} จาก {gm["n"]} คู่'
-                   f' · ฟันธง <b>{e(gm.get("label") or "")}</b></div></div>')
+                   f' · ฟันธง <b>{e(gm.get("label") or "")}</b>'
+                   + (f'<br>ตัวกรอง: <b>ไม่ผ่าน</b> ({e(" · ".join(gm["cut"]))}) → คู่แบบนี้ในกลุ่มเดียวกันมักแพ้ ควรข้าม' if gm.get("cut")
+                      else '<br>ตัวกรอง: <b>ผ่าน</b>' if "cut" in gm else '')
+                   + '</div></div>')
     elif "grp" in pick:
         v6_box += ('<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
                    '<div class="d">ไม่เข้ากลุ่มไหนที่ชัดพอ → ไม่ฟันธง</div></div>')
