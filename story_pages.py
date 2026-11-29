@@ -295,6 +295,16 @@ def _hero(m, f, pick, res=None):
         t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(mx.get("label") or "")}', "skip": "<b>ข้าม</b>"}[mx["act"]]
         v6_box += (f'<div class="s-al v6"><div class="h">ตาราง ตาม/สวน/ข้าม (ทดลอง)</div>'
                    f'<div class="d">{t_} · {e(mx.get("why", ""))}</div></div>')
+    gm = pick.get("grp")
+    if gm is None and "grp" not in pick and hasattr(q, "grp_match"):
+        gm = None                                    # รายงานเก่า: ไม่มีประวัติให้ขุดกลุ่มตอนแสดงผล
+    if gm:
+        v6_box += (f'<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
+                   f'<div class="d">คู่แบบนี้: {e(gm["text"])} · ที่ผ่านมา {gm["w"]}-{gm["l"]} {gm["profit"]:+.1f} จาก {gm["n"]} คู่'
+                   f' · ฟันธง <b>{e(gm.get("label") or "")}</b></div></div>')
+    elif "grp" in pick:
+        v6_box += ('<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
+                   '<div class="d">ไม่เข้ากลุ่มไหนที่ชัดพอ → ไม่ฟันธง</div></div>')
     ur = pick.get("urule")
     if ur is None and hasattr(q, "user_rule") and "urule" not in pick:
         try:
