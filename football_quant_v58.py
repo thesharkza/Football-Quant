@@ -2068,6 +2068,101 @@ def user_rule(f, pick):
     return None
 
 
+# ---- ระบบกลุ่มส่วนผสม (29 พ.ย.): จัดกลุ่มคู่ที่ "ไม้ที่ระบบเลือก + ส่วนผสม" เหมือนกัน แล้วดูว่าผลออกไปทางเดียวกันไหม ----
+# ขุดกลุ่มใหม่ทุกครั้งจากนัดที่จบแล้ว · เก็บเฉพาะกลุ่มที่ >= GRP_MIN_N คู่ ได้ผลทางเดียวกันทั้งครึ่งแรก/หลัง และ z >= GRP_Z
+# ระบบแยก ไม่แตะไม้ของระบบเดิม · ทดสอบแบบไม่รู้อนาคต (29 พ.ย.) ได้ราวเท่าทุน -> เก็บผลจริงในห้องทดลองก่อน
+GRP_MIN_N, GRP_Z = 40, 1.0
+GRP_FROM = "2026-11-29 14:00"
+GRP_DIR_TH = {"OU_OVER": "สกอร์สูง", "OU_UNDER": "สกอร์ต่ำ", "HDP_HOME": "เหย้าชนะราคา", "HDP_AWAY": "เยือนชนะราคา"}
+_GRP_CACHE = {}
+
+
+def grp_components(f, pick):
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    sd = side_of(f, mk)
+    if not sd or mk not in _PAIR_MK:
+        return None
+    c = pick_mix(f, pick)
+    c.pop("ฝั่ง", None)
+    if sd in ("FAV", "DOG"):
+        c["ไม้"] = f"แฮนดิแคป{'ต่อ' if sd == 'FAV' else 'รอง'}{'เหย้า' if mk == 'HDP_HOME' else 'เยือน'}"
+    else:
+        c["ไม้"] = "สูง" if sd == "OVER" else "ต่ำ"
+    c["สถานะ"] = "ระบบข้าม" if pick.get("skip") else "ระบบเลือก"
+    return c
+
+
+def grp_mine(history):
+    """คืนรายการกลุ่ม [{key, market, n, w, l, profit, z, text}] เรียงจากชัดที่สุด"""
+    import itertools
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
+    ck = (len(rs), rs[-1].get("id") if rs else None)
+    if ck in _GRP_CACHE:
+        return _GRP_CACHE[ck]
+    rows = []
+    for r in rs:
+        c = grp_components(r["features"], r["pick"])
+        if not c:
+            continue
+        mk = r["pick"]["market"]
+        fam = ("HDP_HOME", "HDP_AWAY") if mk.startswith("HDP") else ("OU_OVER", "OU_UNDER")
+        o = settle_all(r, *r["score"])
+        outs = {}
+        for m2 in fam:
+            wm, wo = _mk_waters(r["features"], m2)
+            if wm and wo:
+                outs[m2] = (o[m2][1], wm, wo)
+        if len(outs) == 2:
+            rows.append((c, outs))
+    H = len(rows) // 2
+    groups = {}
+    for i, (c, outs) in enumerate(rows):
+        ks = sorted(k for k in c if k != "ไม้")
+        for n in (1, 2, 3):
+            for comb in itertools.combinations(ks, n):
+                key = (("ไม้", c["ไม้"]),) + tuple((k, c[k]) for k in comb)
+                groups.setdefault(key, []).append((i, outs))
+    found = []
+    for key, g in groups.items():
+        if len(g) < GRP_MIN_N:
+            continue
+        for m2 in g[0][1]:
+            a = _vs_noskill([o[m2] for _, o in g])
+            if a["z"] < GRP_Z:
+                continue
+            h1 = _vs_noskill([o[m2] for i, o in g if i < H])
+            h2 = _vs_noskill([o[m2] for i, o in g if i >= H])
+            if h1["n"] < 5 or h2["n"] < 5 or h1["profit"] <= 0 or h2["profit"] <= 0:
+                continue
+            found.append({"key": key, "market": m2, "n": a["n"], "w": a["w"], "l": a["l"],
+                          "profit": round(a["profit"], 2), "z": round(a["z"], 2),
+                          "text": " + ".join(v for _, v in key) + " = " + GRP_DIR_TH[m2]})
+    found.sort(key=lambda x: -x["z"])
+    kept = []
+    for x in found:                                   # ตัดกลุ่มย่อยที่ซ้ำกับกลุ่มกว้างกว่าซึ่งชี้ทางเดียวกัน
+        if any(set(k["key"]) <= set(x["key"]) and k["market"] == x["market"] for k in kept):
+            continue
+        kept.append(x)
+    _GRP_CACHE.clear()
+    _GRP_CACHE[ck] = kept
+    return kept
+
+
+def grp_match(rules, f, pick):
+    c = grp_components(f, pick)
+    if not c:
+        return None
+    for x in rules:
+        if all(c.get(k) == v for k, v in x["key"]):
+            out = dict(x, key=None)
+            try:
+                out["label"] = pick_label(None, f, x["market"])[1]
+            except Exception:  # noqa
+                out["label"] = x["market"]
+            return out
+    return None
+
+
 def side_record(history):
     """ผลที่ผ่านมาของไม้แต่ละฝั่ง (นับทุกไม้ที่ระบบเลือก รวมไม้ข้าม/กระดาษ) ใช้แทน "ความมั่นใจ" แบบเดิม"""
     acc = {k: [] for k in SIDE_TH}
@@ -2089,7 +2184,8 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve = [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf = [], [], [], [], [], [], []
+        grules = grp_mine(history)
         walk = combo_walk(history)
         for r in history:
             if r.get("status") != "settled" or not r.get("score"):
@@ -2108,6 +2204,11 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mx["market"])
                 if wm and wo:
                     vc.append((o[mx["market"]][1], wm, wo))
+            gm = p.get("grp") if per == "fwd" else grp_match(grules, f, p)
+            if gm and gm.get("market") in o and (per == "all" or str(r.get("created", "")) >= GRP_FROM):
+                wm, wo = _mk_waters(f, gm["market"])
+                if wm and wo:
+                    vf.append((o[gm["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
             if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
                 wm, wo = _mk_waters(f, ur["market"])
@@ -2126,7 +2227,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2197,7 +2298,8 @@ def lab_summary(history, P):
     for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)"),
                   ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)"),
                   ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)"),
-                  ("v6e", "กฎของคุณ (U6-U20)")):
+                  ("v6e", "กฎของคุณ (U6-U20)"),
+                  ("v6f", "ระบบกลุ่มส่วนผสม (จัดกลุ่มคู่ที่คล้ายกัน)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -2868,6 +2970,7 @@ def analyze_match(m, store):
         pick["v6d"] = combo_decide(cidx, f, pick)
         pick["combo"] = combo_rows(cidx, f, pick)
         pick["urule"] = user_rule(f, pick)
+        pick["grp"] = grp_match(grp_mine(store.history), f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
