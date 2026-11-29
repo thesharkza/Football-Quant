@@ -863,6 +863,10 @@ with tab3:
     rk_ = risk_banner(store)
     with st.expander("v6.0 ทดลองคู่ขนาน: เทียบกับระบบปัจจุบัน (v5.8)", expanded=True):
         v6t = q.v6_track(store.history)
+        _E = {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0}
+        for _p in ("fwd", "all"):                       # กันแอปล่มถ้าไฟล์ engine ยังเป็นรุ่นเก่า (ยังไม่มีบางคอลัมน์)
+            for _k in ("v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h"):
+                v6t.setdefault(_p, {}).setdefault(_k, dict(_E))
         def _r(x):
             return f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย" if x["n"] else "-"
         _ks = ["v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h"]
@@ -872,7 +876,7 @@ with tab3:
                                 ["ไม้"] + [v6t["fwd"][k]["n"] for k in _ks],
                                 ["ย้อนหลังทั้งหมด (ข้อมูลที่ใช้คิด)"] + [_r(v6t["all"][k]) for k in _ks]]),
                     unsafe_allow_html=True)
-        st.caption(f"กลุ่มส่วนผสมเริ่มนับของจริงตั้งแต่ {q.GRP_FROM} · ตัวกรองตั้งแต่ {q.GRP_FILTER_FROM} "
+        st.caption(f"กลุ่มส่วนผสมเริ่มนับของจริงตั้งแต่ {getattr(q, 'GRP_FROM', '-')} · ตัวกรองตั้งแต่ {getattr(q, 'GRP_FILTER_FROM', '-')} "
                    f"(ช่องอื่นเริ่ม {q.V6_FROM}) · นัดที่ไม่เข้ากลุ่มไหนจะไม่ถูกนับ จำนวนไม้จึงน้อยกว่า v5.8")
         nf = v6t["fwd"]["v6b"]["n"]
         st.caption(f"v6 ใช้ Rule คัดนัดเหมือนเดิม แต่ไม่แทงฝั่งสูง/ทีมต่อ (ที่ผ่านมาขาดทุนทั้งครึ่งแรกและครึ่งหลัง) · "
@@ -896,10 +900,13 @@ with tab3:
                                    [[x["text"], x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}", f"{x['z']:+.2f}", _lb(x)] for x in gr_]),
                         unsafe_allow_html=True)
             _g = q.v6_track(store.history)
+            for _p in ("fwd", "all"):
+                for _k in ("v6f", "v6g", "v6h"):
+                    _g.setdefault(_p, {}).setdefault(_k, {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0})
             _f = lambda x: f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย (z {x['z']:+.2f}) จาก {x['n']} ไม้" if x["n"] else "ยังไม่มีไม้"
             st.markdown(f"**รวมทุกกลุ่ม** · ของจริงตั้งแต่ {q.GRP_FROM}: {_f(_g['fwd']['v6f'])}  \n"
                         f"ผ่านตัวกรองเท่านั้น: {_f(_g['fwd']['v6g'])}  \n"
-                        f"ตัดช่วงไลน์/เรตที่เสี่ยง (ตั้งแต่ {q.GRP_BAND_FROM}): {_f(_g['fwd']['v6h'])}  \n"
+                        f"ตัดช่วงไลน์/เรตที่เสี่ยง (ตั้งแต่ {getattr(q, 'GRP_BAND_FROM', '-')}): {_f(_g['fwd']['v6h'])}  \n"
                         f"ย้อนหลังทั้งหมด (ดูดีเกินจริง): {_f(_g['all']['v6f'])}")
             st.caption(f"ขุดใหม่ทุกครั้งจากนัดที่จบแล้ว · กลุ่มต้องมี ≥ {q.GRP_MIN_N} คู่ ผลไปทางเดียวกันทั้งครึ่งแรก/หลัง · "
                        "ทดสอบแบบไม่รู้อนาคตแล้วได้ราวเท่าทุน จึงยังเป็นการทดลอง")
