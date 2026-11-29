@@ -307,8 +307,21 @@ def _hero(m, f, pick, res=None):
             else:
                 st_ = '<span class="s-mut">ยังไม่มีข้อมูล</span>'
             rows_ += f'<div class="mx"><span class="k">{e(x["k"])}</span><span class="v">{e(x["v"])}</span>{st_}</div>'
+        crow = ""
+        for x in pick.get("combo") or []:
+            c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+            crow += (f'<div class="mx cb"><span class="v">{e(x["level"])}</span>'
+                     f'<span class="{c_}">{x["w"]}-{x["l"]} {x["profit"]:+.1f}</span></div>')
+        if crow:
+            crow = f'<div class="h" style="margin-top:8px">ส่วนผสมรวมกัน (ระบบแยก)</div>{crow}'
+        cd = pick.get("v6d") or {}
+        if cd.get("level"):
+            t_ = {"follow": "<b>ตาม</b> ไม้นี้", "fade": f'<b>สวน</b> ไปแทง {e(cd.get("label") or "")}',
+                  "skip": "<b>ไม่ชัด → ข้าม</b>"}[cd["act"]]
+            crow += (f'<div class="d" style="margin-top:6px">ระบบแยก (ทดลอง): {t_} · อิงชุด “{e(cd["level"])}” '
+                     f'{cd["w"]}-{cd["l"]} {cd["profit"]:+.1f} จาก {cd["n"]} ไม้ (ถ้าสวนได้ {cd.get("fade", 0):+.1f})</div>')
         v6_box += (f'<div class="s-al mixbox"><div class="h">ส่วนผสมของไม้นี้ · ผลที่ผ่านมาของแต่ละส่วน</div>{rows_}'
-                   f'<div class="d">ตัวเลข = ผลที่ผ่านมาของไม้ที่มีส่วนนั้น (ชนะ-แพ้ กำไรหน่วย) · ดูทีละส่วน ไม่ใช่ผลรวม</div></div>')
+                   f'<div class="d">ตัวเลข = ผลที่ผ่านมาของไม้ที่มีส่วนนั้น (ชนะ-แพ้ กำไรหน่วย) · ดูทีละส่วน ไม่ใช่ผลรวม</div>{crow}</div>')
     pk = (f'<div class="s-pick {cls} s-rv" style="--dl:.25s"><div class="k">{"ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"}</div>'
           f'<div class="lb">{e(pick["label"])}</div>'
           f'<div class="row">{side_stat}{stats}</div>'
