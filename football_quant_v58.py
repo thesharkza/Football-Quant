@@ -2148,6 +2148,30 @@ def grp_mine(history):
     return kept
 
 
+# ตัวกรองกลุ่ม (29 พ.ย.): คู่ในกลุ่มเดียวกันที่ผลออกต่างกัน -> ส่วนที่แยกฝั่งแพ้ออกมา
+# ทดสอบแบบไม่รู้อนาคต 452 ไม้: ผ่านตัวกรอง 122-86 +23.4 · โดนตัด 98-117 −28.6 (ครึ่งแรก/หลังไปทางเดียวกัน)
+# แต่ตัวกรองถูกเลือกจากข้อมูลชุดนี้เอง -> เก็บผลจริงต่อจากนี้ก่อน
+GRP_FILTER_FROM = "2026-11-29 14:00"
+
+
+def grp_filter(f, pick):
+    """เหตุผลที่ไม่ควรตามกลุ่มในคู่นี้ -> [ข้อความ] (ว่าง = ผ่าน)"""
+    c = pick_mix(f, pick)
+    why = []
+    if c.get("H2H") == "ฝั่งที่แทงแพ้ทาง":
+        why.append("ฝั่งที่ระบบเลือกแพ้ทาง")
+    if c.get("เงิน") == "เงินออกจากฝั่งที่แทง":
+        why.append("เงินออกจากฝั่งที่ระบบเลือก")
+    try:
+        if float(f.get("fav_water_c")) < 0.85:
+            why.append("ค่าน้ำทีมต่อต่ำกว่า 0.85")
+    except Exception:  # noqa
+        pass
+    if pick.get("skip"):
+        why.append("ระบบข้ามไม้นี้")
+    return why
+
+
 def grp_match(rules, f, pick):
     c = grp_components(f, pick)
     if not c:
@@ -2155,6 +2179,7 @@ def grp_match(rules, f, pick):
     for x in rules:
         if all(c.get(k) == v for k, v in x["key"]):
             out = dict(x, key=None)
+            out["cut"] = grp_filter(f, pick)
             try:
                 out["label"] = pick_label(None, f, x["market"])[1]
             except Exception:  # noqa
@@ -2184,7 +2209,7 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf = [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg = [], [], [], [], [], [], [], []
         grules = grp_mine(history)
         walk = combo_walk(history)
         for r in history:
@@ -2209,6 +2234,8 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, gm["market"])
                 if wm and wo:
                     vf.append((o[gm["market"]][1], wm, wo))
+                    if not grp_filter(f, p) and (per == "all" or str(r.get("created", "")) >= GRP_FILTER_FROM):
+                        vg.append((o[gm["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
             if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
                 wm, wo = _mk_waters(f, ur["market"])
@@ -2227,7 +2254,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2299,7 +2326,8 @@ def lab_summary(history, P):
                   ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)"),
                   ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)"),
                   ("v6e", "กฎของคุณ (U6-U20)"),
-                  ("v6f", "ระบบกลุ่มส่วนผสม (จัดกลุ่มคู่ที่คล้ายกัน)")):
+                  ("v6f", "ระบบกลุ่มส่วนผสม (จัดกลุ่มคู่ที่คล้ายกัน)"),
+                  ("v6g", "กลุ่มส่วนผสม + ตัวกรอง (ตัดแพ้ทาง/เงินออก/น้ำต่อต่ำ/ระบบข้าม)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับไม้จริง v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
