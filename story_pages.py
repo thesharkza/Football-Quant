@@ -328,6 +328,19 @@ def _hero(m, f, pick, res=None):
     elif "grp" in pick:
         v6_box += ('<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
                    '<div class="d">ไม่เข้ากลุ่มไหนที่ชัดพอ → ไม่ฟันธง</div></div>')
+    pt = pick.get("price")
+    if pt is None and "price" not in pick and hasattr(q, "price_tag"):
+        try:
+            pt = q.price_tag(f, pick)                   # รายงานเก่า: คำนวณจากราคาที่บันทึกไว้ได้เลย
+        except Exception:  # noqa
+            pt = None
+    if pt:
+        ic = {"น่าเล่น": "ราคาน่าเล่น ✓", "ควรเลี่ยง": "ราคาควรเลี่ยง ✗", "ปนกัน": "ราคามีทั้งข้อดีและข้อเสีย", "กลางๆ": "ราคากลางๆ"}[pt["verdict"]]
+        d_ = "".join(f"<br>+ {e(x)}" for x in pt["good"]) + "".join(f"<br>− {e(x)}" for x in pt["bad"])
+        if not d_:
+            d_ = "<br>ไม่เข้าแบบราคาที่ได้เปรียบหรือเสียเปรียบ"
+        v6_box += (f'<div class="s-al v6"><div class="h">ป้ายราคา (ทดลอง)</div>'
+                   f'<div class="d"><b>{ic}</b>{d_}</div></div>')
     fp = pick.get("fp")
     if fp:
         nw, nl, npu = len(fp["win"]), len(fp["loss"]), len(fp["push"])
