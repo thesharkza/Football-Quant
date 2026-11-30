@@ -2450,7 +2450,7 @@ def v6_track(history):
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm = [], [], [], [], [], [], [], [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm, vn = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
         grules = grp_mine(history)
         fpred, _ = fp_walk(history)
         flpred, _ = fpl_walk(history)
@@ -2498,6 +2498,9 @@ def v6_track(history):
                     vf.append((o[gm["market"]][1], wm, wo))
                     if not grp_filter(f, p) and (per == "all" or str(r.get("created", "")) >= GRP_FILTER_FROM):
                         vg.append((o[gm["market"]][1], wm, wo))
+                        _pt = price_tag(f, {"market": gm["market"]})
+                        if _pt and _pt["verdict"] == "น่าเล่น" and (per == "all" or str(r.get("created", "")) >= PRICE_FROM):
+                            vn.append((o[gm["market"]][1], wm, wo))
                     if "bands" in gm and not grp_band_risk(gm, f)[2] and (per == "all" or str(r.get("created", "")) >= GRP_BAND_FROM):
                         vh.append((o[gm["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
@@ -2518,7 +2521,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2597,7 +2600,8 @@ def lab_summary(history, P):
                   ("v6j", "ลายนิ้วมือแบบหลวม (ตรง ≥3 ตัว · ≥2 คู่ · ผลไปทางเดียว ≥70%)"),
                   ("v6k", "ลายนิ้วมือแบบหลวม ไม่ใช้ไลน์ (ไม้/ข้าม + ฝั่ง + ส่วนผสม ≥3 ตัว)"),
                   ("v6l", "แทงเฉพาะไม้ที่ราคาน่าเล่น"),
-                  ("v6m", "แทงทุกไม้ ยกเว้นราคาควรเลี่ยง")):
+                  ("v6m", "แทงทุกไม้ ยกเว้นราคาควรเลี่ยง"),
+                  ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
