@@ -2393,12 +2393,64 @@ def fpl_lookup(history, f, pick):
             "nl": {"n": len(pnl), "w": pnl.count("ชนะราคา"), "l": pnl.count("แพ้ราคา"), "pred": _fpl_pred(pnl)}}
 
 
+
+# ---------------- ป้ายราคา (30 พ.ย.) ----------------
+# จากการแทงฝั่งเดียวทุกคู่ 1,197 คู่ · นับเฉพาะแบบที่ไปทางเดียวกันทั้งครึ่งแรก/หลัง (ตรงกับอคติตลาด: คนชอบทีมต่อ เจ้าบ้าน และสูง)
+PRICE_FROM = "2026-11-30 11:30"
+
+
+def price_tag(f, pick):
+    """-> {"verdict": "น่าเล่น"/"ควรเลี่ยง"/"ปนกัน"/"กลางๆ", "good": [...], "bad": [...]} ของไม้ที่ระบบเลือก"""
+    mk = pick.get("market", "")
+    if mk[:2] not in ("HD", "OU"):
+        return None
+    try:
+        wm, _ = _mk_waters(f, mk)
+        good, bad = [], []
+        if mk.startswith("HDP"):
+            fav = f.get("fav")
+            is_fav = (mk == "HDP_HOME") == (fav == "home")
+            L = abs(float(f.get("fav_line_c") or 0))
+            Lo = abs(float(f.get("fav_line_o") if f.get("fav_line_o") is not None else L))
+            mv = L - Lo
+            if is_fav:
+                if fav == "home":
+                    bad.append("ทีมต่อเจ้าบ้าน (−57 จาก 772 ไม้)")
+                if wm is not None and wm < 0.92:
+                    bad.append(f"ทีมต่อค่าน้ำ {wm:.2f} ต่ำกว่า 0.92 = ถูกแห่แทงไปแล้ว (−56 จาก 510 ไม้)")
+                elif wm is not None and wm < 0.97:
+                    good.append(f"ทีมต่อค่าน้ำ {wm:.2f} อยู่ช่วง 0.92–0.97 (+14 จาก 244 ไม้)")
+                if mv < 0:
+                    bad.append("เรตขยับเข้าทีมรอง แต่แทงทีมต่อ (−31 จาก 253 ไม้)")
+            else:
+                if wm is not None and wm >= 0.97:
+                    good.append(f"ทีมรองค่าน้ำ {wm:.2f} (≥ 0.97 · +26 จาก 469 ไม้)")
+                if mv < 0:
+                    good.append("เรตขยับเข้าทีมรอง (+18 จาก 253 ไม้)")
+        else:
+            ou = float(f.get("ou_c"))
+            edge = ou >= 3.5 or ou <= 2.25
+            if mk == "OU_UNDER":
+                if ou >= 3.5:
+                    good.append(f"ต่ำ ไลน์ {ou:g} (3.5 ขึ้นไป · +14 จาก 162 ไม้)")
+                elif ou <= 2.25:
+                    good.append(f"ต่ำ ไลน์ {ou:g} (2.25 ลงมา · +11 จาก 182 ไม้)")
+            else:
+                bad.append("แทงสูง (ตลาดสูงขาดทุนแทบทุกแบบ · −73 จาก 1,197 ไม้)")
+                if edge:
+                    bad.append(f"สูง ไลน์ {ou:g} สุดขอบ (−43 จาก 344 ไม้)")
+    except Exception:  # noqa
+        return None
+    v = "น่าเล่น" if good and not bad else "ควรเลี่ยง" if bad and not good else "ปนกัน" if good else "กลางๆ"
+    return {"verdict": v, "good": good, "bad": bad}
+
+
 def v6_track(history):
     """เทียบ v5.8 (ไม้เงินจริงที่ไม่ข้าม/ไม่ใช่กระดาษ) กับ v6 ทั้งสองแบบ
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk = [], [], [], [], [], [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm = [], [], [], [], [], [], [], [], [], [], [], [], [], []
         grules = grp_mine(history)
         fpred, _ = fp_walk(history)
         flpred, _ = fpl_walk(history)
@@ -2416,6 +2468,12 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mk)
                 if wm and wo:
                     v58.append((o[mk][1], p["price_win"], wo))
+                    if per == "all" or str(r.get("created", "")) >= PRICE_FROM:
+                        pt = price_tag(f, p)
+                        if pt and pt["verdict"] == "น่าเล่น":
+                            vl.append((o[mk][1], p["price_win"], wo))
+                        if pt and pt["verdict"] != "ควรเลี่ยง":
+                            vm.append((o[mk][1], p["price_win"], wo))
             if r["id"] in fpred and (per == "all" or str(r.get("created", "")) >= FP_FROM):
                 ci = _combo_items(r)
                 if ci and ci[1]:
@@ -2460,7 +2518,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2537,7 +2595,9 @@ def lab_summary(history, P):
                   ("v6h", "กลุ่มส่วนผสม ตัดช่วงไลน์/เรตที่เสี่ยง"),
                   ("v6i", "ลายนิ้วมือ (คู่ที่เหมือนกันทุกอย่าง ผลเคยออกเหมือนกันหมด)"),
                   ("v6j", "ลายนิ้วมือแบบหลวม (ตรง ≥3 ตัว · ≥2 คู่ · ผลไปทางเดียว ≥70%)"),
-                  ("v6k", "ลายนิ้วมือแบบหลวม ไม่ใช้ไลน์ (ไม้/ข้าม + ฝั่ง + ส่วนผสม ≥3 ตัว)")):
+                  ("v6k", "ลายนิ้วมือแบบหลวม ไม่ใช้ไลน์ (ไม้/ข้าม + ฝั่ง + ส่วนผสม ≥3 ตัว)"),
+                  ("v6l", "แทงเฉพาะไม้ที่ราคาน่าเล่น"),
+                  ("v6m", "แทงทุกไม้ ยกเว้นราคาควรเลี่ยง")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -3211,6 +3271,7 @@ def analyze_match(m, store):
         pick["grp"] = grp_match(grp_mine(store.history), f, pick)
         pick["fp"] = fp_lookup(store.history, f, pick)
         pick["fpl"] = fpl_lookup(store.history, f, pick)
+        pick["price"] = price_tag(f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
