@@ -328,6 +328,37 @@ def _hero(m, f, pick, res=None):
     elif "grp" in pick:
         v6_box += ('<div class="s-al v6"><div class="h">กลุ่มส่วนผสม (ระบบแยก · ทดลอง)</div>'
                    '<div class="d">ไม่เข้ากลุ่มไหนที่ชัดพอ → ไม่ฟันธง</div></div>')
+    fp = pick.get("fp")
+    if fp:
+        nw, nl, npu = len(fp["win"]), len(fp["loss"]), len(fp["push"])
+        if nw + nl + npu == 0:
+            d_ = "ยังไม่เคยมีคู่ที่เหมือนกันทุกอย่าง → เก็บไว้เทียบกับคู่ใหม่"
+        else:
+            d_ = (f'คู่ที่เหมือนกันทุกอย่างในอดีต: ชนะราคา {nw}' + (f' ({e(", ".join(fp["win"][-6:]))})' if nw else '')
+                  + f' · แพ้ราคา {nl}' + (f' ({e(", ".join(fp["loss"][-6:]))})' if nl else '')
+                  + (f' · เสมอ {npu}' if npu else ''))
+            if fp.get("pred"):
+                d_ += f'<br>ผลเคยออกเหมือนกันหมด → ทาย <b>{e(fp["pred"])}</b>' + (
+                    " (ตามไม้นี้)" if fp["pred"] == "ชนะราคา" else " (สวนไม้นี้)")
+            elif nw and nl:
+                d_ += "<br>ผลปนกัน → ไม่ทาย"
+            else:
+                d_ += f"<br>ยังมีไม่ถึง {getattr(q, 'FP_MIN', 2)} คู่ → ไม่ทาย"
+        fl = pick.get("fpl")
+        if fl:
+            if fl["n"]:
+                d_ += (f'<br>แบบหลวม (ตรง ≥3 ตัว): {fl["n"]} คู่ ชนะราคา {fl["w"]} แพ้ราคา {fl["l"]} → '
+                       + (f'ทาย <b>{e(fl["pred"])}</b>' + (" (ตามไม้นี้)" if fl["pred"] == "ชนะราคา" else " (สวนไม้นี้)")
+                          if fl.get("pred") else "ไม่ทาย (น้อยไปหรือผลปน)"))
+            else:
+                d_ += "<br>แบบหลวม (ตรง ≥3 ตัว): ยังไม่มีคู่ที่คล้ายกัน"
+            nl = fl.get("nl")
+            if nl:
+                d_ += (f'<br>แบบหลวม ไม่ใช้ไลน์: {nl["n"]} คู่ ชนะราคา {nl["w"]} แพ้ราคา {nl["l"]} → '
+                       + (f'ทาย <b>{e(nl["pred"])}</b>' + (" (ตามไม้นี้)" if nl["pred"] == "ชนะราคา" else " (สวนไม้นี้)")
+                          if nl.get("pred") else "ไม่ทาย (น้อยไปหรือผลปน)"))
+        v6_box += (f'<div class="s-al v6"><div class="h">ลายนิ้วมือ (ทดลอง)</div>'
+                   f'<div class="d">{e(fp["text"])}<br>{d_}</div></div>')
     ur = pick.get("urule")
     if ur is None and hasattr(q, "user_rule") and "urule" not in pick:
         try:
