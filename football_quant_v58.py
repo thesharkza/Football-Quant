@@ -2243,13 +2243,166 @@ def side_record(history):
     return {k: _vs_noskill(v) for k, v in acc.items()}
 
 
+
+# ---------------- ลายนิ้วมือ (แนวคิดของผู้ใช้ 30 พ.ย.) ----------------
+# ลายนิ้วมือ = ไม้ที่ระบบเลือก (ข้าม/ไม่ข้าม) + ฝั่ง + ไลน์/เรตตรงตัว + ส่วนผสมทุกตัว (ใช้ป้าย ไม่ใช้ตัวเลขที่เปลี่ยนทุกวัน)
+# คู่ที่ลายนิ้วมือเหมือนกันทุกตัว = พวกเดียวกัน · ถ้าพวกนี้เคยมี >= FP_MIN คู่ และผลออกเหมือนกันหมด -> ทายตามนั้น
+# ทดสอบแบบไม่รู้อนาคต 1,169 คู่: ทาย 30 ครั้ง 20-9 +8.0 (z 1.7) · ตัวอย่างยังน้อย -> เก็บผลจริงตั้งแต่ FP_FROM
+FP_FROM = "2026-11-30 08:30"
+FP_MIN = 2
+
+
+def fp_key(f, pick):
+    mk = pick.get("market", "")
+    if mk[:2] not in ("HD", "OU"):
+        return None
+    try:
+        mix = pick_mix(f, pick)
+        if mk.startswith("HDP"):
+            line = f"{mix.get('ฝั่ง')} {abs(float(f['fav_line_c'])):g}"
+        else:
+            line = f"{'สูง' if mk == 'OU_OVER' else 'ต่ำ'} {float(f['ou_c']):g}"
+    except Exception:  # noqa
+        return None
+    head = ("ไม้ข้ามที่ระบบเลือก " if pick.get("skip") else "ไม้ที่ระบบเลือก ") + line
+    parts = tuple(sorted((k, v) for k, v in mix.items() if k != "ฝั่ง" and v))
+    return head, parts
+
+
+def fp_text(key):
+    return key[0] + "  " + " + ".join(f"({v})" for _, v in key[1]) if key else ""
+
+
+def _fp_res(r):
+    mk = r["pick"].get("market", "")
+    hv = settle_all(r, *r["score"])[mk][1]
+    s = sum(hv) / len(hv)
+    return "ชนะราคา" if s > 0 else "แพ้ราคา" if s < 0 else "เสมอ"
+
+
+_FP_CACHE = {}
+
+
+def fp_walk(history):
+    """เดินตามลำดับเวลา -> ({id: ทายอะไรตอนนั้น}, {key: [(ผล, สกอร์), ...]}) · ใช้แค่คู่ก่อนหน้าเสมอ"""
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
+    ck = (len(rs), rs[-1]["id"] if rs else None, rs[-1].get("score") if rs else None)
+    if _FP_CACHE.get("k") == ck:
+        return _FP_CACHE["v"]
+    seen, pred = {}, {}
+    for r in rs:
+        k = fp_key(r["features"], r["pick"])
+        if not k:
+            continue
+        prev = [x for x, _ in seen.get(k, []) if x != "เสมอ"]
+        if len(prev) >= FP_MIN and len(set(prev)) == 1:
+            pred[r["id"]] = prev[0]
+        try:
+            seen.setdefault(k, []).append((_fp_res(r), f"{r['score'][0]}-{r['score'][1]}"))
+        except Exception:  # noqa
+            pass
+    _FP_CACHE.clear()
+    _FP_CACHE.update(k=ck, v=(pred, seen))
+    return pred, seen
+
+
+def fp_lookup(history, f, pick):
+    k = fp_key(f, pick)
+    if not k:
+        return None
+    _, seen = fp_walk(history)
+    prev = seen.get(k, [])
+    out = {"text": fp_text(k), "win": [s for x, s in prev if x == "ชนะราคา"],
+           "loss": [s for x, s in prev if x == "แพ้ราคา"], "push": [s for x, s in prev if x == "เสมอ"], "pred": None}
+    if len(out["win"]) + len(out["loss"]) >= FP_MIN and not (out["win"] and out["loss"]):
+        out["pred"] = "ชนะราคา" if out["win"] else "แพ้ราคา"
+    return out
+
+
+
+# ลายนิ้วมือแบบหลวม: ไม้ที่ระบบเลือก+ไลน์ตรงกัน และส่วนผสมตรงกัน >= FPL_K ตัว · พวกเดิม >= FPL_MIN คู่ · ผลไปทางเดียว >= FPL_THR
+# ทดสอบแบบไม่รู้อนาคต: ทาย 221 ครั้ง 119-91 +10.9 (z 1.2) · ตามระบบในคู่เดียวกันได้ +4.5
+FPL_K, FPL_MIN, FPL_THR = 3, 2, 0.70
+FPL_FROM = "2026-11-30 08:45"
+FPN_FROM = "2026-11-30 09:00"   # แบบไม่ใช้ไลน์: ทดสอบแบบไม่รู้อนาคต 180 ครั้ง 106-73 +22.3 (z 2.1) · ขยับเกณฑ์ 60-80% ยังบวกทุกแบบ
+_FPL_CACHE = {}
+
+
+def _fp_noline(head):
+    return head.rsplit(" ", 1)[0]          # "ไม้ที่ระบบเลือก ต่ำ 2.5" -> "ไม้ที่ระบบเลือก ต่ำ"
+
+
+def _fpl_pool(rows, key, line=True):
+    head, parts = key[0], dict(key[1])
+    if not line:
+        head = _fp_noline(head)
+    return [res for (h, pp, res, _) in rows if (h if line else _fp_noline(h)) == head and res != "เสมอ"
+            and sum(1 for a, b in parts.items() if pp.get(a) == b) >= FPL_K]
+
+
+def _fpl_pred(pool):
+    if len(pool) < FPL_MIN:
+        return None
+    w = pool.count("ชนะราคา")
+    l = len(pool) - w
+    if w == l or max(w, l) / len(pool) < FPL_THR:
+        return None
+    return "ชนะราคา" if w > l else "แพ้ราคา"
+
+
+def fpl_walk(history):
+    """{id: ทายอะไรตอนนั้น} ใช้แค่คู่ก่อนหน้า + rows ทั้งหมดไว้ใช้กับคู่ใหม่"""
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
+    ck = (len(rs), rs[-1]["id"] if rs else None, rs[-1].get("score") if rs else None)
+    if _FPL_CACHE.get("k") == ck:
+        return _FPL_CACHE["v"]
+    rows, pred, pred_nl = [], {}, {}
+    for r in rs:
+        k = fp_key(r["features"], r["pick"])
+        if not k:
+            continue
+        pv = _fpl_pred(_fpl_pool(rows, k))
+        if pv:
+            pred[r["id"]] = pv
+        pv = _fpl_pred(_fpl_pool(rows, k, line=False))
+        if pv:
+            pred_nl[r["id"]] = pv
+        try:
+            rows.append((k[0], dict(k[1]), _fp_res(r), f"{r['score'][0]}-{r['score'][1]}"))
+        except Exception:  # noqa
+            pass
+    _FPL_CACHE.clear()
+    _FPL_CACHE.update(k=ck, v=(pred, rows), nl=pred_nl)
+    return pred, rows
+
+
+def fpl_walk_noline(history):
+    """แบบไม่ใช้ไลน์ (ไม้ที่ระบบเลือก/ข้าม + ฝั่ง + ส่วนผสม >= 3 ตัว) -> {id: ทาย}"""
+    fpl_walk(history)
+    return _FPL_CACHE.get("nl", {})
+
+
+def fpl_lookup(history, f, pick):
+    k = fp_key(f, pick)
+    if not k:
+        return None
+    _, rows = fpl_walk(history)
+    pool = _fpl_pool(rows, k)
+    pnl = _fpl_pool(rows, k, line=False)
+    return {"n": len(pool), "w": pool.count("ชนะราคา"), "l": pool.count("แพ้ราคา"), "pred": _fpl_pred(pool),
+            "nl": {"n": len(pnl), "w": pnl.count("ชนะราคา"), "l": pnl.count("แพ้ราคา"), "pred": _fpl_pred(pnl)}}
+
+
 def v6_track(history):
     """เทียบ v5.8 (ไม้เงินจริงที่ไม่ข้าม/ไม่ใช่กระดาษ) กับ v6 ทั้งสองแบบ
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg, vh = [], [], [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk = [], [], [], [], [], [], [], [], [], [], [], []
         grules = grp_mine(history)
+        fpred, _ = fp_walk(history)
+        flpred, _ = fpl_walk(history)
+        fnpred = fpl_walk_noline(history)
         walk = combo_walk(history)
         for r in history:
             if r.get("status") != "settled" or not r.get("score"):
@@ -2263,6 +2416,18 @@ def v6_track(history):
                 wm, wo = _mk_waters(f, mk)
                 if wm and wo:
                     v58.append((o[mk][1], p["price_win"], wo))
+            if r["id"] in fpred and (per == "all" or str(r.get("created", "")) >= FP_FROM):
+                ci = _combo_items(r)
+                if ci and ci[1]:
+                    vi.append(ci[0] if fpred[r["id"]] == "ชนะราคา" else ci[1])
+            if r["id"] in flpred and (per == "all" or str(r.get("created", "")) >= FPL_FROM):
+                ci = _combo_items(r)
+                if ci and ci[1]:
+                    vj.append(ci[0] if flpred[r["id"]] == "ชนะราคา" else ci[1])
+            if r["id"] in fnpred and (per == "all" or str(r.get("created", "")) >= FPN_FROM):
+                ci = _combo_items(r)
+                if ci and ci[1]:
+                    vk.append(ci[0] if fnpred[r["id"]] == "ชนะราคา" else ci[1])
             mx = p.get("v6c") or v6_matrix(f, p)
             if mx.get("market") in o:
                 wm, wo = _mk_waters(f, mx["market"])
@@ -2295,7 +2460,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2369,7 +2534,10 @@ def lab_summary(history, P):
                   ("v6e", "กฎของคุณ (U6-U20)"),
                   ("v6f", "ระบบกลุ่มส่วนผสม (จัดกลุ่มคู่ที่คล้ายกัน)"),
                   ("v6g", "กลุ่มส่วนผสม + ตัวกรอง (ตัดแพ้ทาง/เงินออก/น้ำต่อต่ำ/ระบบข้าม)"),
-                  ("v6h", "กลุ่มส่วนผสม ตัดช่วงไลน์/เรตที่เสี่ยง")):
+                  ("v6h", "กลุ่มส่วนผสม ตัดช่วงไลน์/เรตที่เสี่ยง"),
+                  ("v6i", "ลายนิ้วมือ (คู่ที่เหมือนกันทุกอย่าง ผลเคยออกเหมือนกันหมด)"),
+                  ("v6j", "ลายนิ้วมือแบบหลวม (ตรง ≥3 ตัว · ≥2 คู่ · ผลไปทางเดียว ≥70%)"),
+                  ("v6k", "ลายนิ้วมือแบบหลวม ไม่ใช้ไลน์ (ไม้/ข้าม + ฝั่ง + ส่วนผสม ≥3 ตัว)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -3041,6 +3209,8 @@ def analyze_match(m, store):
         pick["combo"] = combo_rows(cidx, f, pick)
         pick["urule"] = user_rule(f, pick)
         pick["grp"] = grp_match(grp_mine(store.history), f, pick)
+        pick["fp"] = fp_lookup(store.history, f, pick)
+        pick["fpl"] = fpl_lookup(store.history, f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
