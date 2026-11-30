@@ -692,6 +692,47 @@ with tab1:
             except ValueError as e:
                 st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
 
+def _dlg_close():
+    ss.pop("dlg_rid", None)
+
+
+@st.dialog("ใส่ผลจริง", width="medium", on_dismiss=_dlg_close)
+def settle_dialog(rid):
+    """หน้าต่างใส่สกอร์ของคู่ที่แตะ · โชว์ชื่อคู่ชัดๆ กันใส่ผิดคู่"""
+    store_ = q.Store(DATA_DIR)
+    rec = next((r for r in store_.history if r["id"] == rid), None)
+    if not rec or rec.get("status") != "pending":
+        ss.pop("dlg_rid", None)
+        st.warning("คู่นี้ไม่ได้รอผลแล้ว (อาจถูกบันทึกหรือลบไปแล้ว)")
+        return
+    fe, m_ = rec["features"], rec.get("match") or {}
+    sub = " · ".join(x for x in (m_.get("league") or m_.get("competition") or "", str(fe.get("kickoff_th") or "")) if x)
+    st.markdown(f'<div style="text-align:center;padding:6px 0 10px"><div style="opacity:.7;font-size:.85rem">{esc(sub)}</div>'
+                f'<div style="font-size:1.35rem;font-weight:700;margin:4px 0">{esc(fe["home"])} <span style="opacity:.6">vs</span> {esc(fe["away"])}</div>'
+                f'<div style="font-size:.95rem">ไม้ที่ระบบเลือก: <b>{esc(rec["pick"]["label"])}</b>'
+                + (" (ไม้ข้าม)" if rec["pick"].get("skip") else "") + '</div></div>', unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    hg = c1.number_input(f"ประตู {fe['home']} (เจ้าบ้าน)", 0, 30, 0, key=f"dlg_hg_{rid}")
+    ag = c2.number_input(f"ประตู {fe['away']} (ทีมเยือน)", 0, 30, 0, key=f"dlg_ag_{rid}")
+    st.markdown(f'<div style="text-align:center;font-size:1.1rem;margin:6px 0 4px">จะบันทึก: <b>{esc(fe["home"])} {int(hg)} - {int(ag)} {esc(fe["away"])}</b></div>',
+                unsafe_allow_html=True)
+    paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
+                         value=bool(rec.get("paper", store_.params.get("risk_paper_default", False))), key=f"dlg_paper_{rid}")
+    ok_ = st.checkbox("ตรวจแล้ว ชื่อคู่และสกอร์ถูกต้อง", key=f"dlg_ok_{rid}")
+    b1, b2 = st.columns(2)
+    if b1.button("✓ บันทึกผลจริง & ให้ระบบเรียนรู้", type="primary", disabled=not ok_, key=f"dlg_go_{rid}", use_container_width=True):
+        rec["paper"] = bool(paper_)
+        with st.spinner("กำลังบันทึกและให้ระบบเรียนรู้..."):
+            outcomes, r, pf, changes, new = q.do_settle(store_, rec, int(hg), int(ag))
+        ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [])
+        ss.pop("settle_sel", None)
+        ss.pop("dlg_rid", None)
+        st.rerun()
+    if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
+        ss.pop("dlg_rid", None)
+        st.rerun()
+
+
 # ================================================================ TAB 2
 with tab2:
     store = q.Store(DATA_DIR)
@@ -702,19 +743,27 @@ with tab2:
     pend = {r["id"]: r for r in pend_list}
     if ss.get("settle_sel") not in pend:
         ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
+    st.caption("แตะที่การ์ดเพื่อใส่สกอร์ · จะมีหน้าต่างเด้งขึ้นมาพร้อมชื่อคู่ให้ตรวจก่อนบันทึก")
     picked = show(SP.pending_cards(pend_list, ss["settle_sel"]), key="pend", on_act=True)
-    if picked and picked in pend and picked != ss["settle_sel"]:
+    if picked and picked in pend:
         ss["settle_sel"] = picked
-        st.rerun()
+        ss["dlg_rid"] = picked
     if pend:
         rid = ss["settle_sel"]
         rec = pend[rid]
         fe = rec["features"]
-        st.markdown(f'<div class="fq"><div class="fq-sec">ใส่ผลจริง <small>{esc(fe["home"])} vs {esc(fe["away"])} · {esc(rec["pick"]["label"])}</small></div></div>',
+        st.markdown(f'<div class="fq"><div class="fq-sec">คู่ที่เลือก <small>{esc(fe["home"])} vs {esc(fe["away"])} · {esc(rec["pick"]["label"])}</small></div></div>',
                     unsafe_allow_html=True)
-        c1, c2 = st.columns(2)
-        hg = c1.number_input(f"ประตู {fe['home']}", 0, 30, 0, key=f"hg_{rid}")
-        ag = c2.number_input(f"ประตู {fe['away']}", 0, 30, 0, key=f"ag_{rid}")
+        if st.button("ใส่สกอร์คู่นี้", key=f"open_dlg_{rid}", type="primary"):
+            ss["dlg_rid"] = rid
+    if ss.get("dlg_rid") in pend:
+        settle_dialog(ss["dlg_rid"])                    # เปิดค้างไว้จนกว่าจะบันทึก/ยกเลิก/ปิดเอง
+    elif ss.get("dlg_rid"):
+        ss.pop("dlg_rid", None)
+    if pend:
+        rid = ss["settle_sel"]
+        rec = pend[rid]
+        fe = rec["features"]
         with st.expander("ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ" + (" · บันทึกแล้ว" if rec.get("clv") else "")):
             pk_ = rec["pick"]
             mk_ = pk_["market"]
@@ -775,14 +824,6 @@ with tab2:
                             st.error("คำนวณ CLV ไม่ได้ ตรวจตัวเลขอีกครั้ง")
             else:
                 st.caption("ไม้ตลาด 1X2 ยังไม่รองรับ CLV")
-        paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
-                             value=bool(rec.get("paper", store.params.get("risk_paper_default", False))), key=f"paper_{rid}")
-        if st.button("✓ บันทึกผลจริง & ให้ระบบเรียนรู้", type="primary"):
-            rec["paper"] = bool(paper_)
-            outcomes, r, pf, changes, new = q.do_settle(store, rec, int(hg), int(ag))
-            ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [])
-            ss.pop("settle_sel", None)
-            st.rerun()
         with st.expander("ลบรายการนี้ (ถ้าไม่ต้องการ)"):
             sure = st.checkbox("ยืนยันลบรายการที่เลือกอยู่", key=f"del_{rid}")
             if st.button("ลบรายการนี้", disabled=not sure):
