@@ -696,7 +696,7 @@ def _dlg_close():
     ss.pop("dlg_rid", None)
 
 
-@st.dialog("ใส่ผลจริง", width="medium", on_dismiss=_dlg_close)
+@st.dialog("ใส่ผลจริง", width="large", on_dismiss=_dlg_close)
 def settle_dialog(rid):
     """หน้าต่างใส่สกอร์ของคู่ที่แตะ · โชว์ชื่อคู่ชัดๆ กันใส่ผิดคู่"""
     store_ = q.Store(DATA_DIR)
@@ -731,6 +731,19 @@ def settle_dialog(rid):
     if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
         ss.pop("dlg_rid", None)
         st.rerun()
+    st.divider()
+    st.markdown("**ข้อมูลคู่นี้** (รายงานตอนวิเคราะห์)")
+    ck = ss.get("dlg_story")
+    if not ck or ck[0] != rid:                          # สร้างครั้งเดียวต่อคู่ ไม่ต้องคำนวณใหม่ทุกครั้งที่พิมพ์สกอร์
+        try:
+            ck = (rid, SP.analysis_story(res_from_record(rec, store_)))
+        except Exception:  # noqa
+            ck = (rid, None)
+        ss["dlg_story"] = ck
+    if ck[1]:
+        show(ck[1], key=f"dlg_story_{rid}")
+    else:
+        st.caption("แสดงรายงานของคู่นี้ไม่ได้")
 
 
 # ================================================================ TAB 2
