@@ -86,6 +86,7 @@ DEFAULT_PARAMS = {
     "judge_max_n": 150,          # Rule ที่ผลยังเป็นบวกแต่ไม่ชัดตอนครบ judge_n -> ติดตามต่อจนครบเท่านี้ก่อนถอด
     "revive_rules": ["R49", "R61"],   # Rule ที่ถูกถอดตอนครบ 70 ทั้งที่ผลเป็นบวก -> เปิดติดตามต่อ (25 พ.ย. 2026)
     "suspended_base": [],
+    "off_groups": ["context"],         # กลุ่ม Rule ที่ไม่นับคะแนน (ยังคำนวณเก็บไว้ดูผล) · 1 ธ.ค. 2026 ผู้ใช้อนุมัติ "ไม่ใช้ Rule กลุ่มบริบท"
     "cup_rank_off_all": False,         # True = ตัดอันดับในบอลถ้วยทุกรอบ รวมรอบแบ่งกลุ่ม/ลีกเฟส (ค่าเริ่ม: ตัดเฉพาะน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร)
     "breakeven_wr": 0.525,       # จุดคุ้มทุนอัตราชนะ (ค่าน้ำเฉลี่ย ~0.90)
     "team_news_enabled": False,
@@ -874,6 +875,15 @@ RULE_GROUPS = {
 }
 GROUP_TH = {"flow": "การไหลของราคา", "price": "ราคาปัจจุบัน", "stats": "สถิติประตู/H2H", "context": "บริบท/แรงจูงใจ",
             "table": "ตารางคะแนน", "override": "กฎ override", "learned": "Rule ที่เรียนรู้", "experimental": "Rule ทดลอง"}
+
+
+OFF_GROUPS_FROM = "2026-12-01 08:00"
+
+
+def off_rules(P):
+    """Rule ที่ไม่นับคะแนน = Rule หลักที่ผู้ใช้สั่งพัก + ทุก Rule ในกลุ่มที่ปิด (off_groups)"""
+    og = set(P.get("off_groups") or [])
+    return set(P.get("suspended_base") or []) | {r for r, g in RULE_GROUPS.items() if g in og}
 
 
 def rule_group(rid):
@@ -2445,12 +2455,34 @@ def price_tag(f, pick):
     return {"verdict": v, "good": good, "bad": bad}
 
 
+
+# กฎของคุณแบบคัดแล้ว (1 ธ.ค.): ตัด U6/U18 (ติดลบทั้งก่อน/หลังใส่กฎ) · ตัดราคาควรเลี่ยง · ตัดแฮนดิแคปเรต 1 ขึ้นไป
+# ก่อนใส่กฎ 268 ไม้ +0.1 -> 146 ไม้ +16.9 · หลังใส่กฎ 31 ไม้ +4.4 -> 12 ไม้ 9-3 +5.9 (ยังน้อย)
+UR_KEEP_FROM = "2026-12-01 08:00"
+UR_DROP = ("U6", "U18")
+
+
+def user_rule_cut(f, u):
+    """เหตุผลที่ไม่ควรตามกฎข้อนี้ในคู่นี้ -> [ข้อความ] (ว่าง = ผ่าน)"""
+    why = []
+    if not u or not u.get("market"):
+        return why
+    if u["id"] in UR_DROP:
+        why.append(f"{u['id']} ผลติดลบทั้งก่อนและหลังใส่กฎ")
+    pt = price_tag(f, {"market": u["market"]})
+    if pt and pt["verdict"] == "ควรเลี่ยง":
+        why.append("ราคาฝั่งที่กฎแนะนำอยู่ในกลุ่มควรเลี่ยง")
+    if u["market"].startswith("HDP") and grp_band(f, u["market"]) == "เรต 1 ขึ้นไป":
+        why.append("แฮนดิแคปเรต 1 ขึ้นไป")
+    return why
+
+
 def v6_track(history):
     """เทียบ v5.8 (ไม้เงินจริงที่ไม่ข้าม/ไม่ใช่กระดาษ) กับ v6 ทั้งสองแบบ
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm, vn = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm, vn, vo, vp = ([] for _ in range(17))
         grules = grp_mine(history)
         fpred, _ = fp_walk(history)
         flpred, _ = fpl_walk(history)
@@ -2503,11 +2535,16 @@ def v6_track(history):
                             vn.append((o[gm["market"]][1], wm, wo))
                     if "bands" in gm and not grp_band_risk(gm, f)[2] and (per == "all" or str(r.get("created", "")) >= GRP_BAND_FROM):
                         vh.append((o[gm["market"]][1], wm, wo))
+                    if ("bands" in gm and not grp_band_risk(gm, f)[2] and not grp_filter(f, p)
+                            and (per == "all" or str(r.get("created", "")) >= UR_KEEP_FROM)):
+                        vo.append((o[gm["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
             if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
                 wm, wo = _mk_waters(f, ur["market"])
                 if wm and wo:
                     ve.append((o[ur["market"]][1], wm, wo))
+                    if not user_rule_cut(f, ur) and (per == "all" or str(r.get("created", "")) >= UR_KEEP_FROM):
+                        vp.append((o[ur["market"]][1], wm, wo))
             cd = p.get("v6d") or walk.get(r.get("id")) or {}
             if cd.get("market") in o:
                 wm, wo = _mk_waters(f, cd["market"])
@@ -2521,7 +2558,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn), "v6o": _vs_noskill(vo), "v6p": _vs_noskill(vp)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2589,7 +2626,7 @@ def lab_summary(history, P):
     rows = []
     fmt = lambda x: {"n": x["n"], "w": x["w"], "l": x["l"], "profit": round(x["profit"], 2), "z": round(x["z"], 2)}
     v6 = v6_track(history)
-    for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"), ("v6b", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)"),
+    for k, nm in (("v6a", "v6 แบบข้าม (ไม่แทงสูง/ทีมต่อ)"),      # v6b (กลับฝั่ง) ปิดแล้ว 1 ธ.ค.: ครบ 210 ไม้ −10.04
                   ("v6c", "v6 ตาราง ตาม/สวน/ข้าม (เกราะ→สวน, ดาบ→ตาม)"),
                   ("v6d", "ระบบแยก: ส่วนผสมรวม (ตาม/สวน/ข้ามตามชุดส่วนผสม)"),
                   ("v6e", "กฎของคุณ (U6-U20)"),
@@ -2601,7 +2638,9 @@ def lab_summary(history, P):
                   ("v6k", "ลายนิ้วมือแบบหลวม ไม่ใช้ไลน์ (ไม้/ข้าม + ฝั่ง + ส่วนผสม ≥3 ตัว)"),
                   ("v6l", "แทงเฉพาะไม้ที่ราคาน่าเล่น"),
                   ("v6m", "แทงทุกไม้ ยกเว้นราคาควรเลี่ยง"),
-                  ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น")):
+                  ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น"),
+                  ("v6o", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง + ตัวกรอง"),
+                  ("v6p", "กฎของคุณแบบคัดแล้ว (ตัด U6/U18 · ราคาควรเลี่ยง · เรต 1 ขึ้นไป)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -2612,8 +2651,9 @@ def lab_summary(history, P):
         diff = fw["profit"] - b["profit"]
         rows.append({"name": LAB_VARIANTS[k][0], "what": f"เทียบกับระบบปัจจุบัน: ต่าง {diff:+.2f} หน่วย (หลังเริ่มทดลอง)",
                      "all": fmt(vt[k]["all"]), "fwd": fmt(fw), "prog": f"{fw['n']}/150",
-                     "status": ("ดีกว่า · เสนอเปลี่ยน" if diff >= 5 else "แย่กว่า · ไม่เปลี่ยน" if diff <= -5 else "ยังสูสี")
-                     if fw["n"] >= 150 else "เก็บผลอยู่"})
+                     "status": (f"ใช้จริงแล้วตั้งแต่ {OFF_GROUPS_FROM}" if k == "noctx" and "context" in (P.get("off_groups") or [])
+                                else ("ดีกว่า · เสนอเปลี่ยน" if diff >= 5 else "แย่กว่า · ไม่เปลี่ยน" if diff <= -5 else "ยังสูสี")
+                                if fw["n"] >= 150 else "เก็บผลอยู่")})
     st_th = {"testing": "เก็บผลอยู่", "propose_skip": "ผ่าน · เสนอให้ข้ามจริง", "drop": "ไม่ผ่าน · เลิกเตือน",
              "propose_rule": "ผ่าน · เสนอทำเป็น Rule"}
     for g in guard_track(history).values():
@@ -2713,7 +2753,7 @@ def base_rule_watch(history, P):
             if not wm or not wo:
                 continue
             items.setdefault(rid, []).append((o[mk][1], wm, wo))
-    susp = set(P.get("suspended_base") or [])
+    susp = off_rules(P)
     out = []
     for rid, it in items.items():
         s_ = _vs_noskill(it)
@@ -3272,6 +3312,8 @@ def analyze_match(m, store):
         pick["v6d"] = combo_decide(cidx, f, pick)
         pick["combo"] = combo_rows(cidx, f, pick)
         pick["urule"] = user_rule(f, pick)
+        if pick["urule"]:
+            pick["urule"]["cut"] = user_rule_cut(f, pick["urule"])
         pick["grp"] = grp_match(grp_mine(store.history), f, pick)
         pick["fp"] = fp_lookup(store.history, f, pick)
         pick["fpl"] = fpl_lookup(store.history, f, pick)
@@ -3456,7 +3498,7 @@ def analyze_features(m, f, store):
 
     # ---- รวมคะแนนต่อทางเลือก
     scores = {k: 0.0 for k in ALL_MARKETS}
-    susp = set(P.get("suspended_base") or [])         # Rule หลักที่ผู้ใช้อนุมัติให้พัก: ยังคำนวณเก็บไว้ (ติดตามผล) แต่ไม่นับคะแนน
+    susp = off_rules(P)                               # Rule หลักที่ผู้ใช้อนุมัติให้พัก + กลุ่มที่ปิด: ยังคำนวณเก็บไว้ (ติดตามผล) แต่ไม่นับคะแนน
     for c in contribs:
         c["counted"] = False
         if c["rule"] in susp:
