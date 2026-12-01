@@ -3550,7 +3550,9 @@ def candidates_for(f, P, store, contribs=None):
 # ซิงก์ข้อมูลเรียนรู้ไปเก็บที่ GitHub Gist (กันข้อมูลหายเมื่อ Streamlit Cloud รีสตาร์ท)
 # ตั้งค่าด้วยตัวแปร GITHUB_TOKEN (สิทธิ์ Gists: read/write) และ GIST_ID — ถ้าไม่ตั้ง ระบบทำงานเฉพาะในเครื่องเหมือนเดิม
 # ----------------------------------------------------------------------------
-REMOTE_STATE = {"enabled": False, "ok": None, "error": None, "last": None, "blocked": False, "backend": None}
+REMOTE_STATE = {"enabled": False, "ok": None, "error": None, "last": None, "blocked": False, "backend": None, "pull_error": None}
+PULL_TIMEOUT = 300           # วินาที · ดึงทั้งก้อนจาก Google Sheets (เดิม 60: ไม่พอเมื่อประวัติโตถึง ~14 MB)
+PULL_ATTEMPTS = 2
 GIST_FILES = ("state.json", "history.json")
 _PULL_TRIED = set()
 
@@ -3673,11 +3675,11 @@ def sheet_views(state, history):
     return {"ประวัติ": hist, "น้ำหนัก Rule": wt, "Rule ที่ระบบสร้างเอง": lr}
 
 
-def _sheets_call(payload):
+def _sheets_call(payload, timeout=60):
     url, tok = _sheets_cfg()
     body = json.dumps(dict(payload, token=tok)).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as resp:         # Apps Script ตอบด้วย 302 -> urllib ตามไปดึงผลให้เอง
+    with urllib.request.urlopen(req, timeout=timeout) as resp:         # Apps Script ตอบด้วย 302 -> urllib ตามไปดึงผลให้เอง
         raw = resp.read().decode("utf-8", "replace")
     try:
         out = json.loads(raw)
@@ -3774,14 +3776,19 @@ def remote_pull():
         REMOTE_STATE.update(enabled=True, backend="gist")
         return _gist_pull()
     REMOTE_STATE.update(enabled=True, backend="sheets")
-    try:
-        out = _sheets_call({"action": "pull"})
-        REMOTE_STATE.update(ok=True, error=None, last=now_th("%H:%M:%S"))
-        _sync_baseline(out.get("history"), out.get("v") == 2)
-        return {"state.json": out.get("state"), "history.json": out.get("history")}
-    except Exception as e:  # noqa
-        REMOTE_STATE.update(ok=False, error=_remote_err(e))
-        return None
+    err = None
+    for attempt in range(PULL_ATTEMPTS):              # ประวัติใหญ่ขึ้นเรื่อยๆ (~14 MB) สคริปต์ในชีตตอบช้า -> รอนานขึ้นและลองซ้ำ
+        try:
+            out = _sheets_call({"action": "pull"}, timeout=PULL_TIMEOUT)
+            REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"))
+            _sync_baseline(out.get("history"), out.get("v") == 2)
+            return {"state.json": out.get("state"), "history.json": out.get("history")}
+        except Exception as e:  # noqa
+            err = _remote_err(e)
+            if attempt + 1 < PULL_ATTEMPTS:
+                time.sleep(3)
+    REMOTE_STATE.update(ok=False, error=err, pull_error=f"{err} (ลอง {PULL_ATTEMPTS} ครั้ง · {now_th('%H:%M:%S')})")
+    return None
 
 
 def remote_push(state, history):
@@ -3790,7 +3797,9 @@ def remote_push(state, history):
         return False
     REMOTE_STATE.update(enabled=True, backend=be)
     if REMOTE_STATE.get("blocked"):
-        REMOTE_STATE.update(ok=False, error="ข้ามการซิงก์: ดึงข้อมูลเดิมจากที่เก็บถาวรไม่สำเร็จ (กันการเขียนทับด้วยข้อมูลว่าง) กด “ดึงข้อมูลจากคลาวด์” เพื่อลองใหม่")
+        pe = REMOTE_STATE.get("pull_error")
+        REMOTE_STATE.update(ok=False, error="ข้ามการซิงก์: ดึงข้อมูลเดิมจากที่เก็บถาวรไม่สำเร็จ (กันการเขียนทับด้วยข้อมูลว่าง) กด “ดึงข้อมูลจากคลาวด์” เพื่อลองใหม่"
+                            + (f" · สาเหตุ: {pe}" if pe else ""))
         return False
     if be == "gist":
         return _gist_push(state, history)
@@ -3810,6 +3819,25 @@ def _valid_remote(data):
     st_, hi = (data or {}).get("state.json"), (data or {}).get("history.json")
     return (st_ if isinstance(st_, dict) and st_.get("weights") else None,
             hi if isinstance(hi, list) and hi else None)
+
+
+def merge_local_history(cloud, local):
+    """รวมประวัติจากคลาวด์กับในเครื่อง: ใช้ของคลาวด์เป็นหลัก · เพิ่มรายการที่มีแต่ในเครื่อง ·
+    ถ้าในเครื่องคืบหน้ากว่า (บันทึกผลแล้วแต่คลาวด์ยังรอผล หรือมีราคาปิดแต่คลาวด์ไม่มี) ใช้ของในเครื่อง คืน (ประวัติ, จำนวนที่ใช้ของในเครื่อง)"""
+    loc = {r.get("id"): r for r in (local or []) if r.get("id")}
+    out, used, seen = [], 0, set()
+    for r in cloud or []:
+        lr = loc.get(r.get("id"))
+        seen.add(r.get("id"))
+        ahead = lr is not None and ((lr.get("status") == "settled" and r.get("status") != "settled")
+                                    or (lr.get("clv") and not r.get("clv")))
+        out.append(lr if ahead else r)
+        used += bool(ahead)
+    for rid, lr in loc.items():
+        if rid not in seen:
+            out.append(lr)
+            used += 1
+    return out, used
 
 
 class Store:
@@ -3877,23 +3905,28 @@ class Store:
             remote_push(self.state, self.history)       # ล้มเหลวได้ (ข้อมูลในเครื่องยังอยู่) ดูสถานะที่ REMOTE_STATE
 
     def pull_remote(self):
-        """ดึงข้อมูลจากคลาวด์มาเขียนทับในเครื่อง คืน True ถ้าสำเร็จ"""
+        """ดึงข้อมูลจากคลาวด์มาใช้ในเครื่อง คืน True ถ้าสำเร็จ
+        รวมรายการที่ทำในเครื่องระหว่างที่ซิงก์ค้าง (มีแต่ในเครื่อง หรือในเครื่องคืบหน้ากว่า) ไม่ให้หายแล้วส่งขึ้นคลาวด์ตามหลัง"""
         data_ = remote_pull()
         if data_ is None:
             return False
+        was_blocked = REMOTE_STATE.get("blocked")
         REMOTE_STATE["blocked"] = False
         st_, hi = _valid_remote(data_)
         if st_ is None and hi is None:
             return True                                     # คลาวด์ว่างเปล่า (เริ่มต้นใหม่) ไม่ใช่ความผิดพลาด
         if st_ is not None:
             self.state = st_
+        merged = 0
         if hi is not None:
+            hi, merged = merge_local_history(hi, self.history)
             self.history = hi
+        self._pull_merged = merged
         for k, v in DEFAULT_WEIGHTS.items():
             self.state["weights"].setdefault(k, v)
         self._migrate()
         retire_x12_learned(self.state)
-        self.save(push=False)
+        self.save(push=bool(merged) and bool(was_blocked))  # มีรายการจากในเครื่อง -> ส่งขึ้นคลาวด์ด้วย
         return True
 
     @property
