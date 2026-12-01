@@ -2116,7 +2116,36 @@ def combo_rows(idx, f, pick):
     return rows[:4]
 
 
+# ---------------- แคชผลคำนวณที่ขึ้นกับประวัติ (หน้าเว็บรันใหม่ทุกครั้งที่แตะ แต่ข้อมูลมักไม่เปลี่ยน) ----------------
+_HMEMO = {}
+
+
+def _hist_sig(history):
+    """ลายเซ็นของประวัติ: เปลี่ยนเมื่อมีนัดใหม่ ใส่/แก้/ยกเลิกผล ลบรายการ ใส่ราคาปิด หรือเปลี่ยนสถานะข้าม"""
+    acc = []
+    for r in history:
+        c, p = r.get("clv") or {}, r.get("pick") or {}
+        acc.append((r.get("id"), r.get("status"), tuple(r.get("score") or ()), r.get("settle_seq"), r.get("pick_profit"),
+                    c.get("clv"), c.get("at"), p.get("market"), bool(p.get("skip")), bool(r.get("paper"))))
+    return len(history), hash(tuple(acc))
+
+
+def _hist_memo(name, history, fn, extra=None):
+    """คืนผลที่คำนวณไว้ถ้าประวัติ (และ extra) ไม่เปลี่ยน · เก็บรายการล่าสุดรายการเดียวต่อชื่อ"""
+    key = (_hist_sig(history), extra)
+    hit = _HMEMO.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    out = fn()
+    _HMEMO[name] = (key, out)
+    return out
+
+
 def combo_walk(history):
+    return _hist_memo("combo_walk", history, lambda: _combo_walk_calc(history), None)
+
+
+def _combo_walk_calc(history):
     """จำลองย้อนหลังแบบไม่รู้อนาคต: ทุกนัดตัดสินจากนัดก่อนหน้าเท่านั้น -> {id: decision}"""
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: r.get("settle_seq") or 0)
     idx, out = {}, {}
@@ -2729,6 +2758,10 @@ def final_votes(f, pick):
 
 
 def v6_track(history):
+    return _hist_memo("v6_track", history, lambda: _v6_track_calc(history), None)
+
+
+def _v6_track_calc(history):
     """เทียบ v5.8 (ไม้เงินจริงที่ไม่ข้าม/ไม่ใช่กระดาษ) กับ v6 ทั้งสองแบบ
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
@@ -2875,6 +2908,10 @@ LAB_VARIANTS = {
 
 
 def variant_track(history):
+    return _hist_memo("variant_track", history, lambda: _variant_track_calc(history), None)
+
+
+def _variant_track_calc(history):
     """เทียบการเลือกไม้แบบต่าง ๆ บนนัดชุดเดียวกัน (all = ย้อนหลัง, fwd = หลัง LAB_FROM)"""
     out = {k: {"all": [], "fwd": []} for k in LAB_VARIANTS}
     for r in history:
@@ -3319,6 +3356,10 @@ def _mean_z(v):
 
 
 def variant_clv(history, keys=("base", "noctx", "eqw")):
+    return _hist_memo("variant_clv", history, lambda: _variant_clv_calc(history,keys), keys)
+
+
+def _variant_clv_calc(history, keys=("base", "noctx", "eqw")):
     """เทียบแบบการเลือกไม้ในห้องทดลองด้วย CLV (ราคากลาง) บนนัดเดียวกัน
     คืน {k: {"all"/"fwd": {n, mean, z, miss, diff: {n, mean, z} (เทียบกับ base แบบจับคู่)}}}
     miss = นัดที่มีราคาปิดแต่แบบนี้เลือกตลาดอื่น (ไม่มีราคาปิดของตลาดนั้น จึงคิด CLV ไม่ได้)"""

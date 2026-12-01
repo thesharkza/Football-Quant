@@ -35,6 +35,15 @@ import story as STORY
 import story_pages as SP
 
 DATA_DIR = os.environ.get("QUANT_DATA_DIR", "quant_data")
+_PAGE = {}                                          # รีเซ็ตทุกครั้งที่รันหน้าใหม่ (สคริปต์รันใหม่ทั้งไฟล์)
+
+
+def page_store():
+    """Store เดียวต่อการรันหน้า: อ่านไฟล์ประวัติครั้งเดียวแทนหลายครั้ง (ไฟล์ใหญ่ขึ้นเรื่อยๆ)
+    หน้าต่างใส่ผล และงานวิเคราะห์เบื้องหลัง ยังสร้าง Store ของตัวเอง (ข้อมูลล่าสุด ไม่เขียนทับกัน)"""
+    if "s" not in _PAGE:
+        _PAGE["s"] = q.Store(DATA_DIR)
+    return _PAGE["s"]
 
 CSS = """
 <style>
@@ -360,7 +369,7 @@ def get_opts():
             "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
             "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
             "desp": ss.get("opt_desp") or "ไม่มี",
-            "team_news": bool(q.Store(DATA_DIR).params.get("team_news_enabled", False))}
+            "team_news": bool(page_store().params.get("team_news_enabled", False))}
 
 
 def make_result(m, opts, ext_warn=(), research_err=None, save=True):
@@ -570,7 +579,7 @@ def risk_banner(store_):
 
 
 with tab1:
-    risk_banner(q.Store(DATA_DIR))
+    risk_banner(page_store())
     ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
     files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
                              type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
@@ -955,7 +964,7 @@ def render_model_trends(history):
 
 # ================================================================ TAB 2
 with tab2:
-    store = q.Store(DATA_DIR)
+    store = page_store()
     if ss.get("settle_html"):
         show(ss.pop("settle_html"), key="settle_res")
         cloud_warn()
@@ -1071,7 +1080,7 @@ def stats_live():
 
 
 with tab3:
-    store = q.Store(DATA_DIR)
+    store = page_store()
     S = store.state
     rk_ = risk_banner(store)
     with st.expander("กราฟวัดผลโมเดล: ใครกำลังขาขึ้น ใครขาลง (ผลจริง)", expanded=True):
@@ -1421,7 +1430,7 @@ with tab3:
 
 # ================================================================ TAB 4 (ทดสอบย้อนหลัง)
 with tab4:
-    store = q.Store(DATA_DIR)
+    store = page_store()
     n_done = sum(1 for r in store.history if r["status"] == "settled" and r.get("features") and r.get("score"))
     st.markdown('<div class="fq"><div class="fq-sec">ทดสอบย้อนหลัง <small>เทียบ “ไม่เรียนรู้” กับ “เรียนรู้ต่อเนื่อง” บนผลที่บันทึกไว้ · ไม่มองอนาคต (walk-forward)</small></div></div>',
                 unsafe_allow_html=True)
@@ -1451,7 +1460,7 @@ with tab4:
 
 # ================================================================ TAB 4
 with tab5:
-    store = q.Store(DATA_DIR)
+    store = page_store()
     rs = q.REMOTE_STATE
     be = q.remote_backend()
     cfg_ok = be is not None
