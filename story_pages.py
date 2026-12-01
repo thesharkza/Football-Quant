@@ -344,8 +344,12 @@ def _hero(m, f, pick, res=None):
                          for m2, nm in sorted(fv["votes"].items(), key=lambda kv: -len(kv[1])))
         head_ = (f'แทง <b>{e(fv.get("label") or fv["market"])}</b> · นำ {fv["lead"]} เสียง' if fv.get("market")
                  else f'<b>ไม่มีข้อสรุปชัด → ข้าม</b> · นำแค่ {max(fv.get("lead", 0), 0)} เสียง (ต้อง ≥ {getattr(q, "FINAL_MIN", 4)})')
-        v6_box = (f'<div class="s-al v6"><div class="h">ตัดสินใจสุดท้าย (รวมทุกสูตร · ทดลอง)</div>'
-                  f'<div class="d">{head_}{rows_v}</div></div>') + v6_box
+        ab_ = fv.get("abstain") or []
+        rows_a = ('<br><span style="opacity:.75">งดออกเสียง (ไม่โหวตฝั่งไหน):' + "".join(f"<br>• {e(a)} — {e(w)}" for a, w in ab_) + "</span>") if ab_ else ""
+        new_ = fv.get("ver") == getattr(q, "FINAL_VER", None)
+        old_ = "" if new_ else '<br><span style="opacity:.75">(โหวตแบบเดิม: แหล่งเดียวกันนับได้หลายเสียง)</span>'
+        v6_box = (f'<div class="s-al v6"><div class="h">ตัดสินใจสุดท้าย ({"แหล่งละ 1 เสียง" if new_ else "รวมทุกสูตร"} · ทดลอง)</div>'
+                  f'<div class="d">{head_}{rows_v}{rows_a}{old_}</div></div>') + v6_box
     pt = pick.get("price")
     if pt is None and "price" not in pick and hasattr(q, "price_tag"):
         try:
