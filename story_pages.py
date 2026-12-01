@@ -1124,6 +1124,12 @@ def stats_story(state, history, params):
               f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
               f'<div class="s-note">{e(verdict)} · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
+        cov = q.clv_coverage(history) if hasattr(q, "clv_coverage") else {}
+        if cov.get("pct") is not None:
+            low_ = cov["pct"] < 0.8
+            clv_html += (f'<div class="s-note" style="margin:-6px 0 12px">{"⚠ " if low_ else ""}มีราคาปิด <b>{cov["with"]}/{cov["n"]}</b> ไม้ที่เล่นแล้ว '
+                         f'(<b>{cov["pct"]:.0%}</b>) ตั้งแต่ {e(cov["since"][:10])}'
+                         + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ ใช้ “คิวราคาปิด” ในแท็บบันทึกผล" if low_ else "") + '</div>')
         lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
     k = clv_html + _eval_card(state, history, params) + _side_clv_card(history) + k
@@ -1495,7 +1501,11 @@ def pending_cards(pend, sel):
         items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s" data-act="{e(r["id"])}">'
                   f'<div class="tm">{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>'
                   f'<div class="s-chips">{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
-                  f'{chip("ข้าม", "warn") if pk.get("skip") else ""}{chip(r.get("created", ""), "off")}</div></button>')
+                  f'{chip("ข้าม", "warn") if pk.get("skip") else ""}'
+                  + ((chip("มีราคาปิดแล้ว", "ok") if r.get("clv") else chip("ยังไม่มีราคาปิด", "warn"))
+                     if str(pk.get("market", ""))[:2] in ("HD", "OU") else "")
+                  + (chip("เตะ " + str(fe.get("kickoff_th"))[5:16], "off") if fe.get("kickoff_th") else chip(r.get("created", ""), "off"))
+                  + '</div></button>')
     return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div><div class="s-pickgrid">{items}</div>')
 
 
