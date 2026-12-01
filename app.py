@@ -877,16 +877,20 @@ def settle_dialog(rid):
     st.divider()
     st.markdown("**ข้อมูลคู่นี้** (รายงานตอนวิเคราะห์)")
     ck = ss.get("dlg_story")
-    if not ck or ck[0] != rid:                          # สร้างครั้งเดียวต่อคู่ ไม่ต้องคำนวณใหม่ทุกครั้งที่พิมพ์สกอร์
+    if not ck or ck[0] != rid or len(ck) < 3:           # สร้างครั้งเดียวต่อคู่ ไม่ต้องคำนวณใหม่ทุกครั้งที่พิมพ์สกอร์
         try:
-            ck = (rid, SP.analysis_story(res_from_record(rec, store_)))
+            res_ = res_from_record(rec, store_)
+            ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
         except Exception:  # noqa
-            ck = (rid, None)
+            ck = (rid, None, None)
         ss["dlg_story"] = ck
     if ck[1]:
         show(ck[1], key=f"dlg_story_{rid}")
     else:
         st.caption("แสดงรายงานของคู่นี้ไม่ได้")
+    if ck[2]:
+        st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", ck[2],
+                           file_name=f"{q.slug(fe['home'] + '-vs-' + fe['away'])}.html", mime="text/html", key=f"dlg_dl_{rid}")
 
 
 # ---- กราฟวัดผลโมเดล ----
