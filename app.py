@@ -549,6 +549,23 @@ def render_result(res, key="r"):
 # ---------------------------------------------------------------- แท็บ
 _boot = st.empty()                                 # ให้เห็นว่ากำลังโหลด (แทนจอดำเปล่า ๆ ตอนดึงข้อมูล/ซิงก์ครั้งแรก)
 _boot.info("กำลังโหลดข้อมูล... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+page_store()                                       # โหลดข้อมูลก่อน (ครั้งแรกหลังรีบูต = ดึงจากชีต) เพื่อให้รู้ว่าดึงสำเร็จไหม
+if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
+    # ดึงข้อมูลจากชีตตอนเปิดแอปไม่สำเร็จ: ข้อมูลในเครื่องอาจว่าง/ไม่ครบ และยังไม่ซิงก์ขึ้นชีต (กันเขียนทับ)
+    _b1, _b2 = st.columns([4, 1])
+    _b1.error("ยังดึงข้อมูลจาก Google Sheets ไม่สำเร็จ · ข้อมูลที่เห็นอาจว่างหรือไม่ครบ และการบันทึกยังไม่ถูกส่งขึ้นชีต "
+              "(ข้อมูลในชีตปลอดภัย) · กดลองใหม่ได้ อาจใช้เวลาหลายนาทีเพราะข้อมูลใหญ่"
+              + (f" · สาเหตุล่าสุด: {q.REMOTE_STATE.get('pull_error')}" if q.REMOTE_STATE.get("pull_error") else ""))
+    if _b2.button("ลองดึงข้อมูลอีกครั้ง", key="pull_retry", use_container_width=True):
+        with st.spinner("กำลังดึงข้อมูลจาก Google Sheets ..."):
+            _ok = page_store().pull_remote()
+        if _ok:
+            _m = getattr(page_store(), "_pull_merged", 0)
+            st.success("ดึงข้อมูลสำเร็จ" + (f" · เก็บรายการที่ทำในเครื่องระหว่างนี้ไว้ {_m} รายการ และส่งขึ้นชีตแล้ว" if _m else ""))
+            _PAGE.clear()
+            st.rerun()
+        else:
+            st.error("ยังไม่สำเร็จ: " + str(q.REMOTE_STATE.get("pull_error") or q.REMOTE_STATE.get("error")))
 if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["dlg_rid"] = st.query_params.get("dlg")        # มือถือโหลดหน้าใหม่ (เซสชันใหม่) ระหว่างเปิดหน้าต่างใส่ผล -> เปิดคู่เดิมให้อีกครั้ง
     ss["settle_sel"] = ss["dlg_rid"]
