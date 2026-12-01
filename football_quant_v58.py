@@ -867,9 +867,10 @@ ROLE_TO_MARKET = lambda role, f: {
 RULE_GROUPS = {
     "R1": "flow", "R2": "flow", "R9": "flow", "R11": "flow", "X1": "flow",     # การไหลของราคา (เทียบราคาเปิด)
     "X2": "price",                                                              # ค่าน้ำปัจจุบัน
-    "R3": "stats", "R5": "stats", "R8": "stats", "R22": "stats",               # สถิติประตู/H2H
+    "R3": "stats", "R5": "stats", "R8": "stats",                               # สถิติประตู/H2H
     "R4": "context", "R6": "context", "R7": "context", "R10": "context", "R12": "context", "R16": "context",
-    "R17": "context", "R20": "context", "R21": "context", "R24": "context",     # บริบทการแข่งขัน/แรงจูงใจ
+    "R17": "context", "R20": "context", "R21": "context", "R22": "context",     # บริบทการแข่งขัน/แรงจูงใจ
+    "R24": "context",                                                           # R22 (ลีกประตูเยอะ) ย้ายจาก stats 1 ธ.ค. 2026 ตามที่ผู้ใช้อนุมัติ
     "R18": "table", "R19": "table", "R23": "table",                            # ตารางคะแนน
     "R14": "override", "R25": "override", "R26": "override",                   # กฎ override มูลค่าทีม/ฟอร์ม
 }
@@ -2668,12 +2669,17 @@ def v6_track(history):
 LAB_FROM = V6_FROM
 
 
+def _cgroup(c):
+    """กลุ่มของ Rule ตามนิยามปัจจุบัน (ไม่ใช้ค่าที่เก็บไว้ในประวัติ เพราะกลุ่มอาจถูกย้ายภายหลัง เช่น R22)"""
+    return rule_group(c["rule"]) if c.get("rule") else c.get("group")
+
+
 def _repick(r, filt, useraw=False):
     """เลือกไม้ใหม่จากคะแนนที่เก็บไว้ · Rule กลุ่มบริบทที่ไม่นับเพราะปิดกลุ่ม (off_groups) ยังถูกนำมาคิดที่นี่
     เพื่อให้แบบ "base" ยังแทนระบบเดิม (นับกลุ่มบริบท) และเทียบกับ "noctx" ต่อได้หลังเปิดใช้จริง"""
     sc = {}
     for c in r.get("contribs") or []:
-        kept = c.get("counted") or (c.get("suspended") and c.get("group") == "context")
+        kept = c.get("counted") or (c.get("suspended") and _cgroup(c) == "context")
         if kept and filt(c) and c.get("market") in ("HDP_HOME", "HDP_AWAY", "OU_OVER", "OU_UNDER"):
             sc[c["market"]] = sc.get(c["market"], 0.0) + (c["raw"] if useraw else c["eff"])
     return max(sc, key=sc.get) if sc else None
@@ -2681,7 +2687,7 @@ def _repick(r, filt, useraw=False):
 
 LAB_VARIANTS = {
     "base": ("ระบบปัจจุบัน (คิดคะแนนแบบย่อ)", lambda r: _repick(r, lambda c: True)),
-    "noctx": ("ไม่ใช้ Rule กลุ่มบริบท", lambda r: _repick(r, lambda c: c.get("group") != "context")),
+    "noctx": ("ไม่ใช้ Rule กลุ่มบริบท", lambda r: _repick(r, lambda c: _cgroup(c) != "context")),
     "eqw": ("ทุก Rule น้ำหนักเท่ากัน", lambda r: _repick(r, lambda c: True, True)),
 }
 
@@ -4349,6 +4355,38 @@ import secrets as _secrets
 
 SESSIONS = {}                                  # token -> เวลาใช้งานล่าสุด (เก็บในหน่วยความจำของเซิร์ฟเวอร์)
 _SESS_LOCK = _threading.Lock()
+LOGIN_MAX_FAILS = 3                                 # ใส่รหัสผ่านผิดได้ไม่เกิน 3 ครั้ง
+LOGIN_LOCK_SEC = 15 * 60                            # ครบแล้วล็อก 15 นาที
+_LOGIN_FAILS = {}                                   # key (IP) -> {"n": ครั้งที่ผิด, "until": ล็อกถึงเวลา}
+
+
+def login_locked(key):
+    """วินาทีที่ยังถูกล็อก (0 = ใส่รหัสผ่านได้)"""
+    with _SESS_LOCK:
+        x = _LOGIN_FAILS.get(key)
+        if not x or not x.get("until"):
+            return 0
+        left = x["until"] - time.time()
+        if left <= 0:
+            _LOGIN_FAILS.pop(key, None)            # หมดเวลาล็อก -> เริ่มนับใหม่
+            return 0
+        return int(left) + 1
+
+
+def login_fail(key):
+    """บันทึกการใส่ผิด คืนจำนวนครั้งที่เหลือ (0 = ล็อกแล้ว)"""
+    with _SESS_LOCK:
+        x = _LOGIN_FAILS.setdefault(key, {"n": 0, "until": 0})
+        x["n"] += 1
+        if x["n"] >= LOGIN_MAX_FAILS:
+            x["until"] = time.time() + LOGIN_LOCK_SEC
+            return 0
+        return LOGIN_MAX_FAILS - x["n"]
+
+
+def login_ok(key):
+    with _SESS_LOCK:
+        _LOGIN_FAILS.pop(key, None)
 
 
 def session_new():
