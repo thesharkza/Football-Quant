@@ -678,7 +678,7 @@ def _ch_flow(f):
 def _rule_row(c, f, kind, dl):
     rid = c["rule"]
     w = c["eff"] / c["raw"] if c.get("raw") else 1.0
-    grp = GROUP_TH.get(c.get("group") or (q.rule_group(rid) if hasattr(q, "rule_group") else ""), "")
+    grp = GROUP_TH.get(q.rule_group(rid) if rid else c.get("group", ""), "")
     tip = f"{q.RULE_NAMES.get(rid, 'Rule ที่ระบบเรียนรู้เอง')} ({rid})\nทางเลือก: {mth(c['market'], f)}\nคะแนนดิบ {c.get('raw', 0):.2f} × น้ำหนัก {w:.2f} = {c['eff']:.2f}"
     if c.get("counted") is False:
         tip += "\n(ไม่ถูกนับซ้ำในโหมดนับกลุ่มละครั้ง)"

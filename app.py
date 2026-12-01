@@ -267,6 +267,26 @@ if AUTH_ON:
         st.stop()
     q.SESSIONS[_GKEY] = time.time()
 elif _pw:
+    def _login_key():
+        """นับการใส่รหัสผิดแยกตาม IP (ฝั่งเซิร์ฟเวอร์ รีโหลดหน้าก็ไม่รีเซ็ต) · ไม่ทราบ IP = นับรวม"""
+        try:
+            ip = st.context.ip_address
+        except Exception:  # noqa
+            ip = None
+        return "ip:" + (ip if isinstance(ip, str) and ip else "unknown")
+
+    def _try_password(key):
+        """ตรวจรหัสผ่านครั้งเดียวต่อการกด Enter (on_change) แล้วล้างช่อง"""
+        v = str(st.session_state.get("pw_in") or "")
+        st.session_state["pw_in"] = ""
+        if not v or q.login_locked(key):
+            return
+        if hmac.compare_digest(v, str(_pw)):
+            q.login_ok(key)
+            st.session_state["tok"] = q.session_new()      # ส่วนบนของสคริปต์จะใส่ ?s= ให้เองในรอบถัดไป
+        else:
+            st.session_state["pw_left"] = q.login_fail(key)
+
     # โทเค็นอยู่ในลิงก์ (?s=...) จึงรอดเมื่อมือถือพับแอป/เชื่อมต่อใหม่ แต่หมดอายุทันทีเมื่อเว้นว่างเกินเวลา
     _tok = st.session_state.get("tok") or st.query_params.get("s")
     if _tok and q.session_touch(_tok, IDLE_SEC):
@@ -280,15 +300,17 @@ elif _pw:
                     '<div class="s">กรุณาใส่รหัสผ่านเพื่อเข้าใช้งาน</div></div></div>', unsafe_allow_html=True)
         if _tok:
             st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาใส่รหัสผ่านใหม่")
-        entered = st.text_input("รหัสผ่าน", type="password", label_visibility="collapsed", placeholder="รหัสผ่าน")
-        if entered:
-            if hmac.compare_digest(str(entered), str(_pw)):
-                _new = q.session_new()
-                st.session_state["tok"] = _new
-                st.query_params["s"] = _new
-                st.rerun()
-            else:
-                st.error("รหัสผ่านไม่ถูกต้อง")
+        _lk = _login_key()
+        _wait = q.login_locked(_lk)
+        if _wait:
+            st.session_state.pop("pw_left", None)
+            st.error(f"ใส่รหัสผ่านผิดครบ {q.LOGIN_MAX_FAILS} ครั้ง · ลองใหม่ได้ในอีก {(_wait + 59) // 60} นาที")
+            st.stop()
+        st.text_input("รหัสผ่าน", type="password", label_visibility="collapsed", placeholder="รหัสผ่าน",
+                      key="pw_in", on_change=_try_password, args=(_lk,))
+        _left = st.session_state.pop("pw_left", None)
+        if _left:
+            st.error(f"รหัสผ่านไม่ถูกต้อง · ใส่ผิดได้อีก {_left} ครั้ง")
         st.stop()
 
 
@@ -1178,7 +1200,7 @@ with tab3:
         og_ = set(store.params.get("off_groups") or [])
         ctx_rules = sorted(r for r, g in q.RULE_GROUPS.items() if g == "context")
         ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, key="cfg_noctx",
-                           help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย) · "
+                           help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย · ตอนทดลองยังนับ R22) · R22 ย้ายเข้ากลุ่มนี้ 1 ธ.ค. 2026 · "
                                 "Rule กลุ่มนี้ยังคำนวณและเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน · ปิดสวิตช์ = กลับไปนับเหมือนเดิม")
         if ctx_on != ("context" in og_):
             store.state.setdefault("params", {})["off_groups"] = sorted((og_ | {"context"}) if ctx_on else (og_ - {"context"}))
