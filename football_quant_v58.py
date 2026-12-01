@@ -2477,12 +2477,82 @@ def user_rule_cut(f, u):
     return why
 
 
+# ---------------- ตัดสินใจสุดท้าย (1 ธ.ค.): ทุกสูตรโหวตฝั่ง เสียงละ 1 เท่ากัน ----------------
+# โหวตให้ฝั่งไหน +1 ฝั่งตรงข้าม −1 · แทงเมื่อฝั่งที่คะแนนสูงสุดนำ >= FINAL_MIN เสียง ไม่ถึง = ข้าม
+# ทดสอบแบบไม่รู้อนาคต (เริ่มคู่ที่ 400): ≥4 เสียง 391 ไม้ +21.7 · หลัง 28 พ.ย. 116 ไม้ 61-47 +6.9 (ระบบหลัก −10.1)
+# บางสูตร (ป้ายราคา กฎของคุณ ตาราง v6) สร้างจากข้อมูลช่วงนั้นเอง ตัวเลขจึงดูดีเกินจริง -> เก็บผลจริงตั้งแต่ FINAL_FROM
+FINAL_MIN = 4
+FINAL_FROM = "2026-12-01 09:00"
+_PAIR4 = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
+
+
+def final_votes(f, pick):
+    """-> {"market": ตลาดที่แทง/None, "lead": คะแนนนำ, "votes": {ตลาด: [ชื่อสูตร]}, "label"}"""
+    mk = str(pick.get("market", "")).replace("X12_", "HDP_")
+    V = []
+    if mk in _PAIR4:
+        if not pick.get("skip"):
+            V.append(("ระบบหลัก", mk))
+        sd = side_of(f, mk)
+        if sd in ("DOG", "UNDER"):
+            V.append(("ฝั่งรอง/ต่ำ", mk))
+        elif sd in ("FAV", "OVER"):
+            V.append(("ฝั่งรอง/ต่ำ", _PAIR4[mk]))
+        fp = pick.get("fp") or {}
+        if fp.get("pred"):
+            V.append(("ลายนิ้วมือ", mk if fp["pred"] == "ชนะราคา" else _PAIR4[mk]))
+        fl = pick.get("fpl") or {}
+        if fl.get("pred"):
+            V.append(("ลายนิ้วมือหลวม", mk if fl["pred"] == "ชนะราคา" else _PAIR4[mk]))
+        if (fl.get("nl") or {}).get("pred"):
+            V.append(("หลวมไม่ใช้ไลน์", mk if fl["nl"]["pred"] == "ชนะราคา" else _PAIR4[mk]))
+        try:
+            mx = pick.get("v6c") or v6_matrix(f, pick)
+            if mx.get("market") in _PAIR4:
+                V.append(("ตาราง v6", mx["market"]))
+        except Exception:  # noqa
+            pass
+    g = pick.get("grp") or {}
+    if g.get("market") in _PAIR4:
+        V.append(("กลุ่มส่วนผสม", g["market"]))
+        if not g.get("cut"):
+            V.append(("กลุ่ม+ตัวกรอง", g["market"]))
+            if "bands" in g and not grp_band_risk(g, f)[2]:
+                V.append(("กลุ่มตัดเสี่ยง+ตัวกรอง", g["market"]))
+    u = pick.get("urule") or {}
+    if u.get("market") in _PAIR4:
+        V.append(("กฎของคุณ", u["market"]))
+        if not user_rule_cut(f, u):
+            V.append(("กฎคัดแล้ว", u["market"]))
+    for m2 in _PAIR4:
+        pt = price_tag(f, {"market": m2})
+        if pt and pt["verdict"] == "น่าเล่น":
+            V.append(("ป้ายราคา", m2))
+            break
+    sc, votes = {}, {}
+    for nm, m2 in V:
+        sc[m2] = sc.get(m2, 0) + 1
+        sc[_PAIR4[m2]] = sc.get(_PAIR4[m2], 0) - 1
+        votes.setdefault(m2, []).append(nm)
+    out = {"market": None, "lead": 0, "votes": votes, "label": None}
+    if sc:
+        best = max(sc, key=sc.get)
+        out["lead"] = sc[best]
+        if sc[best] >= FINAL_MIN:
+            out["market"] = best
+            try:
+                out["label"] = pick_label(None, f, best)[1]
+            except Exception:  # noqa
+                out["label"] = best
+    return out
+
+
 def v6_track(history):
     """เทียบ v5.8 (ไม้เงินจริงที่ไม่ข้าม/ไม่ใช่กระดาษ) กับ v6 ทั้งสองแบบ
     fwd = หลัง V6_FROM (ทดสอบจริง) · all = ย้อนหลังทั้งหมด (ข้อมูลชุดที่ใช้คิด v6 จึงดูดีเกินจริง)"""
     out = {}
     for per in ("fwd", "all"):
-        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm, vn, vo, vp = ([] for _ in range(17))
+        v58, va, vb, vc, vd, ve, vf, vg, vh, vi, vj, vk, vl, vm, vn, vo, vp, vq = ([] for _ in range(18))
         grules = grp_mine(history)
         fpred, _ = fp_walk(history)
         flpred, _ = fpl_walk(history)
@@ -2538,6 +2608,20 @@ def v6_track(history):
                     if ("bands" in gm and not grp_band_risk(gm, f)[2] and not grp_filter(f, p)
                             and (per == "all" or str(r.get("created", "")) >= UR_KEEP_FROM)):
                         vo.append((o[gm["market"]][1], wm, wo))
+            if per == "fwd":
+                fv = p.get("final") if str(r.get("created", "")) >= FINAL_FROM else None
+            else:                                        # ย้อนหลัง: สร้างโหวตใหม่ด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
+                pp = dict(p)
+                if r["id"] in fpred:
+                    pp["fp"] = {"pred": fpred[r["id"]]}
+                pp["fpl"] = {"pred": flpred.get(r["id"]), "nl": {"pred": fnpred.get(r["id"])}}
+                pp["grp"] = gm
+                pp["urule"] = user_rule(f, p)
+                fv = final_votes(f, pp)
+            if fv and fv.get("market") in o:
+                wm, wo = _mk_waters(f, fv["market"])
+                if wm and wo:
+                    vq.append((o[fv["market"]][1], wm, wo))
             ur = user_rule(f, p) or {}
             if ur.get("market") in o and (per == "all" or str(r.get("created", "")) >= USER_RULES_FROM):
                 wm, wo = _mk_waters(f, ur["market"])
@@ -2558,7 +2642,7 @@ def v6_track(history):
                     vb.append(x)
                     if d["mode"] == "keep":
                         va.append(x)
-        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn), "v6o": _vs_noskill(vo), "v6p": _vs_noskill(vp)}
+        out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn), "v6o": _vs_noskill(vo), "v6p": _vs_noskill(vp), "v6q": _vs_noskill(vq)}
     out["need"] = V6_TEST_N
     return out
 
@@ -2640,7 +2724,8 @@ def lab_summary(history, P):
                   ("v6m", "แทงทุกไม้ ยกเว้นราคาควรเลี่ยง"),
                   ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น"),
                   ("v6o", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง + ตัวกรอง"),
-                  ("v6p", "กฎของคุณแบบคัดแล้ว (ตัด U6/U18 · ราคาควรเลี่ยง · เรต 1 ขึ้นไป)")):
+                  ("v6p", "กฎของคุณแบบคัดแล้ว (ตัด U6/U18 · ราคาควรเลี่ยง · เรต 1 ขึ้นไป)"),
+                  ("v6q", "ตัดสินใจสุดท้าย (ทุกสูตรโหวต · นำ ≥4 เสียง)")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
@@ -3318,6 +3403,7 @@ def analyze_match(m, store):
         pick["fp"] = fp_lookup(store.history, f, pick)
         pick["fpl"] = fpl_lookup(store.history, f, pick)
         pick["price"] = price_tag(f, pick)
+        pick["final"] = final_votes(f, pick)
         ms = mix_stats(store.history)
         pick["mix"] = [{"k": k, "v": v, **{a: (round(ms[(k, v)][a], 2) if isinstance(ms[(k, v)][a], float) else ms[(k, v)][a])
                                           for a in ("n", "w", "l", "profit", "z")}}
