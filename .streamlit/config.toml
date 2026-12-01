@@ -5,3 +5,8 @@ backgroundColor = "#0b0f15"
 secondaryBackgroundColor = "#171d27"
 textColor = "#e9eef5"
 font = "sans serif"
+
+[server]
+# เก็บเซสชันไว้ 30 นาทีหลังการเชื่อมต่อหลุด (ค่าเริ่ม 120 วินาที) · สลับแอปบนมือถือแล้วกลับมา
+# หน้าต่างที่เปิดค้าง สกอร์ที่พิมพ์ และรูปที่อัปโหลดยังอยู่
+disconnectedSessionTTL = 1800
