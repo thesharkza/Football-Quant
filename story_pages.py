@@ -1006,6 +1006,43 @@ def _res_word(r):
     return q.result_word(r)
 
 
+def _eval_card(state, history, params):
+    """การ์ดช่วงประเมิน logic: ไม่แก้ logic จนกว่าไม้ที่มีราคาปิดจะครบ แล้วตัดสินด้วย CLV"""
+    if not hasattr(q, "eval_status"):
+        return ""
+    import types
+    es = q.eval_status(types.SimpleNamespace(params=params, state=state, history=history))
+    tgt = es["target"]
+    if es["status"] == "empty":
+        body = ('<div class="s-note">ยังไม่มีไม้ที่วิเคราะห์ด้วยค่าตั้งชุดปัจจุบัน · ช่วงประเมินจะเริ่มนับเมื่อวิเคราะห์คู่ถัดไป '
+                f'และควรไม่แก้ logic จนกว่าจะมีไม้ลงจริงที่มีราคาปิดครบ {tgt} ไม้</div>')
+        chip_ = chip("ยังไม่เริ่ม", "acc")
+    else:
+        c = es["clv"]
+        verdict = {"collecting": f"กำลังเก็บผล · พักการแก้ logic ไว้ก่อนจนครบ {tgt} ไม้ที่มีราคาปิด (ตอนนี้ {es['n_clv']})",
+                   "better": "ครบแล้ว · CLV ดีกว่าราคาปิดชัดเจน → logic ชุดนี้มีหลักฐานว่าได้เปรียบ คงไว้",
+                   "worse": "ครบแล้ว · CLV แย่กว่าราคาปิดชัดเจน → ควรทบทวน logic ชุดนี้",
+                   "flat": "ครบแล้ว · CLV ยังไม่ต่างจากศูนย์อย่างชัดเจน → ยังไม่มีหลักฐานว่าได้เปรียบหรือเสียเปรียบ"}[es["status"]]
+        mv = (f'<span class="{"s-up" if c["mean_best"] >= 0 else "s-down"}">{num(c["mean_best"] * 100, 2, sign=True, suf="%")}</span>'
+              if c.get("n") else "-")
+        body = (f'<div class="s-kpis">'
+                f'<div class="s-kpi"><div class="t">มีราคาปิดแล้ว</div><div class="v">{es["n_clv"]}/{tgt}</div>'
+                f'<div class="d">ไม้ที่ลงจริง {es["played"]} · ข้าม {es["n"] - es["played"]}</div></div>'
+                f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคาที่แทง)</div><div class="v">{mv}</div>'
+                f'<div class="d">z = {c.get("z", 0.0):+.2f}</div></div>'
+                f'<div class="s-kpi"><div class="t">กำไร (ดูประกอบ)</div><div class="v">{num(es["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{es["settled"]} ไม้ที่จบแล้ว</div></div></div>'
+                f'<div class="s-note">{e(verdict)} · เริ่ม {e(es["since"][:16])} · รหัส logic {e(es["fp"])}</div>')
+        chip_ = chip(f'{es["n_clv"]}/{tgt}', "acc")
+    prev = [w for w in es.get("prev") or [] if w["clv"].get("n")][-3:]
+    if prev:
+        body += ('<div class="s-note">ช่วงก่อนหน้า: ' + " · ".join(
+            f'{e(w["since"][:10])}–{e(w["until"][:10])} CLV {w["clv"]["mean_best"] * 100:+.2f}% ({w["clv"]["n"]} ไม้, z {w["clv"]["z"]:+.2f})'
+            for w in reversed(prev)) + '</div>')
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ช่วงประเมิน logic ปัจจุบัน</span>{chip_}</div>'
+            f'{body}</div>')
+
+
 def stats_story(state, history, params):
     be = params.get("breakeven_wr", 0.525)
     allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]
@@ -1033,12 +1070,13 @@ def stats_story(state, history, params):
          f'<div class="s-kpi s-rv" style="--dl:.16s"><div class="t">ไม้ที่เล่น</div><div class="v">{num(len(done), 0)}</div><div class="d">เจ๊า {p_} · ข้าม {len(skipped)}</div></div>'
          f'<div class="s-kpi s-rv" style="--dl:.24s"><div class="t">Drawdown สูงสุด</div><div class="v s-warn">{num(dd, 2)}</div><div class="d">หน่วย จากจุดสูงสุด</div></div>'
          f'<div class="s-kpi s-rv" style="--dl:.32s"><div class="t">รอผล</div><div class="v">{num(len(pend), 0)}</div><div class="d">สัญญาณที่ยังไม่จบเกม</div></div></div>')
+    clv_html = ""
     cs = q.clv_summary(history)
     if cs["n"]:
         verdict = ("ราคาที่ได้ดีกว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): หลักฐานว่าระบบมีฝีมือ" if cs["z"] >= 2 else
                    "ราคาที่ได้แย่กว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): ระบบแทงช้ากว่าตลาดหรือเลือกฝั่งผิด" if cs["z"] <= -2 else
                    ("ยังน้อยเกินสรุป · ควรมีอย่างน้อย 100 ไม้" if cs["n"] < 100 else "ยังบอกไม่ได้ว่าเก่งจริงหรือแค่ดวง"))
-        k += (f'<div class="s-card s-rv" style="margin-top:12px"><div class="s-h"><span>CLV · เทียบราคาที่แทงกับราคาปิดก่อนเตะ</span>'
+        clv_html = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ตัวชี้วัดหลัก · CLV (เทียบราคาที่แทงกับราคาปิดก่อนเตะ)</span>'
               f'{chip(str(cs["n"]) + " ไม้", "acc")}</div><div class="s-kpis">'
               f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคากลาง)</div><div class="v {"s-up" if cs["mean"] >= 0 else "s-down"}">{num(cs["mean"] * 100, 2, sign=True, suf="%")}</div>'
               f'<div class="d">ถ้าราคาก่อนเตะคือราคาที่ถูกต้อง แต่ละไม้เราได้เปรียบ/เสียเปรียบเท่านี้</div></div>'
@@ -1048,6 +1086,9 @@ def stats_story(state, history, params):
               f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
               f'<div class="s-note">{e(verdict)} · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
+        lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
+                f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
+    k = clv_html + _eval_card(state, history, params) + k
     nb = q.negband_status(history)
     if nb["n"]:
         nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
