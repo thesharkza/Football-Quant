@@ -1054,6 +1054,30 @@ with tab3:
         st.caption("CLV คิดที่ราคากลาง บนนัดที่มีราคาปิด · ถ้าแบบไหนเลือกอีกฝั่งของตลาดเดียวกัน ใช้ราคาปิดชุดเดิมสลับฝั่ง · "
                    "ถ้าเลือกตลาดอื่น (เช่น ระบบแทงแฮนดิแคป แต่แบบนี้เลือกสูง/ต่ำ) ไม่มีราคาปิดให้เทียบ จึงไม่นับ · "
                    "“ต่างจากระบบเดิม” เทียบเฉพาะนัดที่ทั้งสองแบบคิดได้ · z ≥ 2 หรือ ≤ −2 ถึงถือว่าต่างจริง")
+        st.markdown("**วิธีรวมคะแนน: รวมทุก Rule (sum) เทียบกับ นับกลุ่มข้อมูลละครั้ง (grouped)**")
+        cur_mode_ = store.params.get("score_mode", "sum")
+        if st.button("คำนวณเทียบ (เล่นซ้ำทุกนัดที่มีราคาปิด)", key="sm_go"):
+            ss["sm_res"] = q.score_mode_clv(store.history, store.params, store.state)
+        smr_ = ss.get("sm_res")
+        if smr_:
+            def _sm(x):
+                return f"{x['mean'] * 100:+.2f}% (z {x['z']:+.2f} · {x['n']} ไม้)" if x.get("n") else "-"
+            rows_sm = []
+            for per, lab in (("played", "ไม้ที่ลงจริง (ไม่นับไม้ที่ทั้งสองแบบข้าม)"), ("all", "ทุกนัด (รวมไม้ที่ข้าม)")):
+                d_ = smr_[per]
+                rows_sm.append([lab, _sm(d_["sum"]), _sm(d_["grouped"]), _sm(d_["diff"]), f"{d_['same']}/{d_['sum']['n'] or d_['grouped']['n'] or 0}"])
+            st.markdown(html_table(["", "sum (รวมทุก Rule)", "grouped (นับกลุ่มละครั้ง)", "grouped − sum (คู่เดียวกัน)", "เลือกไม้เดียวกัน"],
+                                   rows_sm), unsafe_allow_html=True)
+            pf_ = smr_["profit"]
+            dz_ = smr_["played"]["diff"]
+            verdict_sm = (f"ยังน้อยเกินสรุป (นัดที่เลือกต่างกัน {smr_['played']['differ']} นัด · ควรมีอย่างน้อย 30)" if smr_["played"]["differ"] < 30 else
+                          "grouped ดีกว่าชัดเจน" if dz_["z"] >= 2 else "sum ดีกว่าชัดเจน" if dz_["z"] <= -2 else
+                          "ไม่ต่างกันชัดเจน")
+            st.caption(f"ใช้อยู่ตอนนี้: {cur_mode_} · สรุป: {verdict_sm} · กำไร (ดูประกอบ, {pf_['n']} นัดที่จบแล้ว): "
+                       f"sum {pf_['sum']:+.2f} / grouped {pf_['grouped']:+.2f} หน่วย · "
+                       "เล่นซ้ำด้วยค่าตั้ง น้ำหนัก และสถานะ Rule ปัจจุบัน ต่างกันแค่วิธีรวมคะแนน · "
+                       "นัดที่เลือกไม้เดียวกัน CLV ต่างกันเป็น 0 การตัดสินจึงมาจากนัดที่เลือกต่างกันเท่านั้น · "
+                       "ถ้าจะเปลี่ยนวิธีรวมคะแนน ต้องปลดล็อกช่วงประเมิน logic ก่อน")
         with st.expander("ดูกลุ่มทั้งหมดของระบบกลุ่มส่วนผสม"):
             gr_ = q.grp_mine(store.history)
             def _lb(x):
@@ -1167,12 +1191,16 @@ with tab3:
                            value=bool(P0.get("cup_rank_off_all", False)), disabled=LOCK_, key="cfg_cupr")
         n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
                            value=bool(P0.get("lock_unlocks", True)), key="cfg_lock")
+        _modes = {"sum": "รวมทุก Rule (sum)", "grouped": "นับกลุ่มข้อมูลละครั้ง (grouped)"}
+        n_sm = st.radio("วิธีรวมคะแนน", list(_modes), index=list(_modes).index(P0.get("score_mode", "sum")) if P0.get("score_mode", "sum") in _modes else 0,
+                        format_func=_modes.get, horizontal=True, disabled=LOCK_, key="cfg_sm",
+                        help="เทียบสองแบบด้วย CLV ได้ที่ “ห้องทดลอง” ในหน้าสถิติ ก่อนเปลี่ยน")
         if st.button("บันทึกการตั้งค่า", key="cfg_save"):
             store.state.setdefault("params", {}).update({"skip_enabled": n_skip, "freeze_weights": n_frz,
                                                          "skip_min_strength": float(n_min), "skip_conflict": float(n_cf),
                                                          "skip_move_only": n_mv, "skip_verify_fail": n_vf, "lock_unlocks": n_lock,
                                                          "gate_enabled": n_gate, "gate_min_n": int(n_gmin),
-                                                         "team_news_enabled": n_tn, "cup_rank_off_all": n_cupr})
+                                                         "team_news_enabled": n_tn, "cup_rank_off_all": n_cupr, "score_mode": n_sm})
             if n_frz:
                 q.weight_key(store)                # สร้างน้ำหนักเงาจากน้ำหนักปัจจุบัน
             store.save()

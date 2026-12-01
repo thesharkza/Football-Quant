@@ -3102,6 +3102,48 @@ def variant_clv(history, keys=("base", "noctx", "eqw")):
     return out
 
 
+def score_mode_clv(history, P, state):
+    """เทียบวิธีรวมคะแนน sum (รวมทุก Rule) กับ grouped (นับกลุ่มข้อมูลละครั้ง) ด้วย CLV บนนัดเดียวกัน
+    เล่นซ้ำทุกนัดที่มีราคาปิดด้วยค่าตั้ง/น้ำหนัก/สถานะ Rule ปัจจุบัน ต่างกันแค่วิธีรวมคะแนน (ไม่แตะข้อมูลจริง)
+    คืน {"all"/"played": {"sum": {n,mean,z}, "grouped": {...}, "diff": {n,mean,z} (grouped - sum), "same": จำนวนนัดที่เลือกไม้เดียวกัน, "differ": นัดที่เลือกต่างกันและคิด CLV ได้ทั้งคู่},
+         "n": นัดที่เล่นซ้ำได้, "profit": {"sum","grouped","n"} (นัดที่จบแล้ว ดูประกอบ)}"""
+    import copy
+    import types
+    stores = {m_: types.SimpleNamespace(params={**P, "score_mode": m_}, state=state) for m_ in ("sum", "grouped")}
+    vals = {per: {"sum": [], "grouped": [], "diff": [], "same": 0, "differ": 0} for per in ("all", "played")}
+    prof = {"sum": 0.0, "grouped": 0.0, "n": 0}
+    n = 0
+    for r in history:
+        f = r.get("features")
+        if not f or not r.get("clv") or clv_suspect(r):
+            continue
+        try:
+            picks = {m_: analyze_features(None, copy.deepcopy(f), st_)[2] for m_, st_ in stores.items()}
+        except Exception:  # noqa  (ระเบียนเก่าที่ features ไม่ครบ)
+            continue
+        n += 1
+        v = {m_: clv_for_market(r, p_["market"]) for m_, p_ in picks.items()}
+        pers = ["all"] + (["played"] if not (picks["sum"].get("skip") and picks["grouped"].get("skip")) else [])
+        for per in pers:
+            for m_ in ("sum", "grouped"):
+                if v[m_] is not None:
+                    vals[per][m_].append(v[m_])
+            if v["sum"] is not None and v["grouped"] is not None:
+                vals[per]["diff"].append(v["grouped"] - v["sum"])
+                vals[per]["differ"] += picks["sum"]["market"] != picks["grouped"]["market"]
+            vals[per]["same"] += picks["sum"]["market"] == picks["grouped"]["market"]
+        if r.get("status") == "settled" and r.get("score"):
+            o = settle_all(r, *r["score"])
+            if all(p_["market"] in o for p_ in picks.values()):
+                prof["n"] += 1
+                for m_, p_ in picks.items():
+                    prof[m_] += profit(o[p_["market"]][1], p_["price_win"])
+    out = {per: {k: (_mean_z(x) if isinstance(x, list) else x) for k, x in d.items()} for per, d in vals.items()}
+    out["n"] = n
+    out["profit"] = {k: (round(x, 2) if isinstance(x, float) else x) for k, x in prof.items()}
+    return out
+
+
 def market_role(mk, f):
     if mk == f.get("fav_hdp"):
         return "HDP_FAV"
