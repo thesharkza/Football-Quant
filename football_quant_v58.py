@@ -3261,6 +3261,48 @@ def score_mode_clv(history, P, state):
     return out
 
 
+SIDES4 = ("FAV", "DOG", "OVER", "UNDER")
+
+
+def _diff_z(a, b):
+    """ผลต่างค่าเฉลี่ย a − b และ z (Welch) · {n_a, n_b, diff, z}"""
+    na, nb = len(a), len(b)
+    if na < 2 or nb < 2:
+        return {"n_a": na, "n_b": nb, "diff": 0.0, "z": 0.0}
+    ma, mb = sum(a) / na, sum(b) / nb
+    va = sum((x - ma) ** 2 for x in a) / (na - 1)
+    vb = sum((x - mb) ** 2 for x in b) / (nb - 1)
+    se = math.sqrt(va / na + vb / nb)
+    return {"n_a": na, "n_b": nb, "diff": ma - mb, "z": (ma - mb) / se if se > 0 else 0.0}
+
+
+def clv_by_side(history):
+    """CLV (ราคากลาง) แยกตามฝั่ง ต่อ / รอง / สูง / ต่ำ ใช้ตรวจว่าความเอนไปทางรอง/ต่ำมีจริงหรือเป็นแค่ผลในอดีต
+    main  = ไม้ที่ระบบหลักลงจริง (ไม่นับไม้ข้าม) · final = ไม้ของตัดสินใจสุดท้ายที่บันทึกไว้ (ทุกรุ่น)
+    ตัดสินใจสุดท้ายที่เลือกอีกฝั่งของตลาดเดียวกัน ใช้ราคาปิดชุดเดิมสลับฝั่ง · เลือกตลาดอื่น = ไม่มีราคาปิด ไม่นับ
+    คืน {"main"/"final": {ฝั่ง: {n, mean, z}, "dog_fav": {...}, "under_over": {...}}}"""
+    vals = {k: {s_: [] for s_ in SIDES4} for k in ("main", "final")}
+    for r in history:
+        if not r.get("clv") or not r.get("features") or clv_suspect(r):
+            continue
+        f, p = r["features"], r.get("pick") or {}
+        if not p.get("skip"):
+            sd = side_of(f, p.get("market", ""))
+            if sd:
+                vals["main"][sd].append(r["clv"]["clv"])
+        fm = (p.get("final") or {}).get("market")
+        if fm:
+            v, sd = clv_for_market(r, fm), side_of(f, fm)
+            if v is not None and sd:
+                vals["final"][sd].append(v)
+    out = {}
+    for k, d in vals.items():
+        out[k] = {s_: _mean_z(v) for s_, v in d.items()}
+        out[k]["dog_fav"] = _diff_z(d["DOG"], d["FAV"])
+        out[k]["under_over"] = _diff_z(d["UNDER"], d["OVER"])
+    return out
+
+
 def market_role(mk, f):
     if mk == f.get("fav_hdp"):
         return "HDP_FAV"

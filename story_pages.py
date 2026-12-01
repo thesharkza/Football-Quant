@@ -1010,6 +1010,40 @@ def _res_word(r):
     return q.result_word(r)
 
 
+def _side_clv_card(history):
+    """CLV แยกตามฝั่ง: ตรวจว่าความเอนไปทางรอง/ต่ำของชั้นทดลอง (สรุปจากผลในอดีต) ได้เปรียบจริงในไม้ใหม่หรือไม่"""
+    if not hasattr(q, "clv_by_side"):
+        return ""
+    cs = q.clv_by_side(history)
+    if not any(cs[k][s_]["n"] for k in cs for s_ in q.SIDES4):
+        return ""
+    th = {"FAV": "ต่อ", "DOG": "รอง", "OVER": "สูง", "UNDER": "ต่ำ"}
+
+    def cell(x):
+        if not x["n"]:
+            return '<span class="s-mut">–</span>'
+        return (f'<b class="{"s-up" if x["mean"] >= 0 else "s-down"}">{x["mean"] * 100:+.2f}%</b>'
+                f' <span class="s-mut s-xs">({x["n"]} · z {x["z"]:+.2f})</span>')
+
+    def cmp(d, a, b):
+        if min(d["n_a"], d["n_b"]) < 30:
+            return f'{a} − {b}: ยังน้อยเกินสรุป ({d["n_a"]}/{d["n_b"]} ไม้ · ต้องฝั่งละ ≥ 30)'
+        v = (f"{a}ดีกว่าจริง" if d["z"] >= 2 else f"{b}ดีกว่าจริง" if d["z"] <= -2 else "ยังไม่ต่างกันชัดเจน")
+        return f'{a} − {b}: {d["diff"] * 100:+.2f}% (z {d["z"]:+.2f}) → {v}'
+
+    rows = ""
+    for k, lab in (("main", "ระบบหลัก (ไม้ที่ลงจริง)"), ("final", "ตัดสินใจสุดท้าย")):
+        d = cs[k]
+        rows += (f'<div class="s-kv"><span><b>{e(lab)}</b><div class="s-xs s-mut">'
+                 f'{e(cmp(d["dog_fav"], "รอง", "ต่อ"))}<br>{e(cmp(d["under_over"], "ต่ำ", "สูง"))}</div></span></div>'
+                 '<div class="s-kpis">' + "".join(f'<div class="s-kpi"><div class="t">{th[s_]}</div><div class="v" style="font-size:1rem">{cell(d[s_])}</div></div>'
+                                                  for s_ in q.SIDES4) + '</div>')
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>CLV แยกตามฝั่ง · ความเอนไปทางรอง/ต่ำได้เปรียบจริงไหม</span></div>'
+            f'{rows}<div class="s-note">ชั้นทดลอง (ตาราง v6 · ป้ายราคา · กฎของคุณ · กลุ่ม) สรุปจากผลในอดีตว่ารอง/ต่ำดีกว่า · '
+            'ตารางนี้วัดจากราคาปิดของไม้ที่มีราคาปิด ถ้ารอง/ต่ำไม่ได้ CLV ดีกว่าชัดเจน แปลว่าความเอนนั้นน่าจะมาจากดวงของข้อมูลในอดีต · '
+            'CLV ที่ราคากลาง · ตัดสินใจสุดท้ายนับทุกรุ่นที่บันทึกไว้ และไม่นับไม้ที่เลือกตลาดอื่นจากระบบหลัก (ไม่มีราคาปิด)</div></div>')
+
+
 def _eval_card(state, history, params):
     """การ์ดช่วงประเมิน logic: ไม่แก้ logic จนกว่าไม้ที่มีราคาปิดจะครบ แล้วตัดสินด้วย CLV"""
     if not hasattr(q, "eval_status"):
@@ -1092,7 +1126,7 @@ def stats_story(state, history, params):
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
         lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
-    k = clv_html + _eval_card(state, history, params) + k
+    k = clv_html + _eval_card(state, history, params) + _side_clv_card(history) + k
     nb = q.negband_status(history)
     if nb["n"]:
         nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
