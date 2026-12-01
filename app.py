@@ -746,6 +746,79 @@ def settle_dialog(rid):
         st.caption("แสดงรายงานของคู่นี้ไม่ได้")
 
 
+# ---- กราฟวัดผลโมเดล ----
+MODEL_NAMES = {"v58": "ระบบปัจจุบัน", "v6q": "ตัดสินใจสุดท้าย", "v6g": "กลุ่ม + ตัวกรอง", "v6o": "กลุ่มตัดเสี่ยง + ตัวกรอง",
+               "v6p": "กฎของคุณคัดแล้ว", "v6e": "กฎของคุณ", "v6h": "กลุ่มตัดช่วงเสี่ยง", "v6a": "v6 แบบข้าม",
+               "v6c": "v6 ตาราง ตาม/สวน/ข้าม", "v6f": "กลุ่มส่วนผสม (ทุกกลุ่ม)", "v6i": "ลายนิ้วมือ", "v6j": "ลายนิ้วมือแบบหลวม",
+               "v6k": "หลวม ไม่ใช้ไลน์", "v6l": "เฉพาะราคาน่าเล่น", "v6m": "ตัดราคาควรเลี่ยง", "v6n": "กลุ่ม + ตัวกรอง + ราคาน่าเล่น"}
+# สีตายตัวต่อโมเดล (ไม่เปลี่ยนตามการเลือก) · 8 โมเดลหลักใช้ชุดสีที่ผ่านการตรวจตาบอดสี (โหมดมืด) · ที่เหลือเป็นเส้นเทาบาง
+MODEL_COLORS = {"v58": "#338ced", "v6q": "#e76624", "v6g": "#00a888", "v6o": "#d28e05",
+                "v6p": "#e24d8b", "v6e": "#0aac23", "v6h": "#9887ef", "v6a": "#eb6263"}
+TREND_N = 20
+
+
+def render_model_trends(history):
+    import altair as alt
+    import pandas as pd
+    v6t = q.v6_track(history)
+    ser = v6t["fwd"].get("series") or {}
+    rows, trend = [], []
+    for k, nm in MODEL_NAMES.items():
+        pts = sorted(ser.get(k) or [])
+        if not pts:
+            trend.append([nm, 0, "-", "-", "-", "ยังไม่มีไม้"])
+            continue
+        cum, peak = 0.0, 0.0
+        for i, (t, pf) in enumerate(pts, 1):
+            cum += pf
+            peak = max(peak, cum)
+            rows.append({"โมเดล": nm, "key": k, "เวลา": pd.to_datetime(t, errors="coerce"), "ไม้ที่": i,
+                         "กำไรสะสม": round(cum, 2), "ไม้นี้": round(pf, 2)})
+        last = sum(pf for _, pf in pts[-TREND_N:])
+        prev = sum(pf for _, pf in pts[-2 * TREND_N:-TREND_N]) if len(pts) > TREND_N else None
+        if len(pts) < 10:
+            stt = "ยังน้อย"
+        elif last >= 1.5:
+            stt = "▲ ขาขึ้น"
+        elif last <= -1.5:
+            stt = "▼ ขาลง"
+        else:
+            stt = "▬ ทรงตัว"
+        trend.append([nm, len(pts), f"{cum:+.2f}", f"{last:+.2f}" + ("" if len(pts) >= TREND_N else f" ({len(pts)} ไม้)"),
+                      f"{prev:+.2f}" if prev is not None else "-", stt + (f" · ห่างจุดสูงสุด {cum - peak:.1f}" if cum < peak - 0.5 else "")])
+    if not rows:
+        st.caption("ยังไม่มีผลจริงของโมเดลใด")
+        return
+    df = pd.DataFrame(rows).dropna(subset=["เวลา"])
+    core = [MODEL_NAMES[k] for k in MODEL_COLORS]
+    have = sorted(df["โมเดล"].unique(), key=lambda n: list(MODEL_NAMES.values()).index(n))
+    default = [n for n in core if n in have][:6]
+    sel = st.multiselect("โมเดลที่แสดงในกราฟ", have, default=default, key="trend_sel")
+    d_ = df[df["โมเดล"].isin(sel)]
+    if not d_.empty:
+        n2c = {MODEL_NAMES[k]: c for k, c in MODEL_COLORS.items()}
+        dom = [n for n in sel if n in set(d_["โมเดล"])]
+        rng = [n2c.get(n, "#9c9c9c") for n in dom]      # สีผูกกับโมเดล ไม่เปลี่ยนตามลำดับที่เลือก
+        hover = alt.selection_point(fields=["เวลา"], nearest=True, on="pointerover", empty=False)
+        base = alt.Chart(d_).encode(
+            x=alt.X("เวลา:T", title=None, axis=alt.Axis(format="%d %b %H:%M", labelColor="#9c9c9c", gridColor="#2a2a2a")),
+            y=alt.Y("กำไรสะสม:Q", title="กำไรสะสม (หน่วย)", axis=alt.Axis(labelColor="#9c9c9c", titleColor="#9c9c9c", gridColor="#2a2a2a")),
+            color=alt.Color("โมเดล:N", scale=alt.Scale(domain=dom, range=rng),
+                            legend=alt.Legend(orient="bottom", columns=3, labelColor="#efefef", title=None)))
+        lines = base.mark_line(strokeWidth=2, interpolate="step-after")
+        pts_ = base.mark_circle(size=70).encode(
+            opacity=alt.condition(hover, alt.value(1), alt.value(0)),
+            tooltip=[alt.Tooltip("โมเดล:N"), alt.Tooltip("เวลา:T", format="%d %b %H:%M"), alt.Tooltip("ไม้ที่:Q"),
+                     alt.Tooltip("ไม้นี้:Q", format="+.2f"), alt.Tooltip("กำไรสะสม:Q", format="+.2f")]).add_params(hover)
+        rule = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#666666", strokeDash=[4, 4]).encode(y="y:Q")
+        st.altair_chart((rule + lines + pts_).properties(height=360).configure_view(stroke=None)
+                        .configure(background="transparent"), width="stretch")
+    st.markdown(html_table(["โมเดล", "ไม้", "กำไรสะสม", f"{TREND_N} ไม้ล่าสุด", f"{TREND_N} ไม้ก่อนหน้า", "แนวโน้ม"], trend),
+                unsafe_allow_html=True)
+    st.caption(f"ผลจริงเท่านั้น (หลังเริ่มทดลองของแต่ละโมเดล) · แนวโน้มดูจาก {TREND_N} ไม้ล่าสุด: บวก ≥ 1.5 = ขาขึ้น · ลบ ≤ −1.5 = ขาลง · "
+               "ขาขึ้น/ขาลงช่วงสั้นส่วนใหญ่เป็นดวง ใช้ดูประกอบ อย่าใช้สลับโมเดลไปมาตามช่วง")
+
+
 # ================================================================ TAB 2
 with tab2:
     store = q.Store(DATA_DIR)
@@ -915,6 +988,8 @@ with tab3:
     store = q.Store(DATA_DIR)
     S = store.state
     rk_ = risk_banner(store)
+    with st.expander("กราฟวัดผลโมเดล: ใครกำลังขาขึ้น ใครขาลง (ผลจริง)", expanded=True):
+        render_model_trends(store.history)
     with st.expander("v6.0 ทดลองคู่ขนาน: เทียบกับระบบปัจจุบัน (v5.8)", expanded=True):
         v6t = q.v6_track(store.history)
         _E = {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0}
