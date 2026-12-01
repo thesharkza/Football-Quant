@@ -1488,6 +1488,87 @@ def approve_rule(store, rid):
     return e
 
 
+def revoke_rule(store, rid, why=""):
+    """ผู้ใช้ถอนการอนุมัติ Rule ที่เปิดใช้อยู่ -> ถอด (ไม่นับคะแนน) และไม่ให้ถูกเปิดคืน/ติดตามต่ออัตโนมัติ"""
+    P = store.state.setdefault("params", {})
+    P["approved_rules"] = [x for x in (P.get("approved_rules") or []) if x != rid]
+    e = store.state.setdefault("lifecycle", {}).get(rid)
+    if e:
+        e.pop("ready", None)
+        e.update(status="retired", revived=True, restored=True, since=store.state.get("meta", {}).get("settled", 0),
+                 reason="ผู้ใช้ถอนการอนุมัติ" + (f": {why}" if why else ""))
+    return e
+
+
+def _th_dt(s_):
+    return _dt_mod.datetime.strptime(str(s_)[:16], "%Y-%m-%d %H:%M")
+
+
+def set_kickoff(store, rid, ko):
+    """บันทึกเวลาเตะ (เวลาไทย "YYYY-MM-DD HH:MM") ที่ผู้ใช้กรอกเอง · ใช้เรียงคิวราคาปิด"""
+    _th_dt(ko)                                         # รูปแบบผิด -> ValueError
+    rec = next((r for r in store.history if r["id"] == rid), None)
+    if not rec:
+        return False
+    rec["features"]["kickoff_th"] = str(ko)[:16]
+    rec["features"]["kickoff_src"] = "manual"
+    store.save()
+    return True
+
+
+def closing_queue(history, now=None):
+    """ไม้รอผลตลาดแฮนดิแคป/สูงต่ำที่ยังไม่มีราคาปิด เรียงตามเวลาเตะ (ไม่ทราบเวลาเตะ -> ท้ายคิว เรียงตามเวลาวิเคราะห์เก่าก่อน)
+    mins = นาทีก่อนเตะ (ติดลบ = เตะไปแล้ว) · None = ไม่ทราบเวลาเตะ"""
+    try:
+        now_ = _th_dt(now or now_th("%Y-%m-%d %H:%M"))
+    except Exception:  # noqa
+        now_ = None
+    out = []
+    for r in history:
+        if r.get("status") != "pending" or r.get("clv"):
+            continue
+        pk = r.get("pick") or {}
+        if str(pk.get("market", ""))[:2] not in ("HD", "OU"):
+            continue
+        ko, mins = (r.get("features") or {}).get("kickoff_th"), None
+        if ko and now_:
+            try:
+                mins = int((_th_dt(ko) - now_).total_seconds() // 60)
+            except Exception:  # noqa
+                mins = None
+        out.append({"id": r["id"], "home": r["features"].get("home", ""), "away": r["features"].get("away", ""),
+                    "label": pk.get("label", ""), "skip": bool(pk.get("skip")), "kickoff": ko, "mins": mins,
+                    "created": str(r.get("created", ""))})
+    out.sort(key=lambda x: (x["mins"] is None, x["mins"] if x["mins"] is not None else 0, x["created"]))
+    return out
+
+
+def closing_due(x):
+    """ข้อความสถานะของรายการในคิวราคาปิด และระดับ (due / soon / late / unknown / early)"""
+    m = x.get("mins")
+    if m is None:
+        return "ไม่ทราบเวลาเตะ · ใส่เวลาเตะในหน้าต่างได้", "unknown"
+    if m > 60:
+        return f"อีก {m // 60} ชม. {m % 60} นาที · ยังเร็ว (เก็บดีที่สุด 5–15 นาทีก่อนเตะ)", "early"
+    if m > 0:
+        return f"อีก {m} นาที · ถึงเวลาเก็บราคาปิดแล้ว", "due"
+    if m > -120:
+        return f"เตะไปแล้ว {-m} นาที · ยังกรอกได้ถ้ามีรูปตอนใกล้เตะ", "late"
+    return "จบไปนานแล้ว · ถ้าไม่มีรูปตอนใกล้เตะ ข้ามได้", "late"
+
+
+def clv_coverage(history):
+    """สัดส่วนไม้ที่เล่น (แฮนดิแคป/สูงต่ำ ที่จบแล้ว) ที่มีราคาปิด ตั้งแต่เริ่มเก็บราคาปิดครั้งแรก"""
+    firsts = [str(r.get("created", "")) for r in history if r.get("clv")]
+    if not firsts:
+        return {"since": None, "n": 0, "with": 0, "pct": None}
+    since = min(firsts)
+    pl = [r for r in history if str(r.get("created", "")) >= since and r.get("status") == "settled"
+          and not (r.get("pick") or {}).get("skip") and str((r.get("pick") or {}).get("market", ""))[:2] in ("HD", "OU")]
+    w = sum(1 for r in pl if r.get("clv"))
+    return {"since": since, "n": len(pl), "with": w, "pct": (w / len(pl)) if pl else None}
+
+
 def clv_compute(rec, line, w_mine, w_other):
     """CLV: ผลตอบแทนคาดหมายของไม้ที่แทงไป ถ้าราคาปิด (ใกล้เตะ) คือราคายุติธรรม
     line = เรตตอนปิดของฝั่งที่แทง (แฮนดิแคป: เรตของทีมที่เลือก เช่น -0.5 · สูง/ต่ำ: เส้น) · w_mine/w_other = ค่าน้ำตอนปิดของฝั่งที่แทง/อีกฝั่ง

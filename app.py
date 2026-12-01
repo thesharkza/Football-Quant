@@ -2,6 +2,7 @@
 """Football Quant V5.9 — หน้าเว็บ Streamlit (ใช้ engine จาก football_quant_v58.py)"""
 import hmac
 import html as _html
+import datetime as _dt
 import json
 import os
 import tempfile
@@ -847,6 +848,21 @@ def settle_dialog(rid):
     if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
         _dlg_clear()
         st.rerun()
+    ko_ = fe.get("kickoff_th")
+    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ · ใส่เพื่อจัดคิวราคาปิด"),
+                     expanded=not ko_):
+        k1_, k2_, k3_ = st.columns([2, 2, 1])
+        today_ = q.now_th("%Y-%m-%d")
+        d_ = k1_.date_input("วันที่เตะ (เวลาไทย)", value=_dt.date.fromisoformat((ko_ or today_)[:10]), key=f"dlg_kod_{rid}")
+        t_ = k2_.text_input("เวลาเตะ HH:MM", value=(ko_ or "")[11:16], placeholder="19:30", key=f"dlg_kot_{rid}")
+        if k3_.button("บันทึก", key=f"dlg_kos_{rid}", use_container_width=True):
+            try:
+                hh_, mm_ = (int(x) for x in str(t_).strip().replace(".", ":").split(":"))
+                q.set_kickoff(store_, rid, f"{d_.isoformat()} {hh_:02d}:{mm_:02d}")
+                st.success("บันทึกเวลาเตะแล้ว")
+                cloud_warn()
+            except Exception:  # noqa
+                st.error("รูปแบบเวลาไม่ถูกต้อง ใช้ HH:MM เช่น 19:30")
     clv_panel(store_, rec, kp="dlg_")
     delete_panel(store_, rid, kp="dlg_")
     st.divider()
@@ -947,6 +963,24 @@ with tab2:
     pend = {r["id"]: r for r in pend_list}
     if ss.get("settle_sel") not in pend:
         ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
+    cq_ = q.closing_queue(pend_list)
+    if cq_:
+        due_n = sum(1 for x in cq_ if q.closing_due(x)[1] == "due")
+        with st.expander(f"คิวราคาปิดก่อนเตะ · ยังไม่มีราคาปิด {len(cq_)} คู่" + (f" · ถึงเวลาเก็บ {due_n} คู่" if due_n else ""), expanded=bool(due_n)):
+            st.caption("ราคาปิดคือตัววัดหลัก (CLV) ของทั้งช่วงประเมินและการตัดสิน Rule · เก็บดีที่สุด 5–15 นาทีก่อนเตะ · "
+                       "แตะ “เปิด” เพื่อส่งรูปหรือกรอกราคาปิด (และใส่เวลาเตะถ้ายังไม่ทราบ)")
+            for x in cq_[:12]:
+                txt_, lvl_ = q.closing_due(x)
+                ic_ = {"due": "🟢", "late": "🟠", "early": "⚪", "unknown": "⚪"}[lvl_]
+                c1_, c2_ = st.columns([5, 1])
+                c1_.markdown(f'{ic_} **{esc(x["home"])} vs {esc(x["away"])}** · {esc(x["label"])}'
+                             + (" · ไม้ข้าม" if x["skip"] else "") + f'<br><span style="opacity:.7;font-size:.85rem">{esc(txt_)}</span>',
+                             unsafe_allow_html=True)
+                if c2_.button("เปิด", key=f"cq_{x['id']}", use_container_width=True):
+                    ss["settle_sel"] = x["id"]
+                    _dlg_open(x["id"])
+            if len(cq_) > 12:
+                st.caption(f"และอีก {len(cq_) - 12} คู่")
     st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
     cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
     try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
@@ -1201,7 +1235,7 @@ with tab3:
         if es_["locked"]:
             st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
                     "ระหว่างนี้ล็อกค่าที่เปลี่ยนการฟันธง (สถานะข้าม, แช่แข็งน้ำหนัก, ตัวกรองช่วงคะแนน, อันดับในบอลถ้วย, กลุ่มบริบท, "
-                    "Rule ที่พัก/อนุมัติ, ล็อกสถานะ Rule, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ · "
+                    "Rule ที่พัก/อนุมัติ/ถอนการอนุมัติ, ล็อกสถานะ Rule, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ · "
                     "ระหว่างนี้ Rule ที่ผ่านเกณฑ์จะรอคุณอนุมัติเสมอ แม้ปิดล็อกสถานะ Rule ไว้")
             st.checkbox("ปลดล็อกเพื่อแก้ logic (การเปลี่ยนจะเริ่มช่วงประเมินใหม่จาก 0 · ผลช่วงนี้ยังดูได้ในหน้าสถิติ)", key="eval_unlock")
         elif es_["status"] in ("better", "worse", "flat"):
@@ -1244,6 +1278,29 @@ with tab3:
             st.success("บันทึกแล้ว · มีผลกับการวิเคราะห์ครั้งถัดไป (ไม้ที่บันทึกไว้แล้วไม่เปลี่ยน)")
             cloud_warn()
         st.caption("การตั้งค่าเหล่านี้ไม่เปลี่ยนไม้ที่ระบบเลือก แค่ติดป้าย “ข้าม” ให้ไม้ที่ไม่ผ่านเกณฑ์ และนับแยกในสถิติ")
+        act_rules = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "active")
+        if act_rules:
+            st.markdown("**Rule ที่เปิดใช้อยู่ (มีผลต่อการฟันธง)**")
+            lc0_ = store.state["lifecycle"]
+            apv_ = set(store.params.get("approved_rules") or [])
+            rows_ar = []
+            for k in act_rules:
+                pw_, pl_ = (lc0_[k].get("post") or [0, 0])
+                cv_ = lc0_[k].get("clv") or {}
+                rows_ar.append([k, q.RULE_NAMES.get(k, ""), "คุณอนุมัติ" if k in apv_ else "ระบบเปิดเอง",
+                                f"{pw_}-{pl_}" + (f" ({pw_ / (pw_ + pl_):.0%})" if pw_ + pl_ else ""),
+                                f"{cv_['mean'] * 100:+.2f}% ({cv_['n']} ไม้, z {cv_['z']:+.2f})" if cv_.get("n") else "ยังไม่มี"])
+            st.markdown(html_table(["Rule", "ชื่อ", "ที่มา", "ผลหลังเปิดใช้ (ชนะ %)", "CLV"], rows_ar), unsafe_allow_html=True)
+            st.caption(f"จุดคุ้มทุนอัตราชนะราว {float(store.params.get('breakeven_wr', 0.525)):.1%} · CLV ต่ำกว่า 0 = ได้ราคาแย่กว่าราคาปิดโดยเฉลี่ย")
+            rv_sel = st.multiselect("ถอนการอนุมัติ / ปิด Rule", act_rules, key="cfg_rev_sel",
+                                    format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
+            rv_ok = st.checkbox("ยืนยัน: Rule ที่เลือกจะหยุดมีผลต่อการฟันธงทันที (ถอดถาวร ไม่เปิดคืนเอง)", key="cfg_rev_ok")
+            if st.button("ถอนการอนุมัติ", disabled=LOCK_ or not (rv_sel and rv_ok), key="cfg_rev_go"):
+                for k in rv_sel:
+                    q.revoke_rule(store, k, "ผลหลังเปิดใช้ไม่ดีพอ")
+                store.save()
+                st.success("ถอนแล้ว: " + ", ".join(rv_sel) + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้ (ช่วงประเมิน logic จะเริ่มใหม่)")
+                cloud_warn()
         ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "shadow" and v.get("ready"))
         st.markdown("**อนุมัติ Rule ที่ผ่านเกณฑ์**")
         if not ready_:
