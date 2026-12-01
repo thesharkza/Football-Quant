@@ -2493,64 +2493,77 @@ def user_rule_cut(f, u):
     return why
 
 
-# ---------------- ตัดสินใจสุดท้าย (1 ธ.ค.): ทุกสูตรโหวตฝั่ง เสียงละ 1 เท่ากัน ----------------
+# ---------------- ตัดสินใจสุดท้าย: แต่ละ "แหล่ง" โหวตฝั่งได้ 1 เสียง ----------------
 # โหวตให้ฝั่งไหน +1 ฝั่งตรงข้าม −1 · แทงเมื่อฝั่งที่คะแนนสูงสุดนำ >= FINAL_MIN เสียง ไม่ถึง = ข้าม
-# ทดสอบแบบไม่รู้อนาคต (เริ่มคู่ที่ 400): ≥4 เสียง 391 ไม้ +21.7 · หลัง 28 พ.ย. 116 ไม้ 61-47 +6.9 (ระบบหลัก −10.1)
-# บางสูตร (ป้ายราคา กฎของคุณ ตาราง v6) สร้างจากข้อมูลช่วงนั้นเอง ตัวเลขจึงดูดีเกินจริง -> เก็บผลจริงตั้งแต่ FINAL_FROM
-FINAL_MIN = 4
-FINAL_FROM = "2026-12-01 09:00"
+# รุ่น 2 (1 ธ.ค. 2026 ค่ำ): นับแหล่งละ 1 เสียง (เดิมระบบเดียวกันที่ผ่านตัวกรองต่างกันได้หลายเสียง เช่น กลุ่ม 3 เสียง กฎ 2 เสียง
+#   และ "ฝั่งรอง/ต่ำ" ที่โหวตตามระบบหลักทุกครั้งที่เป็นฝั่งรอง) -> 6 แหล่ง: ระบบหลัก · ลายนิ้วมือ · ตาราง v6 · กลุ่มส่วนผสม · กฎของคุณ · ป้ายราคา
+#   แหล่งที่ไม่ผ่านตัวกรองของตัวเอง "งดออกเสียง" (ไม่โหวตค้าน) และแสดงเหตุผลบนการ์ด
+# รุ่น 1 (≥4 จากโหวตซ้ำ): ทดสอบแบบไม่รู้อนาคต (เริ่มคู่ที่ 400) 391 ไม้ +21.7 · FINAL_MIN = 3 ของรุ่น 2 ยังไม่เคยทดสอบ เก็บผลจริงตั้งแต่ FINAL_FROM
+FINAL_MIN = 3
+FINAL_VER = 2
+FINAL_FROM = "2026-12-01 19:00"
 _PAIR4 = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
 
 
 def final_votes(f, pick):
-    """-> {"market": ตลาดที่แทง/None, "lead": คะแนนนำ, "votes": {ตลาด: [ชื่อสูตร]}, "label"}"""
+    """-> {"market": ตลาดที่แทง/None, "lead": คะแนนนำ, "votes": {ตลาด: [แหล่ง]}, "abstain": [(แหล่ง, เหตุผล)], "label", "ver"}"""
     mk = str(pick.get("market", "")).replace("X12_", "HDP_")
-    V = []
+    V, A = [], []
     if mk in _PAIR4:
-        if not pick.get("skip"):
+        if pick.get("skip"):
+            A.append(("ระบบหลัก", "ระบบข้ามไม้นี้"))
+        else:
             V.append(("ระบบหลัก", mk))
-        sd = side_of(f, mk)
-        if sd in ("DOG", "UNDER"):
-            V.append(("ฝั่งรอง/ต่ำ", mk))
-        elif sd in ("FAV", "OVER"):
-            V.append(("ฝั่งรอง/ต่ำ", _PAIR4[mk]))
-        fp = pick.get("fp") or {}
-        if fp.get("pred"):
-            V.append(("ลายนิ้วมือ", mk if fp["pred"] == "ชนะราคา" else _PAIR4[mk]))
-        fl = pick.get("fpl") or {}
-        if fl.get("pred"):
-            V.append(("ลายนิ้วมือหลวม", mk if fl["pred"] == "ชนะราคา" else _PAIR4[mk]))
-        if (fl.get("nl") or {}).get("pred"):
-            V.append(("หลวมไม่ใช้ไลน์", mk if fl["nl"]["pred"] == "ชนะราคา" else _PAIR4[mk]))
+        fp, fl = pick.get("fp") or {}, pick.get("fpl") or {}
+        src = next(((nm, pr) for nm, pr in (("ลายนิ้วมือ", fp.get("pred")), ("ลายนิ้วมือ (แบบหลวม)", fl.get("pred")),
+                                            ("ลายนิ้วมือ (หลวม ไม่ใช้ไลน์)", (fl.get("nl") or {}).get("pred"))) if pr), None)
+        if src:                                        # ใช้แบบที่เข้มที่สุดที่ทายได้ (เป็นแหล่งเดียวกัน นับครั้งเดียว)
+            V.append((src[0], mk if src[1] == "ชนะราคา" else _PAIR4[mk]))
+        else:
+            A.append(("ลายนิ้วมือ", "ไม่ทาย: คู่ที่คล้ายกันน้อยไปหรือผลปนกัน"))
         try:
             mx = pick.get("v6c") or v6_matrix(f, pick)
             if mx.get("market") in _PAIR4:
                 V.append(("ตาราง v6", mx["market"]))
+            else:
+                A.append(("ตาราง v6", "ตารางบอกข้ามไม้นี้"))
         except Exception:  # noqa
-            pass
+            A.append(("ตาราง v6", "คำนวณไม่ได้"))
+    else:
+        A.append(("ระบบหลัก", "ไม้ 1X2 ไม่ร่วมโหวต"))
     g = pick.get("grp") or {}
     if g.get("market") in _PAIR4:
-        V.append(("กลุ่มส่วนผสม", g["market"]))
-        if not g.get("cut"):
-            V.append(("กลุ่ม+ตัวกรอง", g["market"]))
-            if "bands" in g and not grp_band_risk(g, f)[2]:
-                V.append(("กลุ่มตัดเสี่ยง+ตัวกรอง", g["market"]))
+        why = list(g["cut"] if "cut" in g else grp_filter(f, pick)) or []
+        if "bands" in g and grp_band_risk(g, f)[2]:
+            why.append(f"ช่วง {grp_band(f, g['market'])} ในกลุ่มนี้ผลแย่กว่าช่วงอื่นชัดเจน")
+        if why:
+            A.append(("กลุ่มส่วนผสม", "ตัวกรองไม่ผ่าน: " + " · ".join(str(x) for x in why)))
+        else:
+            V.append(("กลุ่มส่วนผสม", g["market"]))
+    else:
+        A.append(("กลุ่มส่วนผสม", "ไม่เข้ากลุ่มที่ชัดพอ"))
     u = pick.get("urule") or {}
     if u.get("market") in _PAIR4:
-        V.append(("กฎของคุณ", u["market"]))
-        if not user_rule_cut(f, u):
-            V.append(("กฎคัดแล้ว", u["market"]))
+        cut = user_rule_cut(f, u)
+        if cut:
+            A.append((f"กฎของคุณ {u.get('id', '')}".strip(), "คัดออก: " + " · ".join(cut)))
+        else:
+            V.append((f"กฎของคุณ {u.get('id', '')}".strip(), u["market"]))
+    else:
+        A.append(("กฎของคุณ", "ไม่มีกฎที่ตรงกับคู่นี้"))
     for m2 in _PAIR4:
         pt = price_tag(f, {"market": m2})
         if pt and pt["verdict"] == "น่าเล่น":
             V.append(("ป้ายราคา", m2))
             break
+    else:
+        A.append(("ป้ายราคา", "ไม่มีฝั่งที่ราคาน่าเล่น"))
     sc, votes = {}, {}
     for nm, m2 in V:
         sc[m2] = sc.get(m2, 0) + 1
         sc[_PAIR4[m2]] = sc.get(_PAIR4[m2], 0) - 1
         votes.setdefault(m2, []).append(nm)
-    out = {"market": None, "lead": 0, "votes": votes, "label": None}
+    out = {"market": None, "lead": 0, "votes": votes, "abstain": A, "label": None, "ver": FINAL_VER}
     if sc:
         best = max(sc, key=sc.get)
         out["lead"] = sc[best]
@@ -2640,6 +2653,8 @@ def v6_track(history):
                         vo.append((o[gm["market"]][1], wm, wo))
             if per == "fwd":
                 fv = p.get("final") if str(r.get("created", "")) >= FINAL_FROM else None
+                if fv and fv.get("ver") != FINAL_VER:       # โหวตรุ่นเก่าที่บันทึกไว้ (ก่อน deploy รุ่นใหม่) ไม่นับรวม
+                    fv = None
             else:                                        # ย้อนหลัง: สร้างโหวตใหม่ด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
                 pp = dict(p)
                 if r["id"] in fpred:
@@ -2765,7 +2780,7 @@ def lab_summary(history, P):
                   ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น"),
                   ("v6o", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง + ตัวกรอง"),
                   ("v6p", "กฎของคุณแบบคัดแล้ว (ตัด U6/U18 · ราคาควรเลี่ยง · เรต 1 ขึ้นไป)"),
-                  ("v6q", "ตัดสินใจสุดท้าย (ทุกสูตรโหวต · นำ ≥4 เสียง)")):
+                  ("v6q", f"ตัดสินใจสุดท้าย (แหล่งละ 1 เสียง · นำ ≥{FINAL_MIN} เสียง · เริ่มนับใหม่ {FINAL_FROM})")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
