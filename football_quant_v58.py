@@ -2594,15 +2594,53 @@ def user_rule_cut(f, u):
 
 
 # ---------------- ตัดสินใจสุดท้าย: แต่ละ "แหล่ง" โหวตฝั่งได้ 1 เสียง ----------------
-# โหวตให้ฝั่งไหน +1 ฝั่งตรงข้าม −1 · แทงเมื่อฝั่งที่คะแนนสูงสุดนำ >= FINAL_MIN เสียง ไม่ถึง = ข้าม
+# เกณฑ์ (รุ่น 3): ไม่มีแหล่งค้าน -> ต้องมี >= FINAL_MIN_UNOPPOSED เสียง · มีแหล่งค้าน -> ต้องนำ (เห็นด้วย − ค้าน) >= FINAL_MIN · ไม่ถึง = ข้าม
 # รุ่น 2 (1 ธ.ค. 2026 ค่ำ): นับแหล่งละ 1 เสียง (เดิมระบบเดียวกันที่ผ่านตัวกรองต่างกันได้หลายเสียง เช่น กลุ่ม 3 เสียง กฎ 2 เสียง
 #   และ "ฝั่งรอง/ต่ำ" ที่โหวตตามระบบหลักทุกครั้งที่เป็นฝั่งรอง) -> 6 แหล่ง: ระบบหลัก · ลายนิ้วมือ · ตาราง v6 · กลุ่มส่วนผสม · กฎของคุณ · ป้ายราคา
 #   แหล่งที่ไม่ผ่านตัวกรองของตัวเอง "งดออกเสียง" (ไม่โหวตค้าน) และแสดงเหตุผลบนการ์ด
 # รุ่น 1 (≥4 จากโหวตซ้ำ): ทดสอบแบบไม่รู้อนาคต (เริ่มคู่ที่ 400) 391 ไม้ +21.7 · FINAL_MIN = 3 ของรุ่น 2 ยังไม่เคยทดสอบ เก็บผลจริงตั้งแต่ FINAL_FROM
-FINAL_MIN = 3
-FINAL_VER = 2
+FINAL_MIN = 3                  # มีแหล่งค้าน: ต้องนำ (เห็นด้วย − ค้าน) >= 3
+FINAL_MIN_UNOPPOSED = 2        # ไม่มีแหล่งค้าน: ต้องมีเสียงเห็นด้วย >= 2 (ผู้ใช้กำหนด 1 ธ.ค. 2026 · ทดสอบ 142 นัดไม่รู้อนาคตยังแยกจากดวงไม่ได้)
+FINAL_VER = 3                  # รุ่น 3 = เกณฑ์ใหม่ · วิธีโหวตเหมือนรุ่น 2 จึงคิดเกณฑ์ใหม่จากเสียงที่บันทึกไว้ได้
+FINAL_VOTE_VERS = (2, 3)       # รุ่นที่วิธีโหวตเข้ากันได้ (นับรวมในผลจริงโดยตัดสินใหม่ด้วยเกณฑ์ปัจจุบัน)
 FINAL_FROM = "2026-12-01 19:00"
 _PAIR4 = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
+
+
+def final_decide(votes):
+    """เกณฑ์ตัดสิน: 1) ดูว่ามีแหล่งค้านไหม 2) มีค้าน -> ต้องนำ >= FINAL_MIN 3) ไม่มีค้าน -> ต้องมีเสียง >= FINAL_MIN_UNOPPOSED
+    พิจารณาทุกตลาดที่มีเสียง เลือกตลาดที่ผ่านและนำมากที่สุด · คืน (ตลาด/None, นำ, เห็นด้วย, ค้าน, ข้อความเกณฑ์)"""
+    best = None
+    for m, names in (votes or {}).items():
+        F, A = len(names), len((votes or {}).get(_PAIR4.get(m, ""), []))
+        ok = (F >= FINAL_MIN_UNOPPOSED) if A == 0 else (F - A >= FINAL_MIN)
+        key = (ok, F - A, F)
+        if best is None or key > best[0]:
+            best = (key, m, F, A)
+    if not best:
+        return None, 0, 0, 0, "ไม่มีแหล่งไหนโหวต"
+    (ok, lead, _), m, F, A = best
+    if A == 0:
+        txt = f"ไม่มีเสียงค้าน · {F} เสียง (ต้อง ≥ {FINAL_MIN_UNOPPOSED})"
+    else:
+        txt = f"มีเสียงค้าน {A} · นำ {lead} เสียง (ต้อง ≥ {FINAL_MIN})"
+    return (m if ok else None), lead, F, A, txt
+
+
+def final_apply(fv, f=None):
+    """ตัดสินโหวตที่บันทึกไว้ใหม่ด้วยเกณฑ์ปัจจุบัน (เฉพาะรุ่นที่วิธีโหวตเข้ากันได้) · รุ่นอื่นคืนค่าเดิม"""
+    if not fv or fv.get("ver") not in FINAL_VOTE_VERS:
+        return fv
+    m, lead, F, A, txt = final_decide(fv.get("votes") or {})
+    out = dict(fv, market=m, lead=lead, n_for=F, n_against=A, rule=txt, ver=FINAL_VER, vote_ver=fv.get("vote_ver", fv.get("ver")))
+    if m and f:
+        try:
+            out["label"] = pick_label(None, f, m)[1]
+        except Exception:  # noqa
+            out["label"] = m
+    elif not m:
+        out["label"] = None
+    return out
 
 
 def final_progress(history):
@@ -2613,7 +2651,7 @@ def final_progress(history):
     for r in history:
         if str(r.get("created", "")) < FINAL_FROM:
             continue
-        fv = (r.get("pick") or {}).get("final") or {}
+        fv = final_apply((r.get("pick") or {}).get("final") or {}) or {}
         done = r.get("status") == "settled"
         if fv.get("ver") != FINAL_VER:
             out["old_settled"] += done
@@ -2683,22 +2721,11 @@ def final_votes(f, pick):
             break
     else:
         A.append(("ป้ายราคา", "ไม่มีฝั่งที่ราคาน่าเล่น"))
-    sc, votes = {}, {}
+    votes = {}
     for nm, m2 in V:
-        sc[m2] = sc.get(m2, 0) + 1
-        sc[_PAIR4[m2]] = sc.get(_PAIR4[m2], 0) - 1
         votes.setdefault(m2, []).append(nm)
-    out = {"market": None, "lead": 0, "votes": votes, "abstain": A, "label": None, "ver": FINAL_VER}
-    if sc:
-        best = max(sc, key=sc.get)
-        out["lead"] = sc[best]
-        if sc[best] >= FINAL_MIN:
-            out["market"] = best
-            try:
-                out["label"] = pick_label(None, f, best)[1]
-            except Exception:  # noqa
-                out["label"] = best
-    return out
+    out = {"market": None, "lead": 0, "votes": votes, "abstain": A, "label": None, "ver": FINAL_VER, "vote_ver": FINAL_VER}
+    return final_apply(out, f)
 
 
 def v6_track(history):
@@ -2777,8 +2804,8 @@ def v6_track(history):
                             and (per == "all" or str(r.get("created", "")) >= UR_KEEP_FROM)):
                         vo.append((o[gm["market"]][1], wm, wo))
             if per == "fwd":
-                fv = p.get("final") if str(r.get("created", "")) >= FINAL_FROM else None
-                if fv and fv.get("ver") != FINAL_VER:       # โหวตรุ่นเก่าที่บันทึกไว้ (ก่อน deploy รุ่นใหม่) ไม่นับรวม
+                fv = final_apply(p.get("final")) if str(r.get("created", "")) >= FINAL_FROM else None
+                if fv and fv.get("ver") != FINAL_VER:       # โหวตรุ่นเก่าที่วิธีโหวตต่างกัน ไม่นับรวม (รุ่น 2 ตัดสินใหม่ด้วยเกณฑ์ปัจจุบัน)
                     fv = None
             else:                                        # ย้อนหลัง: สร้างโหวตใหม่ด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
                 pp = dict(p)
@@ -2905,7 +2932,7 @@ def lab_summary(history, P):
                   ("v6n", "กลุ่มส่วนผสม + ตัวกรอง + ราคาน่าเล่น"),
                   ("v6o", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง + ตัวกรอง"),
                   ("v6p", "กฎของคุณแบบคัดแล้ว (ตัด U6/U18 · ราคาควรเลี่ยง · เรต 1 ขึ้นไป)"),
-                  ("v6q", f"ตัดสินใจสุดท้าย (แหล่งละ 1 เสียง · นำ ≥{FINAL_MIN} เสียง · เริ่มนับใหม่ {FINAL_FROM})")):
+                  ("v6q", f"ตัดสินใจสุดท้าย (แหล่งละ 1 เสียง · ไม่มีค้าน ≥{FINAL_MIN_UNOPPOSED} เสียง · มีค้าน นำ ≥{FINAL_MIN} · เริ่มนับ {FINAL_FROM})")):
         fw, base = v6["fwd"][k], v6["fwd"]["v58"]
         rows.append({"name": nm, "what": "เทียบกับระบบปัจจุบัน v5.8 " + (f"({base['profit']:+.2f})" if base["n"] else ""),
                      "all": fmt(v6["all"][k]), "fwd": fmt(fw), "prog": f"{fw['n']}/{V6_TEST_N}",
