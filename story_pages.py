@@ -334,6 +334,8 @@ def _hero(m, f, pick, res=None):
             fv = q.final_votes(f, pick)                  # รายงานเก่า: โหวตจากข้อมูลที่บันทึกไว้ (บางสูตรอาจไม่มี)
         except Exception:  # noqa
             fv = None
+    if fv and hasattr(q, "final_apply"):
+        fv = q.final_apply(fv, f)                         # โหวตรุ่นที่เข้ากันได้: ตัดสินใหม่ด้วยเกณฑ์ปัจจุบัน
     if fv and fv.get("votes"):
         def _mlab(m2):
             try:
@@ -342,8 +344,10 @@ def _hero(m, f, pick, res=None):
                 return m2
         rows_v = "".join(f'<br>{e(_mlab(m2))}: {len(nm)} เสียง ({e(", ".join(nm))})'
                          for m2, nm in sorted(fv["votes"].items(), key=lambda kv: -len(kv[1])))
-        head_ = (f'แทง <b>{e(fv.get("label") or fv["market"])}</b> · นำ {fv["lead"]} เสียง' if fv.get("market")
-                 else f'<b>ไม่มีข้อสรุปชัด → ข้าม</b> · นำแค่ {max(fv.get("lead", 0), 0)} เสียง (ต้อง ≥ {getattr(q, "FINAL_MIN", 4)})')
+        rule_ = fv.get("rule")
+        head_ = (f'แทง <b>{e(fv.get("label") or fv["market"])}</b> · ' + (e(rule_) if rule_ else f'นำ {fv["lead"]} เสียง') if fv.get("market")
+                 else '<b>ไม่มีข้อสรุปชัด → ข้าม</b> · ' + (e(rule_) if rule_ else
+                                                         f'นำแค่ {max(fv.get("lead", 0), 0)} เสียง (ต้อง ≥ {getattr(q, "FINAL_MIN", 4)})'))
         ab_ = fv.get("abstain") or []
         rows_a = ('<br><span style="opacity:.75">งดออกเสียง (ไม่โหวตฝั่งไหน):' + "".join(f"<br>• {e(a)} — {e(w)}" for a, w in ab_) + "</span>") if ab_ else ""
         new_ = fv.get("ver") == getattr(q, "FINAL_VER", None)
