@@ -1087,7 +1087,7 @@ with tab3:
             if cf:
                 st.warning("ค่าที่ตั้งไม่เข้ากับทุน: " + " · ".join(cf) + " — ทุนอาจหมดก่อนระบบจะเตือน")
         if st.button("บันทึกการตั้งค่าความเสี่ยง", key="rk_save"):
-            store.state["params"].update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
+            store.state.setdefault("params", {}).update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
                                           "risk_dd_limit": float(n_dd), "risk_paper_default": bool(n_pp)})
             store.save()
             st.success("บันทึกแล้ว")
@@ -1191,9 +1191,11 @@ with tab3:
                                    key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
             ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
             if st.button("บันทึก Rule หลักที่พัก", disabled=not ok_b, key="cfg_susp_go"):
-                store.state["params"]["suspended_base"] = sorted(sel_b)
+                keep_ = set(susp_) - set(cand_)            # Rule ที่พักอยู่แต่ไม่อยู่ในตัวเลือก (เช่น อยู่ในกลุ่มที่ปิด) ต้องไม่หลุด
+                new_susp = sorted(set(sel_b) | keep_)
+                store.state.setdefault("params", {})["suspended_base"] = new_susp
                 store.save()
-                st.success("บันทึกแล้ว: " + (", ".join(sel_b) if sel_b else "ไม่มี Rule หลักที่พัก"))
+                st.success("บันทึกแล้ว: " + (", ".join(new_susp) if new_susp else "ไม่มี Rule หลักที่พัก"))
                 cloud_warn()
         st.caption("เกราะ · ดาบ · ไม้ที่ข้ามเพราะคะแนนต่ำ · ป้ายช่วงคะแนน ย้ายไปรวมไว้ที่ “ห้องทดลอง” ในหน้าสถิติแล้ว")
         sw_ = store.state.get("shadow_weights")
@@ -1336,7 +1338,10 @@ with tab5:
 if tab6 is not None:
     with tab6:
         acc = access.load(DATA_DIR)
-        if access.ACCESS_REMOTE.get("ok") is False:
+        if access.blocked(DATA_DIR):
+            st.error("ดึงรายชื่อผู้ใช้จากที่เก็บถาวรไม่สำเร็จ · รายชื่อด้านล่างอาจไม่ครบ และระบบจะยังไม่บันทึกการเปลี่ยนแปลงใด ๆ "
+                     f"(กันรายชื่อเดิมถูกเขียนทับ) · ระบบจะลองดึงใหม่เองทุก 1 นาที: {access.ACCESS_REMOTE.get('error') or ''}")
+        elif access.ACCESS_REMOTE.get("ok") is False:
             st.warning(f"บันทึกรายชื่อ/โควตาขึ้นที่เก็บถาวรไม่สำเร็จ: {access.ACCESS_REMOTE['error']}")
         show(SP.users_story(acc, ADMINS, lambda e_: access.used_today(e_, acc), lambda r_: access.limit_of(r_, acc), access.ROLE_TH), key="users")
         st.caption("Admin = อีเมลใน Secrets ADMIN_EMAILS · User / Local ต้องได้รับเชิญ เห็นเฉพาะหน้าวิเคราะห์ และไม่บันทึกผล · "
@@ -1363,21 +1368,27 @@ if tab6 is not None:
             sel = m1.selectbox("เลือกผู้ใช้", sorted(acc["users"]), key="usr_sel")
             act = m2.selectbox("การกระทำ", ["เปลี่ยนเป็น User", "เปลี่ยนเป็น Local", "รีเซ็ตโควตาวันนี้", "ลบผู้ใช้"], key="usr_act")
             if st.checkbox("ยืนยัน", key="usr_ok") and st.button("ทำเลย", key="usr_go"):
-                if act == "ลบผู้ใช้":
-                    access.remove(DATA_DIR, sel, EMAIL)
-                elif act == "รีเซ็ตโควตาวันนี้":
-                    access.reset_usage(DATA_DIR, sel, EMAIL)
-                else:
-                    access.invite(DATA_DIR, sel, "user" if "User" in act else "local", EMAIL)
-                st.success("เรียบร้อย")
-                st.rerun()
+                try:
+                    if act == "ลบผู้ใช้":
+                        access.remove(DATA_DIR, sel, EMAIL)
+                    elif act == "รีเซ็ตโควตาวันนี้":
+                        access.reset_usage(DATA_DIR, sel, EMAIL)
+                    else:
+                        access.invite(DATA_DIR, sel, "user" if "User" in act else "local", EMAIL)
+                    st.success("เรียบร้อย")
+                    st.rerun()
+                except ValueError as e_:
+                    st.error(str(e_))
         st.markdown('<div class="fq"><div class="fq-sec">โควตาต่อวัน</div></div>', unsafe_allow_html=True)
         l1, l2, l3 = st.columns([1, 1, 1])
         nu = l1.number_input("User (ครั้ง/วัน)", 0, 100, int(acc["limits"]["user"]), key="lim_u")
         nl = l2.number_input("Local (ครั้ง/วัน)", 0, 100, int(acc["limits"]["local"]), key="lim_l")
         if l3.button("บันทึกโควตา", key="lim_go"):
-            access.set_limits(DATA_DIR, nu, nl, EMAIL)
-            st.success("บันทึกแล้ว")
-            st.rerun()
+            try:
+                access.set_limits(DATA_DIR, nu, nl, EMAIL)
+                st.success("บันทึกแล้ว")
+                st.rerun()
+            except ValueError as e_:
+                st.error(str(e_))
 
 _boot.empty()
