@@ -3341,8 +3341,8 @@ def clv_for_market(rec, mk):
             _CLV_ALT[key] = r_["clv"] if r_ else None
         except Exception:  # noqa
             _CLV_ALT[key] = None
-        if _CLV_ALT[key] is not None:
-            c.setdefault("alt", {})[mk] = _CLV_ALT[key]
+    if _CLV_ALT[key] is not None:                      # เขียนลงระเบียนเสมอ (รวมกรณีคิดไว้แล้วในหน่วยความจำจาก Store อื่น) -> บันทึกแล้วไม่ต้องคิดใหม่หลังรีบูต
+        c.setdefault("alt", {})[mk] = _CLV_ALT[key]
     return _CLV_ALT[key]
 
 
@@ -3856,7 +3856,7 @@ class Store:
             for path, obj in ((self.state_p, st_), (self.hist_p, hi)):
                 if obj is not None:
                     with open(path, "w", encoding="utf-8") as fh:
-                        json.dump(obj, fh, ensure_ascii=False, indent=1)
+                        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
         self.state = self._load(self.state_p, {
             "weights": dict(DEFAULT_WEIGHTS), "rule_stats": {}, "learned_rules": [],
             "params": {}, "meta": {"next_learned": 1, "schema": "6.0"}, "lifecycle": {}})
@@ -3900,7 +3900,7 @@ class Store:
     def save(self, push=True):
         for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
             with open(p, "w", encoding="utf-8") as fh:
-                json.dump(obj, fh, ensure_ascii=False, indent=1)
+                json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
         if push:
             remote_push(self.state, self.history)       # ล้มเหลวได้ (ข้อมูลในเครื่องยังอยู่) ดูสถานะที่ REMOTE_STATE
 
