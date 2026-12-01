@@ -539,9 +539,13 @@ def render_result(res, key="r"):
 # ---------------------------------------------------------------- แท็บ
 _boot = st.empty()                                 # ให้เห็นว่ากำลังโหลด (แทนจอดำเปล่า ๆ ตอนดึงข้อมูล/ซิงก์ครั้งแรก)
 _boot.info("กำลังโหลดข้อมูล... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
+    ss["dlg_rid"] = st.query_params.get("dlg")        # มือถือโหลดหน้าใหม่ (เซสชันใหม่) ระหว่างเปิดหน้าต่างใส่ผล -> เปิดคู่เดิมให้อีกครั้ง
+    ss["settle_sel"] = ss["dlg_rid"]
+    ss["dlg_restored"] = True
 if IS_ADMIN:
     _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
-    _T = st.tabs(_tabs)
+    _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
     tab1, tab2, tab3, tab4, tab5 = _T[:5]
     tab6 = _T[5] if AUTH_ON else None
 else:
@@ -714,8 +718,98 @@ with tab1:
             except ValueError as e:
                 st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
 
-def _dlg_close():
+def _dlg_open(rid):
+    """เปิดหน้าต่างใส่ผล · จำคู่ไว้ในลิงก์ (?dlg=) ด้วย ถ้ามือถือโหลดหน้าใหม่ตอนสลับแอป จะเปิดหน้าต่างเดิมให้อีกครั้ง"""
+    ss["dlg_rid"] = rid
+    if st.query_params.get("dlg") != rid:
+        st.query_params["dlg"] = rid
+
+
+def _dlg_clear():
     ss.pop("dlg_rid", None)
+    if "dlg" in st.query_params:
+        del st.query_params["dlg"]
+
+
+def _dlg_close():
+    _dlg_clear()
+
+
+def clv_panel(store_, rec, kp=""):
+    """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)"""
+    rid, fe = rec["id"], rec["features"]
+    with st.expander("ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ" + (" · บันทึกแล้ว" if rec.get("clv") else "")):
+        pk_ = rec["pick"]
+        mk_ = pk_["market"]
+        if mk_.startswith("HDP") or mk_.startswith("OU"):
+            old_c = rec.get("clv") or {}
+            bk_ = (pk_.get("best") or {}).get("book")
+            st.caption(f"แคปตาราง{'แฮนดิแคป' if mk_.startswith('HDP') else 'สูง/ต่ำ'}ของคู่นี้ตอนใกล้เตะที่สุด (ราว 5–15 นาทีก่อนเตะ) แล้วส่งรูป "
+                       f"ระบบจะอ่านราคาปัจจุบันของ{('เจ้าเดิมที่ให้ราคาดีที่สุดตอนวิเคราะห์ (' + bk_ + ')') if bk_ else 'ทุกเจ้า'} "
+                       "แล้วคำนวณและบันทึก CLV ให้ทันที · CLV ไม่เปลี่ยนไม้และไม่เปลี่ยนการเรียนรู้")
+            if old_c and q.clv_suspect(rec):
+                st.warning(f"ราคาปิดที่บันทึกไว้น่าสงสัย: {q.clv_suspect(rec)} · ไม่นับในสรุป CLV · ส่งรูปใหม่หรือแก้ตัวเลขเอง")
+            elif old_c:
+                st.success(f"CLV ที่บันทึกไว้: {old_c.get('clv_best', old_c['clv']) * 100:+.2f}% ที่ราคาที่แทง "
+                           f"(ราคากลาง {old_c['clv'] * 100:+.2f}%) · ราคาปิด {old_c['line']:+.2f} @{old_c['w_mine']:.2f}/{old_c['w_other']:.2f}"
+                           + (f" · {old_c['source']}" if old_c.get("source") else "") + f" · {old_c.get('at', '')}")
+            up_ = st.file_uploader("รูปตารางราคาตอนใกล้เตะ", type=["png", "jpg", "jpeg", "webp"], key=f"{kp}clv_img_{rid}")
+            if up_ is not None and st.button("อ่านราคาและบันทึก CLV", key=f"{kp}clv_read_{rid}", type="primary"):
+                o_ = get_opts()
+                if not o_["api_key"]:
+                    st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY")
+                else:
+                    try:
+                        with st.spinner("กำลังอ่านราคาจากรูป ..."):
+                            rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
+                        c_ = q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"])
+                        sus_ = q.clv_suspect(rec, c_) if c_ else None
+                        if sus_:
+                            st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
+                        if c_:
+                            st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
+                                       f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
+                            st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8]))
+                            cloud_warn()
+                        else:
+                            st.error("คำนวณ CLV ไม่ได้")
+                    except (ValueError, SystemExit) as ex_:
+                        st.error(str(ex_))
+            if st.checkbox("แก้ตัวเลขเอง (กรณีอ่านรูปผิด)", key=f"{kp}clv_man_{rid}"):
+                if mk_.startswith("HDP"):
+                    tm_ = fe["home"] if mk_ == "HDP_HOME" else fe["away"]
+                    l0 = fe["line_c"] if mk_ == "HDP_HOME" else -fe["line_c"]
+                    mine0, oth0 = ((fe["fav_water_c"], fe["dog_water_c"]) if mk_ == fe["fav_hdp"] else (fe["dog_water_c"], fe["fav_water_c"]))
+                    l_lab = f"เรตของ {tm_} ตอนปิด"
+                else:
+                    l0 = fe["ou_c"]
+                    mine0, oth0 = ((fe["over_water_c"], fe["under_water_c"]) if mk_ == "OU_OVER" else (fe["under_water_c"], fe["over_water_c"]))
+                    l_lab = "เส้นสูง/ต่ำตอนปิด"
+                k1, k2, k3 = st.columns(3)
+                cl_line = k1.number_input(l_lab, -10.0, 10.0, float(old_c.get("line", l0)), 0.25, format="%.2f", key=f"{kp}clv_l_{rid}")
+                cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"{kp}clv_m_{rid}")
+                cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"{kp}clv_o_{rid}")
+                if st.button("บันทึกราคาปิด", key=f"{kp}clv_go_{rid}"):
+                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
+                    if c_:
+                        st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
+                        cloud_warn()
+                    else:
+                        st.error("คำนวณ CLV ไม่ได้ ตรวจตัวเลขอีกครั้ง")
+        else:
+            st.caption("ไม้ตลาด 1X2 ยังไม่รองรับ CLV")
+
+
+def delete_panel(store_, rid, kp=""):
+    with st.expander("ลบรายการนี้ (ถ้าไม่ต้องการ)"):
+        sure = st.checkbox("ยืนยันลบรายการที่เลือกอยู่", key=f"{kp}del_{rid}")
+        if st.button("ลบรายการนี้", disabled=not sure, key=f"{kp}del_go_{rid}"):
+            q.delete_records(store_, [rid])
+            ss.pop("settle_sel", None)
+            _dlg_clear()
+            st.rerun()
+
+
 
 
 @st.dialog("ใส่ผลจริง", width="large", on_dismiss=_dlg_close)
@@ -724,7 +818,7 @@ def settle_dialog(rid):
     store_ = q.Store(DATA_DIR)
     rec = next((r for r in store_.history if r["id"] == rid), None)
     if not rec or rec.get("status") != "pending":
-        ss.pop("dlg_rid", None)
+        _dlg_clear()
         st.warning("คู่นี้ไม่ได้รอผลแล้ว (อาจถูกบันทึกหรือลบไปแล้ว)")
         return
     fe, m_ = rec["features"], rec.get("match") or {}
@@ -748,11 +842,13 @@ def settle_dialog(rid):
             outcomes, r, pf, changes, new = q.do_settle(store_, rec, int(hg), int(ag))
         ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [])
         ss.pop("settle_sel", None)
-        ss.pop("dlg_rid", None)
+        _dlg_clear()
         st.rerun()
     if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
-        ss.pop("dlg_rid", None)
+        _dlg_clear()
         st.rerun()
+    clv_panel(store_, rec, kp="dlg_")
+    delete_panel(store_, rid, kp="dlg_")
     st.divider()
     st.markdown("**ข้อมูลคู่นี้** (รายงานตอนวิเคราะห์)")
     ck = ss.get("dlg_story")
@@ -855,7 +951,7 @@ with tab2:
     picked = show(SP.pending_cards(pend_list, ss["settle_sel"]), key="pend", on_act=True)
     if picked and picked in pend:
         ss["settle_sel"] = picked
-        ss["dlg_rid"] = picked
+        _dlg_open(picked)
     if pend:
         rid = ss["settle_sel"]
         rec = pend[rid]
@@ -863,81 +959,17 @@ with tab2:
         st.markdown(f'<div class="fq"><div class="fq-sec">คู่ที่เลือก <small>{esc(fe["home"])} vs {esc(fe["away"])} · {esc(rec["pick"]["label"])}</small></div></div>',
                     unsafe_allow_html=True)
         if st.button("ใส่สกอร์คู่นี้", key=f"open_dlg_{rid}", type="primary"):
-            ss["dlg_rid"] = rid
+            _dlg_open(rid)
     if ss.get("dlg_rid") in pend:
         settle_dialog(ss["dlg_rid"])                    # เปิดค้างไว้จนกว่าจะบันทึก/ยกเลิก/ปิดเอง
     elif ss.get("dlg_rid"):
-        ss.pop("dlg_rid", None)
+        _dlg_clear()
     if pend:
         rid = ss["settle_sel"]
         rec = pend[rid]
         fe = rec["features"]
-        with st.expander("ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ" + (" · บันทึกแล้ว" if rec.get("clv") else "")):
-            pk_ = rec["pick"]
-            mk_ = pk_["market"]
-            if mk_.startswith("HDP") or mk_.startswith("OU"):
-                old_c = rec.get("clv") or {}
-                bk_ = (pk_.get("best") or {}).get("book")
-                st.caption(f"แคปตาราง{'แฮนดิแคป' if mk_.startswith('HDP') else 'สูง/ต่ำ'}ของคู่นี้ตอนใกล้เตะที่สุด (ราว 5–15 นาทีก่อนเตะ) แล้วส่งรูป "
-                           f"ระบบจะอ่านราคาปัจจุบันของ{('เจ้าเดิมที่ให้ราคาดีที่สุดตอนวิเคราะห์ (' + bk_ + ')') if bk_ else 'ทุกเจ้า'} "
-                           "แล้วคำนวณและบันทึก CLV ให้ทันที · CLV ไม่เปลี่ยนไม้และไม่เปลี่ยนการเรียนรู้")
-                if old_c and q.clv_suspect(rec):
-                    st.warning(f"ราคาปิดที่บันทึกไว้น่าสงสัย: {q.clv_suspect(rec)} · ไม่นับในสรุป CLV · ส่งรูปใหม่หรือแก้ตัวเลขเอง")
-                elif old_c:
-                    st.success(f"CLV ที่บันทึกไว้: {old_c.get('clv_best', old_c['clv']) * 100:+.2f}% ที่ราคาที่แทง "
-                               f"(ราคากลาง {old_c['clv'] * 100:+.2f}%) · ราคาปิด {old_c['line']:+.2f} @{old_c['w_mine']:.2f}/{old_c['w_other']:.2f}"
-                               + (f" · {old_c['source']}" if old_c.get("source") else "") + f" · {old_c.get('at', '')}")
-                up_ = st.file_uploader("รูปตารางราคาตอนใกล้เตะ", type=["png", "jpg", "jpeg", "webp"], key=f"clv_img_{rid}")
-                if up_ is not None and st.button("อ่านราคาและบันทึก CLV", key=f"clv_read_{rid}", type="primary"):
-                    o_ = get_opts()
-                    if not o_["api_key"]:
-                        st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY")
-                    else:
-                        try:
-                            with st.spinner("กำลังอ่านราคาจากรูป ..."):
-                                rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
-                            c_ = q.set_clv(store, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"])
-                            sus_ = q.clv_suspect(rec, c_) if c_ else None
-                            if sus_:
-                                st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
-                            if c_:
-                                st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
-                                           f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
-                                st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8]))
-                                cloud_warn()
-                            else:
-                                st.error("คำนวณ CLV ไม่ได้")
-                        except (ValueError, SystemExit) as ex_:
-                            st.error(str(ex_))
-                if st.checkbox("แก้ตัวเลขเอง (กรณีอ่านรูปผิด)", key=f"clv_man_{rid}"):
-                    if mk_.startswith("HDP"):
-                        tm_ = fe["home"] if mk_ == "HDP_HOME" else fe["away"]
-                        l0 = fe["line_c"] if mk_ == "HDP_HOME" else -fe["line_c"]
-                        mine0, oth0 = ((fe["fav_water_c"], fe["dog_water_c"]) if mk_ == fe["fav_hdp"] else (fe["dog_water_c"], fe["fav_water_c"]))
-                        l_lab = f"เรตของ {tm_} ตอนปิด"
-                    else:
-                        l0 = fe["ou_c"]
-                        mine0, oth0 = ((fe["over_water_c"], fe["under_water_c"]) if mk_ == "OU_OVER" else (fe["under_water_c"], fe["over_water_c"]))
-                        l_lab = "เส้นสูง/ต่ำตอนปิด"
-                    k1, k2, k3 = st.columns(3)
-                    cl_line = k1.number_input(l_lab, -10.0, 10.0, float(old_c.get("line", l0)), 0.25, format="%.2f", key=f"clv_l_{rid}")
-                    cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"clv_m_{rid}")
-                    cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"clv_o_{rid}")
-                    if st.button("บันทึกราคาปิด", key=f"clv_go_{rid}"):
-                        c_ = q.set_clv(store, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
-                        if c_:
-                            st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
-                            cloud_warn()
-                        else:
-                            st.error("คำนวณ CLV ไม่ได้ ตรวจตัวเลขอีกครั้ง")
-            else:
-                st.caption("ไม้ตลาด 1X2 ยังไม่รองรับ CLV")
-        with st.expander("ลบรายการนี้ (ถ้าไม่ต้องการ)"):
-            sure = st.checkbox("ยืนยันลบรายการที่เลือกอยู่", key=f"del_{rid}")
-            if st.button("ลบรายการนี้", disabled=not sure):
-                q.delete_records(store, [rid])
-                ss.pop("settle_sel", None)
-                st.rerun()
+        clv_panel(store, rec)
+        delete_panel(store, rid)
         render_result(res_from_record(rec, store), key="t2")
 
     # ---------------- แก้ไข/ยกเลิกผลที่ใส่ผิด ----------------
