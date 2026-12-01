@@ -299,8 +299,8 @@ def _hero(m, f, pick, res=None):
     v6_box = ""
     if v6.get("mode") == "flip":
         v6_box = (f'<div class="s-al v6"><div class="h">v6.0 (ทดลองคู่ขนาน · ยังไม่ใช้เงินจริง)</div>'
-                  f'<div class="d">ไม้นี้เป็นฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} ซึ่งที่ผ่านมาขาดทุน · v6 จะ<b>ข้าม</b> '
-                  f'หรือ<b>กลับไปแทง {e(v6.get("flip_label") or "")}</b></div></div>')
+                  f'<div class="d">ไม้นี้เป็นฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} ซึ่งที่ผ่านมาขาดทุน · v6 แบบข้ามจะ<b>ข้าม</b>ไม้นี้ '
+                  f'(แบบกลับฝั่งปิดแล้ว: ผลจริง 210 ไม้ −10.04)</div></div>')
     elif v6.get("mode") == "keep":
         v6_box = (f'<div class="s-al v6"><div class="h">v6.0 (ทดลองคู่ขนาน)</div>'
                   f'<div class="d">เห็นด้วยกับไม้นี้ · ฝั่ง{e(q.SIDE_TH.get(v6.get("side"), ""))} เป็นฝั่งที่ทำกำไรมา</div></div>')
@@ -380,6 +380,14 @@ def _hero(m, f, pick, res=None):
             ur = None
     if ur:
         t_ = f'ฟันธง <b>{e(ur.get("label") or "")}</b>' if ur.get("market") else "<b>เสมอคืนทุน → ข้าม</b>"
+        cut_ = ur.get("cut")
+        if cut_ is None and ur.get("market") and hasattr(q, "user_rule_cut"):
+            try:
+                cut_ = q.user_rule_cut(f, ur)
+            except Exception:  # noqa
+                cut_ = None
+        if ur.get("market") and cut_ is not None:
+            t_ += (f'<br>แบบคัดแล้ว: <b>ไม่ผ่าน</b> ({e(" · ".join(cut_))}) → ควรข้าม' if cut_ else '<br>แบบคัดแล้ว: <b>ผ่าน</b>')
         v6_box += (f'<div class="s-al v6"><div class="h">กฎของคุณ {e(ur["id"])} (ทดลอง)</div>'
                    f'<div class="d">{e(ur["txt"])} · {t_}</div></div>')
     mix = pick.get("mix") or []
