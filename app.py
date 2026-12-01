@@ -1195,7 +1195,8 @@ with tab3:
         if es_["locked"]:
             st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
                     "ระหว่างนี้ล็อกค่าที่เปลี่ยนการฟันธง (สถานะข้าม, แช่แข็งน้ำหนัก, ตัวกรองช่วงคะแนน, อันดับในบอลถ้วย, กลุ่มบริบท, "
-                    "Rule ที่พัก/อนุมัติ, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ")
+                    "Rule ที่พัก/อนุมัติ, ล็อกสถานะ Rule, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ · "
+                    "ระหว่างนี้ Rule ที่ผ่านเกณฑ์จะรอคุณอนุมัติเสมอ แม้ปิดล็อกสถานะ Rule ไว้")
             st.checkbox("ปลดล็อกเพื่อแก้ logic (การเปลี่ยนจะเริ่มช่วงประเมินใหม่จาก 0 · ผลช่วงนี้ยังดูได้ในหน้าสถิติ)", key="eval_unlock")
         elif es_["status"] in ("better", "worse", "flat"):
             st.success(f"ช่วงประเมิน logic ครบ {es_['target']} ไม้แล้ว · CLV เฉลี่ย {es_['clv']['mean_best'] * 100:+.2f}% (z {es_['clv']['z']:+.2f}) "
@@ -1220,7 +1221,7 @@ with tab3:
                            "รอบน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร ไม่ใช้อันดับอยู่แล้ว)",
                            value=bool(P0.get("cup_rank_off_all", False)), disabled=LOCK_, key="cfg_cupr")
         n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
-                           value=bool(P0.get("lock_unlocks", True)), key="cfg_lock")
+                           value=bool(P0.get("lock_unlocks", True)), disabled=LOCK_, key="cfg_lock")
         _modes = {"sum": "รวมทุก Rule (sum)", "grouped": "นับกลุ่มข้อมูลละครั้ง (grouped)"}
         n_sm = st.radio("วิธีรวมคะแนน", list(_modes), index=list(_modes).index(P0.get("score_mode", "sum")) if P0.get("score_mode", "sum") in _modes else 0,
                         format_func=_modes.get, horizontal=True, disabled=LOCK_, key="cfg_sm",

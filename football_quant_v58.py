@@ -1373,6 +1373,24 @@ def _declining(results, W, be):
     return wins[0] > wins[1] > wins[2] and wins[2] < be
 
 
+def _unlock_hold(store):
+    """คืนฟังก์ชัน: True = ห้ามเปิดใช้ Rule เอง (คงเป็นเงา ติดป้าย "พร้อมใช้" รออนุมัติ)
+    เมื่อล็อกสถานะ Rule (lock_unlocks) หรือช่วงประเมิน logic ยังเก็บผลไม่ครบ (Rule ที่เปิดเองจะเปลี่ยนการฟันธงกลางช่วง)
+    คิดช่วงประเมินเฉพาะตอนจำเป็น และครั้งเดียวต่อการเรียก"""
+    memo = []
+
+    def hold():
+        if store.params.get("lock_unlocks"):
+            return True
+        if not memo:
+            try:
+                memo.append(bool(eval_status(store)["locked"]))
+            except Exception:  # noqa
+                memo.append(False)
+        return memo[0]
+    return hold
+
+
 def lifecycle_update(store, f, outcomes):
     """ติดตามผลจริงหลังเริ่มทดลองของ Rule ที่กำลังทดลองทุกข้อที่เงื่อนไขตรงกับนัดนี้ (ทั้งเงาและที่ใช้งานอยู่)
     แล้วตัดสินสถานะ: เงา -> ปลดล็อค (ผ่านเกณฑ์) / ถอด (ไม่มีประโยชน์ สวนทาง หรือแย่ลงต่อเนื่อง)
@@ -1386,6 +1404,7 @@ def lifecycle_update(store, f, outcomes):
     changes = []
     be = P["breakeven_wr"]
     clv_mode = P.get("judge_by") == "clv"              # Rule เงาตัดสินด้วย CLV ใน clv_judge (ที่นี่นับผลแพ้ชนะไว้ดูประกอบเท่านั้น)
+    hold = _unlock_hold(store)
     for rid in (P.get("approved_rules") or []):       # Rule ที่ผู้ใช้อนุมัติ แต่ถูกเกณฑ์ "ลดลง 3 ช่วงติด" (เกณฑ์เก่าที่ผิด) ถอด -> คืนสถานะใช้งาน
         e0 = life.get(rid)
         if e0 and e0.get("status") in ("shadow", "retired") and not e0.get("restored") and \
@@ -1437,14 +1456,14 @@ def lifecycle_update(store, f, outcomes):
                                        f"{P.get('judge_max_n')} ครั้ง")
                 else:
                     new, why = "retired", f"ครบ {e['n']} ครั้ง: ชนะ {wr:.0%} ไม่ดีกว่าจุดคุ้มทุนชัดพอ -> ไม่มีประโยชน์"
-        if new == "active" and old == "shadow" and P.get("lock_unlocks") and rid in (P.get("approved_rules") or []):
+        if new == "active" and old == "shadow" and hold() and rid in (P.get("approved_rules") or []):
             pass                                       # ผู้ใช้อนุมัติ Rule นี้ไว้แล้ว -> เปิดใช้ได้แม้ล็อกอยู่
-        elif new == "active" and old == "shadow" and P.get("lock_unlocks"):
+        elif new == "active" and old == "shadow" and hold():
             if not e.get("ready"):                     # ผ่านเกณฑ์แล้วแต่ล็อกอยู่ -> คงเป็นเงา รอผู้ใช้ปลดล็อก
                 e["ready"], e["ready_at"] = True, seq
                 e["reason"] = why + " — รอเปิดใช้ (ล็อกสถานะ Rule อยู่)"
             new = old
-        elif old == "shadow" and e.get("ready") and new == "shadow" and not P.get("lock_unlocks"):
+        elif old == "shadow" and e.get("ready") and new == "shadow" and not hold():
             new, why = "active", "ผ่านเกณฑ์ไว้แล้วระหว่างล็อก เปิดใช้เมื่อปลดล็อก"
         if new == "retired":
             e.pop("ready", None)
@@ -2988,6 +3007,7 @@ def clv_judge(store):
     seq = store.state.get("meta", {}).get("settled", 0)
     be, approved = P["breakeven_wr"], set(P.get("approved_rules") or [])
     mn, mx, z = P["clv_judge_min_n"], P["clv_judge_max_n"], P["clv_judge_z"]
+    hold = _unlock_hold(store)
     changes = []
     for rid, e in life.items():
         s_ = _mean_z(mp.get(rid) or [])
@@ -3009,7 +3029,7 @@ def clv_judge(store):
                 new, why = "active", f"ราคาปิดไม่พอตัดสินด้วย CLV ({n_} ไม้) · ใช้อัตราชนะแทน: ชนะ {wr_:.0%} สูงกว่าจุดคุ้มทุนชัดเจน"
             else:
                 new, why = "retired", f"ราคาปิดไม่พอตัดสินด้วย CLV ({n_} ไม้) · ใช้อัตราชนะแทน: ชนะ {wr_:.0%} ไม่ดีกว่าจุดคุ้มทุนชัดพอ"
-        if new == "active" and P.get("lock_unlocks") and rid not in approved:
+        if new == "active" and hold() and rid not in approved:
             if not e.get("ready"):                     # ผ่านแล้วแต่ล็อกอยู่ -> คงเป็นเงา รอผู้ใช้อนุมัติ
                 e["ready"], e["ready_at"] = True, seq
                 e["reason"] = why + " — รอเปิดใช้ (ล็อกสถานะ Rule อยู่)"
