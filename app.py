@@ -1231,6 +1231,11 @@ with tab3:
         st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
     es_ = q.eval_status(store)                      # ช่วงประเมิน logic: ล็อกค่าที่เปลี่ยนการฟันธงจนกว่าไม้ที่มีราคาปิดจะครบ
     LOCK_ = es_["locked"] and not ss.get("eval_unlock")
+
+    def _lock_hint():
+        if LOCK_:
+            st.caption("🔒 ปุ่มนี้ถูกล็อกระหว่างช่วงประเมิน logic · ติ๊ก “ปลดล็อกเพื่อแก้ logic” ที่ด้านบนสุดของกล่อง "
+                       "“ตั้งค่าระบบ: สถานะ ข้าม และการแช่แข็งน้ำหนัก Rule” ก่อน แล้วปุ่มจะกดได้")
     with st.expander("ตั้งค่าระบบ: สถานะ “ข้าม” และการแช่แข็งน้ำหนัก Rule"):
         if es_["locked"]:
             st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
@@ -1295,6 +1300,7 @@ with tab3:
             rv_sel = st.multiselect("ถอนการอนุมัติ / ปิด Rule", act_rules, key="cfg_rev_sel",
                                     format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
             rv_ok = st.checkbox("ยืนยัน: Rule ที่เลือกจะหยุดมีผลต่อการฟันธงทันที (ถอดถาวร ไม่เปิดคืนเอง)", key="cfg_rev_ok")
+            _lock_hint()
             if st.button("ถอนการอนุมัติ", disabled=LOCK_ or not (rv_sel and rv_ok), key="cfg_rev_go"):
                 for k in rv_sel:
                     q.revoke_rule(store, k, "ผลหลังเปิดใช้ไม่ดีพอ")
@@ -1322,6 +1328,7 @@ with tab3:
             sel_ = st.multiselect("เลือก Rule ที่จะอนุมัติ", ready_, key="cfg_appr",
                                   format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')} · ชนะ {lc_[k]['w']}-{lc_[k]['l']}")
             ok_ap = st.checkbox("ยืนยัน: Rule ที่เลือกจะเริ่มมีผลต่อการฟันธง", key="cfg_appr_ok")
+            _lock_hint()
             if st.button("อนุมัติ Rule ที่เลือก", disabled=LOCK_ or not (sel_ and ok_ap), key="cfg_appr_go"):
                 for k_ in sel_:
                     q.approve_rule(store, k_)
@@ -1359,6 +1366,7 @@ with tab3:
             sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
                                    key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
             ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
+            _lock_hint()
             if st.button("บันทึก Rule หลักที่พัก", disabled=LOCK_ or not ok_b, key="cfg_susp_go"):
                 keep_ = set(susp_) - set(cand_)            # Rule ที่พักอยู่แต่ไม่อยู่ในตัวเลือก (เช่น อยู่ในกลุ่มที่ปิด) ต้องไม่หลุด
                 new_susp = sorted(set(sel_b) | keep_)
@@ -1378,6 +1386,7 @@ with tab3:
             st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง ใช้แท็บ “ทดสอบย้อนหลัง” เทียบว่าการปรับน้ำหนักช่วยจริงไหมก่อนนำมาใช้")
             w1, w2 = st.columns(2)
             ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
+            _lock_hint()
             if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=LOCK_ or not ok_w, key="cfg_apply"):
                 store.state["weights"].update({k: v for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS})
                 store.save()
@@ -1391,6 +1400,7 @@ with tab3:
                    "Rule ที่ผ่านเกณฑ์จะเปลี่ยนเป็น “ใช้งาน” และมีผลต่อการฟันธงนัดถัดไป · ไม้ที่บันทึกไว้แล้วและน้ำหนักที่ใช้ฟันธง (ขณะแช่แข็ง) ไม่เปลี่ยน · "
                    "ระบบจะทำขั้นตอนเดียวกันนี้เองทุกครั้งที่คุณแก้สกอร์หรือยกเลิกผล")
         ok_rb = st.checkbox("ยืนยันการคำนวณใหม่ (ควรดาวน์โหลดไฟล์สำรองที่แท็บ “สำรองข้อมูล” ก่อน)", key="rb_ok")
+        _lock_hint()
         if st.button("คำนวณใหม่ทั้งหมด", disabled=LOCK_ or not ok_rb, key="rb_go"):
             before_ = {k: v.get("status") for k, v in (store.state.get("lifecycle") or {}).items()}
             n_rb = q.rebuild_learning(store)
