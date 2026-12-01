@@ -225,7 +225,7 @@ def kpi_and_match(res):
     kpis = '<div class="fq-grid">' + c1 + c2 + c3 + c4 + '</div>'
 
     # การ์ดแมตช์
-    tv, fm, st = m.get("team_value") or {}, m.get("form") or {}, m.get("stats") or {}
+    tv, fm = m.get("team_value") or {}, m.get("form") or {}
     rs = m.get("research") or {}
 
     def team(side, name):
@@ -430,7 +430,7 @@ def team_news_section(m, f):
         h = [f"<h4>{e(name)} <span class='fq-mut fq-small'>{'เจ้าบ้าน' if side == 'home' else 'ทีมเยือน'}</span></h4>"]
         x = (tn.get("xg") or {}).get(side) or {}
         if x.get("status", "none") == "none" or "xg" not in x:
-            h.append(f'<div class="it">xG / xGA: ' + (_NA if x.get("status", "none") == "none" else '<span class="na">ไม่มีข้อมูลที่ยืนยันได้</span>') + "</div>")
+            h.append('<div class="it">xG / xGA: ' + (_NA if x.get("status", "none") == "none" else '<span class="na">ไม่มีข้อมูลที่ยืนยันได้</span>') + "</div>")
         else:
             cls = "" if x["status"] == "ok" else "strike"
             gfga = (f' · ได้/เสียจริง <b>{x["gf"]:.2f}</b>/<b>{x["ga"]:.2f}</b>' if x.get("gf") is not None and x.get("ga") is not None else "")
@@ -438,7 +438,7 @@ def team_news_section(m, f):
                      f' <span class="fq-mut fq-small">({x.get("games") or "?"} นัดล่าสุด)</span>{_src(x.get("source"), x.get("as_of"))}{_flag(x["status"], x.get("why"))}</div>')
         lst = (tn.get("injuries") or {}).get(side) or []
         if not lst:
-            h.append(f'<div class="it">ตัวเจ็บ/แบน: ' + ('<span class="fq-up">ไม่พบรายงาน</span>' if (tn.get("injuries_checked") or {}).get(side) else _NA) + "</div>")
+            h.append('<div class="it">ตัวเจ็บ/แบน: ' + ('<span class="fq-up">ไม่พบรายงาน</span>' if (tn.get("injuries_checked") or {}).get(side) else _NA) + "</div>")
         else:
             h.append('<div class="it">ตัวเจ็บ/แบน:</div>')
             for p in lst:

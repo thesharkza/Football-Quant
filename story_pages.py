@@ -3,7 +3,7 @@
 import re
 import football_quant_v58 as q
 import story as S
-from story import e, chip, chips, card, chapter, rv, bar, num, tipattr
+from story import e, chip, chips, card, chapter, bar, num, tipattr
 
 GROUP_TH = {"flow": "การไหลของราคา", "price": "ราคาปัจจุบัน", "stats": "สถิติ", "context": "บริบท",
             "table": "ตารางคะแนน", "override": "กฎเหนือกว่า"}
@@ -954,9 +954,7 @@ def _ch_check(res):
 # ---------------------------------------------------------------------------- บท 7: สรุป
 def _ch_summary(f, contribs, pick):
     bm = base_of(pick["market"])
-    om = PAIR.get(bm)
     sup = sorted([c for c in contribs if c["market"] == bm], key=lambda c: -c["eff"])[:3]
-    opp = sorted([c for c in contribs if om and c["market"] == om], key=lambda c: -c["eff"])[:2]
     why = "".join(f'<li><b>{e(q.RULE_NAMES.get(c["rule"], c["rule"]))}</b> ({c["eff"]:+.2f}) — {e(c.get("note", ""))}</li>' for c in sup) \
         or "<li>ไม่มี Rule หนุนโดยตรง (ระบบบังคับฟันธงตามกติกาข้อ 13)</li>"
     risk = _risk_items(f, contribs, pick)

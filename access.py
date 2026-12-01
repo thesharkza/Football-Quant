@@ -24,7 +24,13 @@ DEFAULT_LIMITS = {"user": 5, "local": 1}
 TZ = _dt.timezone(_dt.timedelta(hours=7))           # เวลาไทย: โควตารีเซ็ตเที่ยงคืน
 _LOCK = threading.Lock()
 _PULLED = set()
+_PULL_FAIL = {}                                      # โฟลเดอร์ -> เวลาที่ดึงจากคลาวด์ไม่สำเร็จล่าสุด (ลองใหม่ได้ทุก _PULL_RETRY_SEC)
+_PULL_RETRY_SEC = 60
 ACCESS_REMOTE = {"ok": None, "error": None}
+
+
+class PullBlocked(ValueError):
+    """ดึงรายชื่อจากคลาวด์ตอนเริ่มไม่สำเร็จ -> ห้ามบันทึก เพื่อไม่ให้รายชื่อว่างไปเขียนทับรายชื่อเดิมบนคลาวด์"""
 
 
 def today():
@@ -103,15 +109,27 @@ def _blank():
     return {"users": {}, "usage": {}, "limits": dict(DEFAULT_LIMITS), "log": []}
 
 
+def blocked(data_dir):
+    """True = ยังดึงรายชื่อจากคลาวด์ไม่สำเร็จ และยังไม่มีไฟล์ในเครื่อง (ห้ามบันทึกทับ)"""
+    p = _path(data_dir)
+    return os.path.abspath(p) in _PULL_FAIL and not os.path.exists(p)
+
+
 def load(data_dir):
     p = _path(data_dir)
     key = os.path.abspath(p)
     if not os.path.exists(p) and key not in _PULLED and q.remote_backend():
-        _PULLED.add(key)
-        acc = _remote_pull()
-        if isinstance(acc, dict):
-            with open(p, "w", encoding="utf-8") as fh:
-                json.dump(acc, fh, ensure_ascii=False)
+        last = _PULL_FAIL.get(key)
+        if last is None or time.time() - last >= _PULL_RETRY_SEC:
+            acc = _remote_pull()
+            if ACCESS_REMOTE.get("ok"):
+                _PULLED.add(key)                       # สำเร็จ (รวมกรณีคลาวด์ยังไม่มีรายชื่อ) -> ไม่ต้องดึงอีก
+                _PULL_FAIL.pop(key, None)
+                if isinstance(acc, dict):
+                    with open(p, "w", encoding="utf-8") as fh:
+                        json.dump(acc, fh, ensure_ascii=False)
+            else:
+                _PULL_FAIL[key] = time.time()          # ล้มเหลว -> ลองใหม่ภายหลัง และห้ามบันทึกทับจนกว่าจะสำเร็จ
     if os.path.exists(p):
         with open(p, encoding="utf-8") as fh:
             acc = json.load(fh)
@@ -125,6 +143,8 @@ def load(data_dir):
 
 
 def _save(data_dir, acc):
+    if blocked(data_dir):
+        raise PullBlocked("ดึงรายชื่อผู้ใช้จากที่เก็บถาวรไม่สำเร็จ จึงยังไม่บันทึก (กันรายชื่อเดิมถูกเขียนทับ) · ลองใหม่อีกครั้งในอีกสักครู่")
     days = sorted(acc["usage"])                       # เก็บประวัติการใช้งาน 14 วันล่าสุด
     for d in days[:-14]:
         acc["usage"].pop(d, None)

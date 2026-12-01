@@ -2669,9 +2669,12 @@ LAB_FROM = V6_FROM
 
 
 def _repick(r, filt, useraw=False):
+    """เลือกไม้ใหม่จากคะแนนที่เก็บไว้ · Rule กลุ่มบริบทที่ไม่นับเพราะปิดกลุ่ม (off_groups) ยังถูกนำมาคิดที่นี่
+    เพื่อให้แบบ "base" ยังแทนระบบเดิม (นับกลุ่มบริบท) และเทียบกับ "noctx" ต่อได้หลังเปิดใช้จริง"""
     sc = {}
     for c in r.get("contribs") or []:
-        if c.get("counted") and filt(c) and c.get("market") in ("HDP_HOME", "HDP_AWAY", "OU_OVER", "OU_UNDER"):
+        kept = c.get("counted") or (c.get("suspended") and c.get("group") == "context")
+        if kept and filt(c) and c.get("market") in ("HDP_HOME", "HDP_AWAY", "OU_OVER", "OU_UNDER"):
             sc[c["market"]] = sc.get(c["market"], 0.0) + (c["raw"] if useraw else c["eff"])
     return max(sc, key=sc.get) if sc else None
 
@@ -3623,8 +3626,8 @@ def analyze_features(m, f, store):
 
     # --- Veto (Rule 14 / 16 / 25 / 26 และ Rule ทดลองที่ปลดล็อคแล้ว) ---
     veto = set(f.get("veto", [])) | extra_veto
-    if f["derby"] and f["has_ou"] and f["ou_c"] <= 2.5 and f["late_goal"]:
-        veto.add("OU_UNDER")
+    if f["derby"] and f["has_ou"] and f["ou_c"] <= 2.5 and f["late_goal"] and "R16" not in susp:
+        veto.add("OU_UNDER")                         # Rule 16 (กลุ่มบริบท): ปิดกลุ่มแล้ว = ไม่แบน Under (ตรงกับแบบ "noctx" ที่ทดลอง)
 
     sc = dict(scores)
     for vk in veto:                                  # ฝั่งที่ถูกแบนห้ามนำคะแนนไปหักล้างอีกฝั่ง (ห้ามสวนเด็ดขาด)
@@ -3736,7 +3739,7 @@ def render_report(m, f, contribs, pick, store):
         L.append(f"    {'✅' if ok else '❌'} {txt}")
     if f["verify_fail"]:
         L.append("    ⚠ การยืนยันเหย้า/เยือนไม่ผ่าน: ตรวจรูป/ไฟล์ JSON ก่อนเชื่อผลวิเคราะห์ (ระบบลดระดับสัญญาณเป็น 'ต่ำ')")
-    xc, xo = f["x12_cur"], f["x12_open"]
+    xc = f["x12_cur"]
     pc = implied(xc)
     L.append("  [2] ราคาปัจจุบัน (Current/Live Odds = ราคาหลักที่ใช้ตัดสินใจ)")
     L.append(f"    • 1X2: {xc[0]:.2f} / {xc[1]:.2f} / {xc[2]:.2f}  (โอกาสโดยนัย เหย้า {pc[0]:.0%} เสมอ {pc[1]:.0%} เยือน {pc[2]:.0%})")
@@ -3784,7 +3787,8 @@ def render_report(m, f, contribs, pick, store):
             nm = RULE_NAMES.get(c["rule"], "Learned Rule")
             w = store.state["weights"].get(c["rule"], 1.0)
             basis = "ไหลราคา" if c["rule"] in MOVEMENT_RULES else "ปัจจุบัน/บริบท"
-            L.append(f"    [{c['rule']:<4}] {c['market']:<9} {c['eff']:+.2f} (w={w:.2f}, {basis})  {nm}")
+            off_txt = "  [ไม่นับคะแนน]" if c.get("counted") is False else ""
+            L.append(f"    [{c['rule']:<4}] {c['market']:<9} {c['eff']:+.2f} (w={w:.2f}, {basis})  {nm}{off_txt}")
     else:
         L.append("    (ไม่มี Rule ใดทำงาน)")
 
@@ -4342,7 +4346,6 @@ TEMPLATE = {
 
 
 import secrets as _secrets
-import threading as _threading
 
 SESSIONS = {}                                  # token -> เวลาใช้งานล่าสุด (เก็บในหน่วยความจำของเซิร์ฟเวอร์)
 _SESS_LOCK = _threading.Lock()
