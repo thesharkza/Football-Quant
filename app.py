@@ -919,13 +919,13 @@ with tab3:
         v6t = q.v6_track(store.history)
         _E = {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0}
         for _p in ("fwd", "all"):                       # กันแอปล่มถ้าไฟล์ engine ยังเป็นรุ่นเก่า (ยังไม่มีบางคอลัมน์)
-            for _k in ("v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n"):
+            for _k in ("v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n", "v6o", "v6p"):
                 v6t.setdefault(_p, {}).setdefault(_k, dict(_E))
         def _r(x):
             return f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย" if x["n"] else "-"
-        _ks = ["v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n"]
-        st.markdown(html_table(["", "v5.8 (ระบบปัจจุบัน รวมไม้ paper)", "v6 แบบข้าม (ข้ามสูง/ทีมต่อ)", "v6 แบบกลับฝั่ง (สูง→ต่ำ, ทีมต่อ→ทีมรอง)",
-                                "v6 ตาราง ตาม/สวน/ข้าม", "กลุ่มส่วนผสม (รวมทุกกลุ่ม)", "กลุ่มส่วนผสม + ตัวกรอง", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง", "ลายนิ้วมือ", "ลายนิ้วมือแบบหลวม", "แบบหลวม ไม่ใช้ไลน์", "เฉพาะราคาน่าเล่น", "ตัดราคาควรเลี่ยง", "กลุ่ม + ตัวกรอง + ราคาน่าเล่น"],
+        _ks = ["v58", "v6a", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n", "v6o", "v6p"]
+        st.markdown(html_table(["", "v5.8 (ระบบปัจจุบัน รวมไม้ paper)", "v6 แบบข้าม (ข้ามสูง/ทีมต่อ)",
+                                "v6 ตาราง ตาม/สวน/ข้าม", "กลุ่มส่วนผสม (รวมทุกกลุ่ม)", "กลุ่มส่วนผสม + ตัวกรอง", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง", "ลายนิ้วมือ", "ลายนิ้วมือแบบหลวม", "แบบหลวม ไม่ใช้ไลน์", "เฉพาะราคาน่าเล่น", "ตัดราคาควรเลี่ยง", "กลุ่ม + ตัวกรอง + ราคาน่าเล่น", "กลุ่มตัดช่วงเสี่ยง + ตัวกรอง", "กฎของคุณแบบคัดแล้ว"],
                                [["หลังเริ่มทดลอง (ของจริง)"] + [_r(v6t["fwd"][k]) for k in _ks],
                                 ["ไม้"] + [v6t["fwd"][k]["n"] for k in _ks],
                                 ["ย้อนหลังทั้งหมด (ข้อมูลที่ใช้คิด)"] + [_r(v6t["all"][k]) for k in _ks]]),
@@ -1100,7 +1100,17 @@ with tab3:
         st.caption(f"Rule หลัก {len(show_)} ข้อที่ผลแย่สุด · จะเสนอให้พักเมื่อใช้ครบ {q.BASE_WATCH_N} ครั้งและแย่ชัดๆ (z ≤ {q.BASE_WATCH_Z}) เท่านั้น "
                    "เพราะลองย้อนหลังแล้ว พักเร็วกว่านี้ผลกลับแย่ลง (มี Rule หลายสิบข้อ ย่อมมีบางข้อดวงไม่ดี) · "
                    "Rule ที่พักยังเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน")
-        cand_ = [x["rule"] for x in bw_ if x["propose"] or x["suspended"]]
+        og_ = set(store.params.get("off_groups") or [])
+        ctx_rules = sorted(r for r, g in q.RULE_GROUPS.items() if g == "context")
+        ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, key="cfg_noctx",
+                           help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย) · "
+                                "Rule กลุ่มนี้ยังคำนวณและเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน · ปิดสวิตช์ = กลับไปนับเหมือนเดิม")
+        if ctx_on != ("context" in og_):
+            store.state.setdefault("params", {})["off_groups"] = sorted((og_ | {"context"}) if ctx_on else (og_ - {"context"}))
+            store.save()
+            st.success("บันทึกแล้ว: " + ("ไม่นับ Rule กลุ่มบริบท" if ctx_on else "กลับมานับ Rule กลุ่มบริบท") + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้")
+            cloud_warn()
+        cand_ = [x["rule"] for x in bw_ if (x["propose"] or x["suspended"]) and q.RULE_GROUPS.get(x["rule"]) not in og_]
         if cand_:
             sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
                                    key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
