@@ -1039,6 +1039,21 @@ with tab3:
         st.markdown(html_table(["การทดลอง", "ทำอะไร / เทียบกับอะไร", "ย้อนหลังทั้งหมด", "หลังเริ่มทดลอง (ของจริง)", "ความคืบหน้า", "สถานะ"],
                                [[x["name"], x["what"], f_(x["all"]), f_(x["fwd"]), x["prog"], x["status"]] for x in lab_]),
                     unsafe_allow_html=True)
+        vc_ = q.variant_clv(store.history)
+        def _cv(x, diff=False):
+            y = x.get("diff") if diff else x
+            if not y or not y.get("n"):
+                return "-"
+            return f"{y['mean'] * 100:+.2f}% (z {y['z']:+.2f} · {y['n']} ไม้)"
+        st.markdown("**เทียบด้วย CLV (ตัวชี้วัดหลัก)**")
+        st.markdown(html_table(["แบบ", "CLV เฉลี่ย หลังเริ่มทดลอง", "ต่างจากระบบเดิม (คู่เดียวกัน)", "CLV เฉลี่ย ย้อนหลังทั้งหมด",
+                                "ต่างจากระบบเดิม (ย้อนหลัง)", "คิดไม่ได้ (เลือกตลาดอื่น)"],
+                               [[q.LAB_VARIANTS[k][0], _cv(vc_[k]["fwd"]), _cv(vc_[k]["fwd"], True) if k != "base" else "-",
+                                 _cv(vc_[k]["all"]), _cv(vc_[k]["all"], True) if k != "base" else "-", vc_[k]["all"]["miss"]]
+                                for k in vc_]), unsafe_allow_html=True)
+        st.caption("CLV คิดที่ราคากลาง บนนัดที่มีราคาปิด · ถ้าแบบไหนเลือกอีกฝั่งของตลาดเดียวกัน ใช้ราคาปิดชุดเดิมสลับฝั่ง · "
+                   "ถ้าเลือกตลาดอื่น (เช่น ระบบแทงแฮนดิแคป แต่แบบนี้เลือกสูง/ต่ำ) ไม่มีราคาปิดให้เทียบ จึงไม่นับ · "
+                   "“ต่างจากระบบเดิม” เทียบเฉพาะนัดที่ทั้งสองแบบคิดได้ · z ≥ 2 หรือ ≤ −2 ถึงถือว่าต่างจริง")
         with st.expander("ดูกลุ่มทั้งหมดของระบบกลุ่มส่วนผสม"):
             gr_ = q.grp_mine(store.history)
             def _lb(x):
@@ -1120,26 +1135,36 @@ with tab3:
         m3.metric("วันนี้ (หน่วย)", f"{rk_['day']:+.2f}", f"{rk_['day_n']} ไม้")
         m4.metric("ไม้กระดาษ", f"{rk_['paper_n']}")
         st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
+    es_ = q.eval_status(store)                      # ช่วงประเมิน logic: ล็อกค่าที่เปลี่ยนการฟันธงจนกว่าไม้ที่มีราคาปิดจะครบ
+    LOCK_ = es_["locked"] and not ss.get("eval_unlock")
     with st.expander("ตั้งค่าระบบ: สถานะ “ข้าม” และการแช่แข็งน้ำหนัก Rule"):
+        if es_["locked"]:
+            st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
+                    "ระหว่างนี้ล็อกค่าที่เปลี่ยนการฟันธง (สถานะข้าม, แช่แข็งน้ำหนัก, ตัวกรองช่วงคะแนน, อันดับในบอลถ้วย, กลุ่มบริบท, "
+                    "Rule ที่พัก/อนุมัติ, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ")
+            st.checkbox("ปลดล็อกเพื่อแก้ logic (การเปลี่ยนจะเริ่มช่วงประเมินใหม่จาก 0 · ผลช่วงนี้ยังดูได้ในหน้าสถิติ)", key="eval_unlock")
+        elif es_["status"] in ("better", "worse", "flat"):
+            st.success(f"ช่วงประเมิน logic ครบ {es_['target']} ไม้แล้ว · CLV เฉลี่ย {es_['clv']['mean_best'] * 100:+.2f}% (z {es_['clv']['z']:+.2f}) "
+                       "· แก้ logic ได้ (จะเริ่มช่วงประเมินใหม่)")
         P0 = store.params
         a1, a2 = st.columns(2)
-        n_skip = a1.toggle("เปิดสถานะ “ข้าม” เมื่อสัญญาณอ่อน/ขัดกัน", value=bool(P0["skip_enabled"]), key="cfg_skip")
-        n_frz = a2.toggle("แช่แข็งน้ำหนัก Rule (เรียนรู้เบื้องหลัง)", value=bool(P0["freeze_weights"]), key="cfg_frz")
+        n_skip = a1.toggle("เปิดสถานะ “ข้าม” เมื่อสัญญาณอ่อน/ขัดกัน", value=bool(P0["skip_enabled"]), disabled=LOCK_, key="cfg_skip")
+        n_frz = a2.toggle("แช่แข็งน้ำหนัก Rule (เรียนรู้เบื้องหลัง)", value=bool(P0["freeze_weights"]), disabled=LOCK_, key="cfg_frz")
         b1, b2 = st.columns(2)
-        n_min = b1.number_input("ข้ามเมื่อคะแนนต่ำกว่า", 0.0, 10.0, float(P0["skip_min_strength"]), 0.1, key="cfg_min")
-        n_cf = b2.number_input("ข้ามเมื่อฝั่งตรงข้ามได้คะแนน ≥ (สัดส่วนของฝั่งที่เลือก)", 0.1, 1.0, float(P0["skip_conflict"]), 0.05, key="cfg_cf")
+        n_min = b1.number_input("ข้ามเมื่อคะแนนต่ำกว่า", 0.0, 10.0, float(P0["skip_min_strength"]), 0.1, disabled=LOCK_, key="cfg_min")
+        n_cf = b2.number_input("ข้ามเมื่อฝั่งตรงข้ามได้คะแนน ≥ (สัดส่วนของฝั่งที่เลือก)", 0.1, 1.0, float(P0["skip_conflict"]), 0.05, disabled=LOCK_, key="cfg_cf")
         c1_, c2_ = st.columns(2)
-        n_mv = c1_.checkbox("ข้ามเมื่อสัญญาณมาจากการไหลของราคาล้วน", value=bool(P0["skip_move_only"]), key="cfg_mv")
-        n_vf = c2_.checkbox("ข้ามเมื่อตรวจเหย้า/เยือนไม่ผ่าน", value=bool(P0["skip_verify_fail"]), key="cfg_vf")
+        n_mv = c1_.checkbox("ข้ามเมื่อสัญญาณมาจากการไหลของราคาล้วน", value=bool(P0["skip_move_only"]), disabled=LOCK_, key="cfg_mv")
+        n_vf = c2_.checkbox("ข้ามเมื่อตรวจเหย้า/เยือนไม่ผ่าน", value=bool(P0["skip_verify_fail"]), disabled=LOCK_, key="cfg_vf")
         g1_, g2_ = st.columns([3, 2])
         n_gate = g1_.toggle("ตัวกรองช่วงคะแนน: งดลงทุนเมื่อประเภทไม้ × ช่วงคะแนนนั้นชนะต่ำกว่าจุดคุ้มทุนหรือขาดทุน",
-                            value=bool(P0.get("gate_enabled", True)), key="cfg_gate")
-        n_gmin = g2_.number_input("ตัดสินเมื่อช่วงนั้นมีอย่างน้อย (ไม้)", 5, 200, int(P0.get("gate_min_n", 20)), key="cfg_gmin")
+                            value=bool(P0.get("gate_enabled", True)), disabled=LOCK_, key="cfg_gate")
+        n_gmin = g2_.number_input("ตัดสินเมื่อช่วงนั้นมีอย่างน้อย (ไม้)", 5, 200, int(P0.get("gate_min_n", 20)), disabled=LOCK_, key="cfg_gmin")
         n_tn = st.toggle("ค้นข่าวทีม (xG/ตัวเจ็บ/วันพัก) ทุกการวิเคราะห์ · ใช้โควตา Gemini เพิ่มราว 1 เท่า และยังไม่มีผลต่อการฟันธง",
                          value=bool(P0.get("team_news_enabled", False)), key="cfg_tn")
         n_cupr = st.toggle("บอลถ้วยรอบแบ่งกลุ่ม: ไม่ใช้อันดับตารางด้วย (ถ้าปิด จะใช้อันดับได้ เพราะสองทีมอยู่กลุ่มเดียวกัน · "
                            "รอบน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร ไม่ใช้อันดับอยู่แล้ว)",
-                           value=bool(P0.get("cup_rank_off_all", False)), key="cfg_cupr")
+                           value=bool(P0.get("cup_rank_off_all", False)), disabled=LOCK_, key="cfg_cupr")
         n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
                            value=bool(P0.get("lock_unlocks", True)), key="cfg_lock")
         if st.button("บันทึกการตั้งค่า", key="cfg_save"):
@@ -1175,7 +1200,7 @@ with tab3:
             sel_ = st.multiselect("เลือก Rule ที่จะอนุมัติ", ready_, key="cfg_appr",
                                   format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')} · ชนะ {lc_[k]['w']}-{lc_[k]['l']}")
             ok_ap = st.checkbox("ยืนยัน: Rule ที่เลือกจะเริ่มมีผลต่อการฟันธง", key="cfg_appr_ok")
-            if st.button("อนุมัติ Rule ที่เลือก", disabled=not (sel_ and ok_ap), key="cfg_appr_go"):
+            if st.button("อนุมัติ Rule ที่เลือก", disabled=LOCK_ or not (sel_ and ok_ap), key="cfg_appr_go"):
                 for k_ in sel_:
                     q.approve_rule(store, k_)
                 store.save()
@@ -1199,7 +1224,7 @@ with tab3:
                    "Rule ที่พักยังเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน")
         og_ = set(store.params.get("off_groups") or [])
         ctx_rules = sorted(r for r, g in q.RULE_GROUPS.items() if g == "context")
-        ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, key="cfg_noctx",
+        ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, disabled=LOCK_, key="cfg_noctx",
                            help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย · ตอนทดลองยังนับ R22) · R22 ย้ายเข้ากลุ่มนี้ 1 ธ.ค. 2026 · "
                                 "Rule กลุ่มนี้ยังคำนวณและเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน · ปิดสวิตช์ = กลับไปนับเหมือนเดิม")
         if ctx_on != ("context" in og_):
@@ -1212,7 +1237,7 @@ with tab3:
             sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
                                    key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
             ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
-            if st.button("บันทึก Rule หลักที่พัก", disabled=not ok_b, key="cfg_susp_go"):
+            if st.button("บันทึก Rule หลักที่พัก", disabled=LOCK_ or not ok_b, key="cfg_susp_go"):
                 keep_ = set(susp_) - set(cand_)            # Rule ที่พักอยู่แต่ไม่อยู่ในตัวเลือก (เช่น อยู่ในกลุ่มที่ปิด) ต้องไม่หลุด
                 new_susp = sorted(set(sel_b) | keep_)
                 store.state.setdefault("params", {})["suspended_base"] = new_susp
@@ -1231,11 +1256,11 @@ with tab3:
             st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง ใช้แท็บ “ทดสอบย้อนหลัง” เทียบว่าการปรับน้ำหนักช่วยจริงไหมก่อนนำมาใช้")
             w1, w2 = st.columns(2)
             ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
-            if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=not ok_w, key="cfg_apply"):
+            if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=LOCK_ or not ok_w, key="cfg_apply"):
                 store.state["weights"].update({k: v for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS})
                 store.save()
                 st.success("เปลี่ยนน้ำหนักที่ใช้ฟันธงเป็นค่าเบื้องหลังแล้ว")
-            if w2.button("รีเซ็ตน้ำหนักที่ใช้ฟันธงเป็นค่าเริ่มต้น", disabled=not ok_w, key="cfg_reset"):
+            if w2.button("รีเซ็ตน้ำหนักที่ใช้ฟันธงเป็นค่าเริ่มต้น", disabled=LOCK_ or not ok_w, key="cfg_reset"):
                 store.state["weights"].update(q.DEFAULT_WEIGHTS)
                 store.save()
                 st.success("รีเซ็ตแล้ว (ค่าเริ่มต้นคือแบบที่ทำผลดีที่สุดใน backtest ของข้อมูลชุดปัจจุบัน)")
@@ -1244,7 +1269,7 @@ with tab3:
                    "Rule ที่ผ่านเกณฑ์จะเปลี่ยนเป็น “ใช้งาน” และมีผลต่อการฟันธงนัดถัดไป · ไม้ที่บันทึกไว้แล้วและน้ำหนักที่ใช้ฟันธง (ขณะแช่แข็ง) ไม่เปลี่ยน · "
                    "ระบบจะทำขั้นตอนเดียวกันนี้เองทุกครั้งที่คุณแก้สกอร์หรือยกเลิกผล")
         ok_rb = st.checkbox("ยืนยันการคำนวณใหม่ (ควรดาวน์โหลดไฟล์สำรองที่แท็บ “สำรองข้อมูล” ก่อน)", key="rb_ok")
-        if st.button("คำนวณใหม่ทั้งหมด", disabled=not ok_rb, key="rb_go"):
+        if st.button("คำนวณใหม่ทั้งหมด", disabled=LOCK_ or not ok_rb, key="rb_go"):
             before_ = {k: v.get("status") for k, v in (store.state.get("lifecycle") or {}).items()}
             n_rb = q.rebuild_learning(store)
             store.save()

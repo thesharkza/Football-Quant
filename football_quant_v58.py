@@ -2973,6 +2973,135 @@ def clv_summary(history):
             "z": (mu / sd * math.sqrt(n)) if sd > 0 else 0.0, "suspect": bad}
 
 
+# ----------------------------------------------------------------------------
+# CLV เป็นตัววัดหลัก: เทียบแบบการเลือกไม้ด้วย CLV + ช่วงประเมิน logic (พักการแก้ logic จนครบ EVAL_TARGET_N ไม้ที่มี CLV)
+# ----------------------------------------------------------------------------
+LOGIC_CODE_VER = "2026-12-01b"   # เปลี่ยนค่านี้ทุกครั้งที่แก้โค้ดส่วนที่มีผลต่อการฟันธง -> เริ่มช่วงประเมินใหม่อัตโนมัติ
+EVAL_TARGET_N = 150              # ช่วงประเมิน: ไม่แก้ logic จนกว่าจะมีไม้ลงจริงที่มีราคาปิดครบเท่านี้
+EVAL_Z = 1.645                   # ครบแล้ว: z >= 1.645 = ดีกว่าราคาปิดชัดเจน · z <= -1.645 = แย่กว่าชัดเจน (ความเชื่อมั่น ~90% ทางเดียว)
+_CLV_ALT = {}
+
+
+def logic_fp(P, state):
+    """ลายนิ้วมือของ logic ที่ใช้ฟันธง (ค่าตั้งที่เปลี่ยนไม้ที่เลือก) · น้ำหนัก Rule นับเฉพาะตอนแช่แข็ง (ไม่แช่แข็ง = เปลี่ยนทุกนัดตามการเรียนรู้)"""
+    import hashlib
+    life = state.get("lifecycle") or {}
+    key = {"code": LOGIC_CODE_VER, "groups": RULE_GROUPS,
+           "off_groups": sorted(P.get("off_groups") or []), "susp": sorted(P.get("suspended_base") or []),
+           "score_mode": P.get("score_mode", "sum"), "cup_rank_off_all": bool(P.get("cup_rank_off_all")),
+           "skip": [P.get(k) for k in ("skip_enabled", "skip_min_strength", "skip_conflict", "skip_move_only", "skip_verify_fail")],
+           "gate": [P.get("gate_enabled"), P.get("gate_min_n")], "freeze": bool(P.get("freeze_weights")),
+           "active": sorted(k for k, v in life.items() if v.get("status") == "active")}
+    if P.get("freeze_weights"):                      # เฉพาะ Rule หลัก + Rule ที่ใช้งานจริง (Rule เงา/ที่ระบบเพิ่งค้นพบไม่มีผลต่อการฟันธง)
+        use = set(DEFAULT_WEIGHTS) | set(key["active"])
+        key["weights"] = {k: round(float(v), 4) for k, v in sorted((state.get("weights") or {}).items()) if k in use}
+    return hashlib.sha1(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:8]
+
+
+def logic_windows(history):
+    """แบ่งประวัติตามลายนิ้วมือ logic (เรียงตามเวลาที่เริ่มใช้) · ไม้ที่ไม่มีลายนิ้วมือ (ก่อนเริ่มติดตาม) ไม่นับ"""
+    g = {}
+    for r in sorted(history, key=lambda r: str(r.get("created", ""))):
+        fp = (r.get("pick") or {}).get("logic")
+        if fp:
+            g.setdefault(fp, []).append(r)
+    out = []
+    for fp, recs in g.items():
+        played = [r for r in recs if not r["pick"].get("skip")]
+        done = [r for r in played if r.get("status") == "settled" and "pick_profit" in r]
+        out.append({"fp": fp, "since": str(recs[0].get("created", "")), "until": str(recs[-1].get("created", "")),
+                    "n": len(recs), "played": len(played), "settled": len(done),
+                    "profit": round(sum(r["pick_profit"] for r in done), 2), "clv": clv_summary(recs)})
+    return out
+
+
+def eval_status(store):
+    """สถานะช่วงประเมินของ logic ปัจจุบัน: collecting (ยังไม่ครบ) / better / worse / flat (ครบแล้ว) / empty (ยังไม่มีไม้)
+    locked = มีไม้ในช่วงนี้แล้วแต่ยังไม่ครบ -> หน้าตั้งค่าล็อกการแก้ logic จนกว่าผู้ใช้จะปลดเอง"""
+    fp = logic_fp(store.params, store.state)
+    wins = logic_windows(store.history)
+    cur = next((w for w in wins if w["fp"] == fp), None)
+    prev = [w for w in wins if w["fp"] != fp]
+    if not cur:
+        return {"fp": fp, "status": "empty", "locked": False, "n": 0, "n_clv": 0, "target": EVAL_TARGET_N, "prev": prev}
+    c = cur["clv"]
+    n_clv = c.get("n", 0)
+    if n_clv < EVAL_TARGET_N:
+        stt = "collecting"
+    else:
+        stt = "better" if c["z"] >= EVAL_Z else "worse" if c["z"] <= -EVAL_Z else "flat"
+    return {**cur, "status": stt, "locked": stt == "collecting", "n_clv": n_clv, "target": EVAL_TARGET_N, "prev": prev}
+
+
+def clv_for_market(rec, mk):
+    """CLV (ราคากลาง) ถ้าแทงตลาด mk ในนัดนี้ · ได้เฉพาะตลาดเดียวกับที่ระบบเลือก (ฝั่งไหนก็ได้) เพราะมีราคาปิดแค่ตลาดนั้น
+    อีกฝั่งของตลาดเดียวกัน: ใช้ราคาปิดชุดเดิม สลับฝั่ง (แฮนดิแคป: เรตกลับเครื่องหมาย + สลับค่าน้ำ · สูง/ต่ำ: สลับค่าน้ำ)"""
+    c = rec.get("clv")
+    pm = (rec.get("pick") or {}).get("market", "")
+    if not c or not mk or clv_suspect(rec):
+        return None
+    if mk == pm:
+        return c["clv"]
+    pair = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
+    if pair.get(pm) != mk:
+        return None
+    key = (rec.get("id"), mk, c.get("at"), c.get("line"), c.get("w_mine"), c.get("w_other"))
+    if key not in _CLV_ALT:
+        f = rec["features"]
+        try:
+            price = pick_label(None, f, mk)[0]
+            alt = {"features": f, "pick": {"market": mk, "price_win": price, "best": None}}
+            line = -c["line"] if mk.startswith("HDP") else c["line"]
+            r_ = clv_compute(alt, line, c["w_other"], c["w_mine"])
+            _CLV_ALT[key] = r_["clv"] if r_ else None
+        except Exception:  # noqa
+            _CLV_ALT[key] = None
+    return _CLV_ALT[key]
+
+
+def _mean_z(v):
+    n = len(v)
+    if not n:
+        return {"n": 0, "mean": 0.0, "z": 0.0}
+    mu = sum(v) / n
+    sd = math.sqrt(sum((x - mu) ** 2 for x in v) / (n - 1)) if n > 1 else 0.0
+    return {"n": n, "mean": mu, "z": (mu / sd * math.sqrt(n)) if sd > 0 else 0.0}
+
+
+def variant_clv(history, keys=("base", "noctx", "eqw")):
+    """เทียบแบบการเลือกไม้ในห้องทดลองด้วย CLV (ราคากลาง) บนนัดเดียวกัน
+    คืน {k: {"all"/"fwd": {n, mean, z, miss, diff: {n, mean, z} (เทียบกับ base แบบจับคู่)}}}
+    miss = นัดที่มีราคาปิดแต่แบบนี้เลือกตลาดอื่น (ไม่มีราคาปิดของตลาดนั้น จึงคิด CLV ไม่ได้)"""
+    vals = {k: {"all": [], "fwd": []} for k in keys}
+    diffs = {k: {"all": [], "fwd": []} for k in keys if k != "base"}
+    miss = {k: {"all": 0, "fwd": 0} for k in keys}
+    for r in history:
+        if not r.get("clv") or not r.get("features") or clv_suspect(r):
+            continue
+        pers = ("all", "fwd") if str(r.get("created", "")) >= LAB_FROM else ("all",)
+        v = {}
+        for k in keys:
+            mk = LAB_VARIANTS[k][1](r)
+            v[k] = clv_for_market(r, mk) if mk else None
+            for per in pers:
+                if v[k] is None:
+                    miss[k][per] += 1 if mk else 0
+                else:
+                    vals[k][per].append(v[k])
+        for k in diffs:
+            if v[k] is not None and v.get("base") is not None:
+                for per in pers:
+                    diffs[k][per].append(v[k] - v["base"])
+    out = {}
+    for k in keys:
+        out[k] = {}
+        for per in ("all", "fwd"):
+            out[k][per] = {**_mean_z(vals[k][per]), "miss": miss[k][per]}
+            if k in diffs:
+                out[k][per]["diff"] = _mean_z(diffs[k][per])
+    return out
+
+
 def market_role(mk, f):
     if mk == f.get("fav_hdp"):
         return "HDP_FAV"
@@ -3405,6 +3534,7 @@ class Store:
 def analyze_match(m, store):
     f, contribs, pick = analyze_features(m, build_features(m, store.params), store)
     gate_check(store, f, pick)
+    pick["logic"] = logic_fp(store.params, store.state)   # ลายนิ้วมือ logic: ใช้แบ่งช่วงประเมินด้วย CLV
     try:
         hits = guard_hits(f, pick)
         if hits:
