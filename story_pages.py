@@ -1273,11 +1273,15 @@ def lifecycle_chapter(state, params, n, cid="st-life"):
     if not rows:
         return chapter(cid, n, kick, title, "ยังไม่มี Rule ที่กำลังทดลอง", "")
     cnt = {k: sum(1 for _, x in rows if x["status"] == k) for k in ("active", "shadow", "retired")}
+    clv_mode = params.get("judge_by") == "clv"
     ready = sorted(rid for rid, x in rows if x.get("ready") and x["status"] == "shadow")
     lead = ((f'<b>{", ".join(ready)}</b> ผ่านเกณฑ์แล้วแต่ยังไม่เปิดใช้เพราะล็อกสถานะ Rule อยู่ (ปลดล็อกได้ที่ “ตั้งค่าระบบ”) · ' if ready else "")
             + f'ใช้งาน <b>{cnt["active"]}</b> · เงา (ติดตามผลเบื้องหลัง) <b>{cnt["shadow"]}</b> · ถอดแล้ว <b>{cnt["retired"]}</b> — '
-            f'Rule ใหม่ทุกข้อเริ่มเป็นเงา ปลดล็อคเมื่อชนะ ≥ {params["unlock_wr"]:.0%} จาก ≥ {params["unlock_min_n"]} ครั้ง '
-            f'หรือครบ {params["judge_n"]} ครั้งแล้วผ่านเกณฑ์')
+            + (f'Rule ใหม่ทุกข้อเริ่มเป็นเงา ตัดสินด้วย CLV: มีราคาปิดครบ {params["clv_judge_min_n"]} ไม้ CLV เฉลี่ยเป็นบวกและ z ≥ {params["clv_judge_z"]:g} = ผ่าน · '
+               f'z ≤ −{params["clv_judge_z"]:g} หรือครบ {params["clv_judge_max_n"]} ไม้ยังไม่ผ่าน = ถอด'
+               if clv_mode else
+               f'Rule ใหม่ทุกข้อเริ่มเป็นเงา ปลดล็อคเมื่อชนะ ≥ {params["unlock_wr"]:.0%} จาก ≥ {params["unlock_min_n"]} ครั้ง '
+               f'หรือครบ {params["judge_n"]} ครั้งแล้วผ่านเกณฑ์'))
 
     def item(rid, x, i):
         dec = x["w"] + x["l"]
@@ -1287,12 +1291,20 @@ def lifecycle_chapter(state, params, n, cid="st-life"):
             desc = f'{" + ".join(lr["tags"])} → {q.ROLE_TH[lr["role"]]}'
         else:
             desc = q.RULE_NAMES.get(rid, rid)
-        prog = min(1.0, x["n"] / max(params["judge_n"], 1))
-        tip = f'{rid}: {desc}\nผลจริงหลังเริ่มทดลอง {x["w"]}/{dec}' + (f' = {wr:.0%}' if dec else "") + f'\nใช้ไป {x["n"]}/{params["judge_n"]} ครั้ง\n{x.get("reason", "")}'
+        cv = x.get("clv") or {}
+        if clv_mode:
+            prog = min(1.0, cv.get("n", 0) / max(params["clv_judge_min_n"], 1))
+            val = f'{cv["mean"] * 100:+.1f}%' if cv.get("n") else "–"
+            cnt_ = cv.get("n", 0)
+        else:
+            prog = min(1.0, x["n"] / max(params["judge_n"], 1))
+            val, cnt_ = (f"{wr:.0%}" if dec else "–"), x["n"]
+        tip = (f'{rid}: {desc}\nCLV เฉลี่ย ' + (f'{cv["mean"] * 100:+.2f}% จาก {cv["n"]} ไม้ (z {cv["z"]:+.2f})' if cv.get("n") else "ยังไม่มีไม้ที่มีราคาปิด")
+               + f'\nผลจริงหลังเริ่มทดลอง {x["w"]}/{dec}' + (f' = {wr:.0%}' if dec else "") + f'\nใช้ไป {x["n"]} ครั้ง\n{x.get("reason", "")}')
         rdy = (" " + chip("พร้อมใช้ · ล็อกอยู่", "warn")) if x.get("ready") and x["status"] == "shadow" else ""
         return (f'<div class="s-brow s-rv" style="--dl:{min(.03 * i, .6):.2f}s"{tipattr(tip)}><span class="l s-sm"><b>{e(rid)}</b>{rdy} '
                 f'<span class="s-mut">{e(desc[:60])}</span></span>{bar(prog, "t" if x["status"] == "active" else "n" if x["status"] == "shadow" else "r", mark=None)}'
-                f'<span class="n s-sm">{(f"{wr:.0%}" if dec else "–")} <span class="s-mut">({x["n"]})</span></span></div>')
+                f'<span class="n s-sm">{val} <span class="s-mut">({cnt_})</span></span></div>')
 
     order = {"active": 0, "shadow": 1, "retired": 2}
     rows.sort(key=lambda t: (order.get(t[1]["status"], 3), not t[1].get("ready"), -t[1]["n"]))
@@ -1304,7 +1316,9 @@ def lifecycle_chapter(state, params, n, cid="st-life"):
     first = next((i for i, t in enumerate(tabs) if not t[2].startswith('<div class="s-mut')), 1)
     tb = ('<div class="s-tabs"><div class="s-tabbar">' + "".join(f'<button class="{"on" if i == first else ""}" data-tab="{k}">{e(t)}</button>' for i, (k, t, _) in enumerate(tabs))
           + "</div>" + "".join(f'<div data-tabpane="{k}" class="{"on" if i == first else ""}">{h}</div>' for i, (k, _, h) in enumerate(tabs)) + "</div>"
-          + f'<div class="s-note">แถบ = ความคืบหน้าสู่การตัดสิน ({params["judge_n"]} ครั้ง) · ตัวเลข = อัตราชนะจากผลจริงหลังเริ่มทดลอง (จำนวนครั้งที่ใช้) · แตะเพื่อดูเหตุผลสถานะ</div>')
+          + (f'<div class="s-note">แถบ = ความคืบหน้าสู่การตัดสิน ({params["clv_judge_min_n"]} ไม้ที่มีราคาปิด) · ตัวเลข = CLV เฉลี่ย (จำนวนไม้ที่มีราคาปิด) · '
+             'นับเฉพาะไม้ที่ Rule แนะนำตลาดเดียวกับที่ระบบเลือก (ฝั่งไหนก็ได้) เพราะมีราคาปิดแค่ตลาดนั้น · แตะเพื่อดูเหตุผลสถานะ</div>' if clv_mode else
+             f'<div class="s-note">แถบ = ความคืบหน้าสู่การตัดสิน ({params["judge_n"]} ครั้ง) · ตัวเลข = อัตราชนะจากผลจริงหลังเริ่มทดลอง (จำนวนครั้งที่ใช้) · แตะเพื่อดูเหตุผลสถานะ</div>'))
     tag = "".join(chip(f"{t} {cnt[k]}", c) for k, t, c in (("active", "ใช้งาน", "ok"), ("shadow", "เงา", "off"), ("retired", "ถอด", "bad")))
     return chapter(cid, n, kick, title, lead, card("Rule ที่กำลังทดลอง", tb, f'<span class="s-chips">{tag}</span>'))
 
@@ -1464,7 +1478,7 @@ def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes)
                      f'<b class="{"s-up" if n_ > o_ else "s-down" if n_ < o_ else ""}">{o_:.2f} → {n_:.2f}</b></div>' for k_, (o_, n_, _) in changes.items())
         body += card("ระบบปรับน้ำหนัก Rule", wr, dl=.1)
     if life_changes:
-        lab = {"active": "ใช้งาน", "shadow": "เงา", "retired": "ถอด"}
+        lab = {"active": "ใช้งาน", "shadow": "เงา", "retired": "ถอด", "พร้อมใช้": "พร้อมใช้ (รออนุมัติ)"}
         body += card("สถานะ Rule ที่กำลังทดลองที่เปลี่ยน", "".join(
             f'<div class="s-kv"><span><b>{e(x[0])}</b> {lab.get(x[1], x[1])} → {lab.get(x[2], x[2])}<div class="s-xs s-mut">{e(x[3])}</div></span></div>' for x in life_changes), dl=.15)
     if new:

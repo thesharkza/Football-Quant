@@ -69,7 +69,8 @@ DEFAULT_PARAMS = {
     "noise_factor": 0.30,        # Rule 11: ลดน้ำหนัก Rule 1/9 เมื่อเป็นแค่ Public noise
     # --- การเรียนรู้ ---
     "lr": 0.15, "lr_min": 0.03, "decay": 0.01, "w_min": 0.2, "w_max": 3.0,
-    "disc_min_n": 10,            # ต้องมีตัวอย่างอย่างน้อยกี่นัดถึงจะสร้าง Rule ใหม่
+    "disc_min_n": 30,            # ต้องมีตัวอย่างอย่างน้อยกี่นัดถึงจะสร้าง Rule ใหม่ (เดิม 10: รูปแบบที่ไม่มีความได้เปรียบผ่านได้ ~5% ต่อชุด จากหลายพันชุด)
+    "disc_vs_breakeven": True,   # ขอบล่างของอัตราชนะต้องสูงกว่าจุดคุ้มทุน (breakeven_wr) ไม่ใช่แค่ 50% · 1 ธ.ค. 2026
     "disc_z": 1.645,             # ความเชื่อมั่น ~90% (Wilson interval)
     "disc_max_combo": 3,         # รวมเงื่อนไข (tags) ได้สูงสุดกี่ตัวต่อ 1 Rule
     "disc_max_new": 5,           # สร้าง Rule ใหม่สูงสุดต่อรอบ
@@ -83,6 +84,10 @@ DEFAULT_PARAMS = {
     "unlock_wr": 0.65,           # อัตราชนะจากผลจริงหลังเริ่มทดลอง (out-of-sample) ขั้นต่ำเพื่อปลดล็อคทางลัด
     "unlock_min_n": 40,          # จำนวนครั้งขั้นต่ำของทางลัด (เดิม 30: Rule ที่ไม่มีประโยชน์หลุดผ่านได้ ~9% ต่อข้อ)
     "judge_n": 70,               # ครบกี่ครั้งถึงตัดสินสุดท้าย (ผ่านเกณฑ์นัยสำคัญ -> ปลดล็อค, ไม่ผ่าน -> ถอด)
+    "judge_by": "clv",           # ตัดสิน Rule เงาด้วย CLV (ราคาที่ได้เทียบราคาปิด) แทนอัตราชนะ · "wr" = แบบเดิม · 1 ธ.ค. 2026
+    "clv_judge_min_n": 40,       # มีไม้ที่มีราคาปิดครบเท่านี้จึงเริ่มตัดสิน
+    "clv_judge_max_n": 100,      # ครบเท่านี้แล้วยังไม่ผ่าน -> ถอด
+    "clv_judge_z": 1.645,        # ผ่าน: CLV เฉลี่ย > 0 และ z >= ค่านี้ · ถอด: z <= -ค่านี้
     "judge_max_n": 150,          # Rule ที่ผลยังเป็นบวกแต่ไม่ชัดตอนครบ judge_n -> ติดตามต่อจนครบเท่านี้ก่อนถอด
     "revive_rules": ["R49", "R61"],   # Rule ที่ถูกถอดตอนครบ 70 ทั้งที่ผลเป็นบวก -> เปิดติดตามต่อ (25 พ.ย. 2026)
     "suspended_base": [],
@@ -1379,6 +1384,7 @@ def lifecycle_update(store, f, outcomes):
     base = _build_contribs(_base_raw(f, P), f, P, S)
     changes = []
     be = P["breakeven_wr"]
+    clv_mode = P.get("judge_by") == "clv"              # Rule เงาตัดสินด้วย CLV ใน clv_judge (ที่นี่นับผลแพ้ชนะไว้ดูประกอบเท่านั้น)
     for rid in (P.get("approved_rules") or []):       # Rule ที่ผู้ใช้อนุมัติ แต่ถูกเกณฑ์ "ลดลง 3 ช่วงติด" (เกณฑ์เก่าที่ผิด) ถอด -> คืนสถานะใช้งาน
         e0 = life.get(rid)
         if e0 and e0.get("status") in ("shadow", "retired") and not e0.get("restored") and \
@@ -1411,13 +1417,13 @@ def lifecycle_update(store, f, outcomes):
         wr = e["w"] / dec if dec else 0.0
         old = e["status"]
         new, why = old, None
-        if dec >= P["retire_min_n"] and _wilson_hi(e["w"], dec, P["lb_z_judge"]) < be:
+        if dec >= P["retire_min_n"] and _wilson_hi(e["w"], dec, P["lb_z_judge"]) < be and not (clv_mode and old == "shadow"):
             new, why = "retired", f"สวนทาง: อัตราชนะ {wr:.0%} ต่ำกว่าจุดคุ้มทุนแบบชัดเจน (ไม่ใช่แค่ดวง) ({e['w']}/{dec})"
         elif old == "active" and _post_bad(e, be):
             pw, pl = e["post"]
             new, why = "retired", (f"หลังเปิดใช้ ชนะ {pw} แพ้ {pl} แย่กว่าจุดคุ้มทุนชัดเจน ไม่ใช่แค่ดวงไม่ดี "
                                    f"(ดูหลังเปิดใช้ครบ {POST_MIN_N} ครั้งขึ้นไป)")
-        elif old == "shadow":
+        elif old == "shadow" and not clv_mode:
             if dec >= P["unlock_min_n"] and wr >= P["unlock_wr"] and _wilson_lo(e["w"], dec, P["lb_z_fast"]) > be:
                 new, why = "active", f"ผ่านเกณฑ์ทางลัด: ชนะ {wr:.0%} จาก {dec} ครั้ง (≥ {P['unlock_wr']:.0%}) จากผลจริงหลังเริ่มทดลอง"
             elif e["n"] >= P["judge_n"]:
@@ -1504,8 +1510,15 @@ def clv_compute(rec, line, w_mine, w_other):
     w_taken = pk.get("best", {}).get("price") if pk.get("best") else pk["price_win"]
     ev_med = _ev_line(best[1], kind, side, Lt, pk["price_win"])[0]
     ev_best = _ev_line(best[1], kind, side, Lt, w_taken)[0]
-    return {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other),
-            "clv": round(ev_med, 4), "clv_best": round(ev_best, 4), "at": now_th("%Y-%m-%d %H:%M")}
+    out = {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other),
+           "clv": round(ev_med, 4), "clv_best": round(ev_best, 4), "at": now_th("%Y-%m-%d %H:%M")}
+    try:                                               # อีกฝั่งของตลาดเดียวกัน (ราคากลาง) จากเมทริกซ์สกอร์ชุดเดียวกัน · ใช้เทียบแบบ/Rule ด้วย CLV
+        mk2 = _OPP_MK[mk]
+        side2 = {"home": "away", "away": "home", "over": "under", "under": "over"}[side]
+        out["alt"] = {mk2: round(_ev_line(best[1], kind, side2, Lt, pick_label(None, f, mk2)[0])[0], 4)}
+    except Exception:  # noqa
+        pass
+    return out
 
 
 CLOSING_PROMPT = """รูปนี้คือตารางราคาบอลก่อนเตะ (เช่นจาก AiScore) ของคู่ @HOME@ (เจ้าบ้าน) vs @AWAY@ (ทีมเยือน) ตลาด @MARKET@
@@ -1608,6 +1621,7 @@ def set_clv(store, rid, line, w_mine, w_other, source=None):
         c["source"] = source
     if c:
         rec["clv"] = c
+        clv_judge(store)                               # ราคาปิดใหม่อาจทำให้ Rule เงาครบเกณฑ์ CLV
         store.save()
     return c
 
@@ -2918,17 +2932,79 @@ def rule_luck(e, n_tested, be=0.5263):
     return p, 1 - (1 - p) ** max(1, n_tested)
 
 
-def rule_clv(history, rid):
-    """CLV (ราคาที่แทง) ของไม้ที่ Rule นี้แนะนำตลาดเดียวกับที่ระบบเลือก และมีราคาปิด"""
-    v = []
+def rule_clv_map(history):
+    """{rule id: [CLV (ราคากลาง) ของทุกนัดที่ Rule นี้ให้สัญญาณ]} · นับตลาดที่ Rule แนะนำ ถ้าเป็นตลาดเดียวกับที่ระบบเลือก (ฝั่งไหนก็ได้)
+    Rule เงา: จาก pick.shadow · Rule ที่ใช้งาน/Rule หลัก: จาก contribs (eff > 0) · นัดที่ราคาปิดน่าจะอ่านผิดไม่นับ"""
+    out = {}
     for r in history:
-        c = r.get("clv")
-        if not c or clv_suspect(r):
+        if not r.get("clv") or not r.get("features") or clv_suspect(r):
             continue
-        if any(x.get("rule") == rid and x.get("market") == r["pick"]["market"] and x.get("eff", 0) > 0 for x in r.get("contribs") or []) \
-                or any(x.get("id") == rid and x.get("market") == r["pick"]["market"] for x in r["pick"].get("shadow") or []):
-            v.append(c.get("clv_best", c["clv"]))
+        seen = {}
+        for c in r.get("contribs") or []:
+            if c.get("rule") and c.get("eff", 0) > 0:
+                seen.setdefault(c["rule"], c.get("market"))
+        for x in (r.get("pick") or {}).get("shadow") or []:
+            if x.get("id"):
+                seen.setdefault(x["id"], x.get("market"))
+        for rid, mk in seen.items():
+            v = clv_for_market(r, mk)
+            if v is not None:
+                out.setdefault(rid, []).append(v)
+    return out
+
+
+def rule_clv(history, rid, mp=None):
+    """(CLV เฉลี่ย, จำนวนไม้) ของ Rule นี้ · ไม่มีข้อมูล = (None, 0)"""
+    v = (mp if mp is not None else rule_clv_map(history)).get(rid) or []
     return (sum(v) / len(v), len(v)) if v else (None, 0)
+
+
+def clv_judge(store):
+    """ตัดสิน Rule เงาด้วย CLV (judge_by = "clv") คืนรายการเปลี่ยนสถานะ [(rid, เดิม, ใหม่, เหตุผล)]
+    ผ่าน: มีราคาปิด >= clv_judge_min_n ไม้ CLV เฉลี่ย > 0 และ z >= clv_judge_z -> ใช้งาน (หรือ "พร้อมใช้" ถ้าล็อกสถานะ Rule)
+    ถอด: z <= -clv_judge_z · หรือครบ clv_judge_max_n แล้วยังไม่ผ่าน
+    สำรอง: Rule ที่มักแนะนำตลาดอื่น (ราคาปิดไม่พอ) เมื่อใช้ครบ judge_max_n ครั้ง ตัดสินด้วยอัตราชนะแบบเดิม"""
+    P = store.params
+    if P.get("judge_by") != "clv":
+        return []
+    life = store.state.get("lifecycle") or {}
+    mp = rule_clv_map(store.history)
+    seq = store.state.get("meta", {}).get("settled", 0)
+    be, approved = P["breakeven_wr"], set(P.get("approved_rules") or [])
+    mn, mx, z = P["clv_judge_min_n"], P["clv_judge_max_n"], P["clv_judge_z"]
+    changes = []
+    for rid, e in life.items():
+        s_ = _mean_z(mp.get(rid) or [])
+        e["clv"] = {"n": s_["n"], "mean": round(s_["mean"], 4), "z": round(s_["z"], 2)}
+        if e.get("status") != "shadow":
+            continue
+        n_, new, why = s_["n"], None, None
+        txt = f"CLV เฉลี่ย {s_['mean'] * 100:+.2f}% จาก {n_} ไม้ที่มีราคาปิด (z {s_['z']:+.2f})"
+        if n_ >= mn and s_["mean"] > 0 and s_["z"] >= z:
+            new, why = "active", "ผ่านเกณฑ์ CLV: " + txt
+        elif n_ >= mn and s_["z"] <= -z:
+            new, why = "retired", "CLV ติดลบชัดเจน (ได้ราคาแย่กว่าราคาปิด): " + txt
+        elif n_ >= mx:
+            new, why = "retired", f"ครบ {mx} ไม้ CLV ยังไม่ดีกว่าศูนย์ชัดพอ: " + txt
+        elif e.get("n", 0) >= P["judge_max_n"] and n_ < mn:
+            dec = e.get("w", 0) + e.get("l", 0)
+            wr_ = e["w"] / dec if dec else 0.0
+            if dec and _wilson_lo(e["w"], dec, P["lb_z_judge"]) > be:
+                new, why = "active", f"ราคาปิดไม่พอตัดสินด้วย CLV ({n_} ไม้) · ใช้อัตราชนะแทน: ชนะ {wr_:.0%} สูงกว่าจุดคุ้มทุนชัดเจน"
+            else:
+                new, why = "retired", f"ราคาปิดไม่พอตัดสินด้วย CLV ({n_} ไม้) · ใช้อัตราชนะแทน: ชนะ {wr_:.0%} ไม่ดีกว่าจุดคุ้มทุนชัดพอ"
+        if new == "active" and P.get("lock_unlocks") and rid not in approved:
+            if not e.get("ready"):                     # ผ่านแล้วแต่ล็อกอยู่ -> คงเป็นเงา รอผู้ใช้อนุมัติ
+                e["ready"], e["ready_at"] = True, seq
+                e["reason"] = why + " — รอเปิดใช้ (ล็อกสถานะ Rule อยู่)"
+                changes.append((rid, "shadow", "พร้อมใช้", why))
+            continue
+        if new:
+            if new == "retired":
+                e.pop("ready", None)
+            e.update(status=new, reason=why, since=seq)
+            changes.append((rid, "shadow", new, why))
+    return changes
 
 
 def risk_status(history, P, today=None):
@@ -3045,8 +3121,11 @@ def clv_for_market(rec, mk):
     pair = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
     if pair.get(pm) != mk:
         return None
+    alt_ = c.get("alt") or {}
+    if mk in alt_:                                     # คิดไว้แล้วตอนใส่ราคาปิด (หรือรอบก่อน) -> ไม่ต้องคิดใหม่
+        return alt_[mk]
     key = (rec.get("id"), mk, c.get("at"), c.get("line"), c.get("w_mine"), c.get("w_other"))
-    if key not in _CLV_ALT:
+    if key not in _CLV_ALT:                            # ระเบียนเก่า: คิดครั้งเดียวแล้วเก็บลงระเบียน (บันทึกไปกับประวัติครั้งถัดไป)
         f = rec["features"]
         try:
             price = pick_label(None, f, mk)[0]
@@ -3056,6 +3135,8 @@ def clv_for_market(rec, mk):
             _CLV_ALT[key] = r_["clv"] if r_ else None
         except Exception:  # noqa
             _CLV_ALT[key] = None
+        if _CLV_ALT[key] is not None:
+            c.setdefault("alt", {})[mk] = _CLV_ALT[key]
     return _CLV_ALT[key]
 
 
@@ -4459,7 +4540,7 @@ def discover_rules(store, verbose=True):
             continue
         p = w / n
         lo, _ = wilson(p, n, P["disc_z"])
-        if lo <= 0.5:
+        if lo <= (P["breakeven_wr"] if P.get("disc_vs_breakeven") else 0.5):
             continue
         cs = set(combo)
         if any(t <= cs for t in en_sets.get(role, ())):
@@ -5842,6 +5923,7 @@ def do_settle(store, rec, hg, ag):
                role_r=role_outcomes(rec, outcomes))
     changes = update_weights(store, rec, outcomes)
     rec["life_changes"] = lifecycle_update(store, rec["features"], outcomes)
+    rec["life_changes"] += clv_judge(store)
     new = discover_rules(store, verbose=False)
     store.state["meta"]["settled"] = store.state["meta"].get("settled", 0) + 1
     rec["settle_seq"] = store.state["meta"]["settled"]
@@ -5928,6 +6010,7 @@ def rebuild_learning(store):
             store.inc_stats = prev_inc
         else:
             del store.inc_stats
+    clv_judge(store)                                   # ตัดสิน Rule เงาด้วย CLV จากประวัติทั้งหมด (ราคาปิดไม่ขึ้นกับลำดับการใส่ผล)
     return len(recs)
 
 

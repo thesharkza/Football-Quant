@@ -26,7 +26,7 @@ class MemStore:
 
     def __init__(self, params=None):
         self.state = {"weights": dict(q.DEFAULT_WEIGHTS), "rule_stats": {}, "learned_rules": [],
-                      "params": {"freeze_weights": False, "lock_unlocks": False, **(params or {})}, "meta": {"next_learned": 1, "schema": "6.0"}, "lifecycle": {}}
+                      "params": {"freeze_weights": False, "lock_unlocks": False, "judge_by": "wr", **(params or {})}, "meta": {"next_learned": 1, "schema": "6.0"}, "lifecycle": {}}
         self.history = []
         self.inc_stats = {}
 
