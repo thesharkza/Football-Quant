@@ -1057,6 +1057,12 @@ with tab3:
                                 ["ไม้"] + [v6t["fwd"][k]["n"] for k in _ks],
                                 ["ย้อนหลังทั้งหมด (ข้อมูลที่ใช้คิด)"] + [_r(v6t["all"][k]) for k in _ks]]),
                     unsafe_allow_html=True)
+        if hasattr(q, "final_progress"):
+            fp_ = q.final_progress(store.history)
+            st.caption(f"ตัดสินใจสุดท้ายรุ่นใหม่ (แหล่งละ 1 เสียง · นำ ≥ {q.FINAL_MIN} · เริ่ม {fp_['since']}): "
+                       f"วิเคราะห์แล้ว {fp_['new']} คู่ · รอผล {fp_['pending']} · จบแล้ว {fp_['settled']} "
+                       f"(แทง {fp_['bet']} = นับในตาราง · ข้ามเพราะนำไม่ถึง {fp_['skip']})"
+                       + (f" · คู่ที่จบแล้วแต่วิเคราะห์ด้วยรุ่นเดิม {fp_['old_settled']} คู่ (ไม่นับ)" if fp_["old_settled"] else ""))
         st.caption(f"กลุ่มส่วนผสมเริ่มนับของจริงตั้งแต่ {getattr(q, 'GRP_FROM', '-')} · ตัวกรองตั้งแต่ {getattr(q, 'GRP_FILTER_FROM', '-')} "
                    f"ป้ายราคาตั้งแต่ {getattr(q, 'PRICE_FROM', '-')} (ช่องอื่นเริ่ม {q.V6_FROM}) · นัดที่ไม่เข้ากลุ่มไหนจะไม่ถูกนับ จำนวนไม้จึงน้อยกว่า v5.8")
         nf = v6t["fwd"]["v6b"]["n"]

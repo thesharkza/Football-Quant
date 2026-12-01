@@ -2524,6 +2524,31 @@ FINAL_FROM = "2026-12-01 19:00"
 _PAIR4 = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
 
 
+def final_progress(history):
+    """สถานะการเก็บผลของตัดสินใจสุดท้ายรุ่นปัจจุบัน (ตั้งแต่ FINAL_FROM): ทำไมแถว "หลังเริ่มทดลอง" ยังมีไม้น้อย/ว่าง
+    คืน {"since", "new", "pending", "settled", "bet", "skip", "old_settled"}
+    old_settled = คู่ที่จบแล้วหลัง FINAL_FROM แต่วิเคราะห์ด้วยโหวตรุ่นเดิม (ไม่นับ)"""
+    out = {"since": FINAL_FROM, "new": 0, "pending": 0, "settled": 0, "bet": 0, "skip": 0, "old_settled": 0}
+    for r in history:
+        if str(r.get("created", "")) < FINAL_FROM:
+            continue
+        fv = (r.get("pick") or {}).get("final") or {}
+        done = r.get("status") == "settled"
+        if fv.get("ver") != FINAL_VER:
+            out["old_settled"] += done
+            continue
+        out["new"] += 1
+        if not done:
+            out["pending"] += 1
+            continue
+        out["settled"] += 1
+        if fv.get("market"):
+            out["bet"] += 1
+        else:
+            out["skip"] += 1
+    return out
+
+
 def final_votes(f, pick):
     """-> {"market": ตลาดที่แทง/None, "lead": คะแนนนำ, "votes": {ตลาด: [แหล่ง]}, "abstain": [(แหล่ง, เหตุผล)], "label", "ver"}"""
     mk = str(pick.get("market", "")).replace("X12_", "HDP_")
