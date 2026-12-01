@@ -2558,7 +2558,21 @@ def v6_track(history):
         flpred, _ = fpl_walk(history)
         fnpred = fpl_walk_noline(history)
         walk = combo_walk(history)
-        for r in history:
+        _L = {"v58": v58, "v6a": va, "v6b": vb, "v6c": vc, "v6d": vd, "v6e": ve, "v6f": vf, "v6g": vg, "v6h": vh, "v6i": vi,
+              "v6j": vj, "v6k": vk, "v6l": vl, "v6m": vm, "v6n": vn, "v6o": vo, "v6p": vp, "v6q": vq}
+        series = {k: [] for k in _L}                     # ไม้ทีละไม้ของแต่ละโมเดล: (เวลาวิเคราะห์, กำไร) ไว้วาดกราฟ
+        seen_n = {k: 0 for k in _L}
+        last = [None]
+
+        def _flush():
+            for k_, lst in _L.items():
+                for x_ in lst[seen_n[k_]:]:
+                    series[k_].append((last[0], round(profit(x_[0], x_[1]), 4)))
+                seen_n[k_] = len(lst)
+
+        for r in sorted(history, key=lambda r: str(r.get("created", ""))):
+            _flush()
+            last[0] = str(r.get("created", ""))
             if r.get("status") != "settled" or not r.get("score"):
                 continue
             if per == "fwd" and str(r.get("created", "")) < V6_FROM:
@@ -2643,6 +2657,8 @@ def v6_track(history):
                     if d["mode"] == "keep":
                         va.append(x)
         out[per] = {"v58": _vs_noskill(v58), "v6a": _vs_noskill(va), "v6b": _vs_noskill(vb), "v6c": _vs_noskill(vc), "v6d": _vs_noskill(vd), "v6e": _vs_noskill(ve), "v6f": _vs_noskill(vf), "v6g": _vs_noskill(vg), "v6h": _vs_noskill(vh), "v6i": _vs_noskill(vi), "v6j": _vs_noskill(vj), "v6k": _vs_noskill(vk), "v6l": _vs_noskill(vl), "v6m": _vs_noskill(vm), "v6n": _vs_noskill(vn), "v6o": _vs_noskill(vo), "v6p": _vs_noskill(vp), "v6q": _vs_noskill(vq)}
+        _flush()
+        out[per]["series"] = series
     out["need"] = V6_TEST_N
     return out
 
