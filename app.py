@@ -947,30 +947,28 @@ with tab2:
     pend = {r["id"]: r for r in pend_list}
     if ss.get("settle_sel") not in pend:
         ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
-    st.caption("แตะที่การ์ดเพื่อใส่สกอร์ · จะมีหน้าต่างเด้งขึ้นมาพร้อมชื่อคู่ให้ตรวจก่อนบันทึก")
-    picked = show(SP.pending_cards(pend_list, ss["settle_sel"]), key="pend", on_act=True)
+    st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
+    cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
+    try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
+        picked, tap_ok = STORY.mount(cards_html, key="pend", on_act=True), True
+    except Exception:  # noqa
+        st.markdown(cards_html, unsafe_allow_html=True)
+        picked, tap_ok = None, False
     if picked and picked in pend:
         ss["settle_sel"] = picked
         _dlg_open(picked)
-    if pend:
-        rid = ss["settle_sel"]
-        rec = pend[rid]
-        fe = rec["features"]
-        st.markdown(f'<div class="fq"><div class="fq-sec">คู่ที่เลือก <small>{esc(fe["home"])} vs {esc(fe["away"])} · {esc(rec["pick"]["label"])}</small></div></div>',
-                    unsafe_allow_html=True)
-        if st.button("ใส่สกอร์คู่นี้", key=f"open_dlg_{rid}", type="primary"):
-            _dlg_open(rid)
+    if pend and not tap_ok:                            # สำรอง: เบราว์เซอร์/เวอร์ชันที่แตะการ์ดไม่ได้
+        f1_, f2_ = st.columns([3, 1])
+        sel_ = f1_.selectbox("เลือกคู่", list(pend), index=list(pend).index(ss["settle_sel"]), label_visibility="collapsed",
+                             format_func=lambda k: f'{pend[k]["features"]["home"]} vs {pend[k]["features"]["away"]} · {pend[k]["pick"]["label"]}',
+                             key="pend_sel_fb")
+        if f2_.button("เปิด", type="primary", key="pend_open_fb", use_container_width=True):
+            ss["settle_sel"] = sel_
+            _dlg_open(sel_)
     if ss.get("dlg_rid") in pend:
         settle_dialog(ss["dlg_rid"])                    # เปิดค้างไว้จนกว่าจะบันทึก/ยกเลิก/ปิดเอง
     elif ss.get("dlg_rid"):
         _dlg_clear()
-    if pend:
-        rid = ss["settle_sel"]
-        rec = pend[rid]
-        fe = rec["features"]
-        clv_panel(store, rec)
-        delete_panel(store, rid)
-        render_result(res_from_record(rec, store), key="t2")
 
     # ---------------- แก้ไข/ยกเลิกผลที่ใส่ผิด ----------------
     st.markdown('<div class="fq"><div class="fq-sec">แก้ไขผลที่ใส่ผิด <small>แก้สกอร์แล้วระบบคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด</small></div></div>',
