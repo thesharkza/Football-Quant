@@ -72,7 +72,8 @@ DEFAULT_PARAMS = {
     "disc_min_n": 30,            # ต้องมีตัวอย่างอย่างน้อยกี่นัดถึงจะสร้าง Rule ใหม่ (เดิม 10: รูปแบบที่ไม่มีความได้เปรียบผ่านได้ ~5% ต่อชุด จากหลายพันชุด)
     "disc_vs_breakeven": True,   # ขอบล่างของอัตราชนะต้องสูงกว่าจุดคุ้มทุน (breakeven_wr) ไม่ใช่แค่ 50% · 1 ธ.ค. 2026
     "disc_z": 1.645,             # ความเชื่อมั่น ~90% (Wilson interval)
-    "disc_max_combo": 3,         # รวมเงื่อนไข (tags) ได้สูงสุดกี่ตัวต่อ 1 Rule
+    "disc_max_combo": 2,         # รวมเงื่อนไข (tags) ได้สูงสุดกี่ตัวต่อ 1 Rule (เดิม 3: ชุด 3 เงื่อนไขเพิ่มจำนวนชุดที่ต้องค้น ~5 เท่า = ผลบังเอิญมากขึ้น) · 1 ธ.ค. 2026
+    "disc_tags_exclude": ["home_dog", "hdp:stable", "x12:flat"],   # ไม่ใช้ค้นหา Rule: home_dog ซ้ำกับ fav:away · hdp:stable / x12:flat = "ราคาไม่ขยับ" (ค่าปกติ ไม่ใช่สัญญาณ)
     "disc_max_new": 5,           # สร้าง Rule ใหม่สูงสุดต่อรอบ
     "disc_max_total": 40,
     "learned_base": 1.5,
@@ -4489,7 +4490,10 @@ def role_outcomes(rec, outcomes):
 
 
 def accumulate_stats(stats, tags, roles, P):
-    """เพิ่มผลของ 1 นัดเข้าสถิติของทุกชุดเงื่อนไข (tags) x ทางเลือก"""
+    """เพิ่มผลของ 1 นัดเข้าสถิติของทุกชุดเงื่อนไข (tags) x ทางเลือก · ไม่นับป้ายใน disc_tags_exclude (ใช้แค่ค้นหา Rule ใหม่
+    Rule ที่สร้างไว้แล้วยังจับคู่กับป้ายเต็มของนัดตามเดิม)"""
+    ex = set(P.get("disc_tags_exclude") or [])
+    tags = [t for t in tags if t not in ex]
     for k in range(1, P["disc_max_combo"] + 1):
         for combo in itertools.combinations(tags, k):
             for role, r in roles.items():
