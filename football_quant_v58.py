@@ -5854,14 +5854,66 @@ def team_news_features(m, f):
     return out
 
 
+def _json_repair(s):
+    """ซ่อมความผิดพลาดที่โมเดลชอบทำ โดยไม่แตะข้อความในเครื่องหมายคำพูด:
+    คอมมาเกินหน้า } หรือ ] · คอมเมนต์ // และ /* */ · True/False/None แบบ Python"""
+    out, i, n, in_str = [], 0, len(s), False
+    while i < n:
+        ch = s[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(s[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+        elif s.startswith("//", i):
+            while i < n and s[i] != "\n":
+                i += 1
+            continue
+        elif s.startswith("/*", i):
+            k = s.find("*/", i + 2)
+            i = n if k < 0 else k + 2
+            continue
+        elif ch in "}]":
+            while out and out[-1] in " \t\r\n":
+                out.pop()
+            if out and out[-1] == ",":
+                out.pop()
+            out.append(ch)
+        else:
+            for py, js in (("True", "true"), ("False", "false"), ("None", "null")):
+                if s.startswith(py, i) and not (out and (out[-1].isalnum() or out[-1] == "_")) \
+                        and not (i + len(py) < n and (s[i + len(py)].isalnum() or s[i + len(py)] == "_")):
+                    out.append(js)
+                    i += len(py)
+                    break
+            else:
+                out.append(ch)
+                i += 1
+            continue
+        i += 1
+    return "".join(out)
+
+
 def parse_json_reply(text):
     i, j = text.find("{"), text.rfind("}")
     if i < 0 or j < 0:
         sys.exit("โมเดลไม่ได้ตอบเป็น JSON:\n" + text[:500])
+    raw = text[i:j + 1]
     try:
-        return json.loads(text[i:j + 1])
+        return json.loads(raw)
     except json.JSONDecodeError as e:
-        sys.exit(f"แปลง JSON ไม่สำเร็จ: {e}\n{text[:500]}")
+        try:
+            return json.loads(_json_repair(raw))           # โมเดลใส่คอมมาเกิน/คอมเมนต์ -> ซ่อมแล้วลองอีกครั้ง
+        except json.JSONDecodeError:
+            sys.exit(f"แปลง JSON ไม่สำเร็จ: {e}\n{text[:500]}")
 
 
 def _num(v):
