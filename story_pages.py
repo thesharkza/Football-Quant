@@ -1238,6 +1238,64 @@ def _probe_chapter(history, n):
     return chapter("st-probe", n, f"บทที่ {n} · เทียบระบบ", "ตัดสินใจสุดท้าย vs ชุดทดลองเงียบ", lead, body)
 
 
+def _lab_row(x, need, pass_z, i=0):
+    if x["n"]:
+        c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+        nums = (f'<span>{x["n"]} ไม้</span><span>{x["w"]}-{x["l"]}</span><span class="{c_}">{x["profit"]:+.2f}</span>'
+                f'<span>z {x["z"]:+.2f}</span>'
+                + (f'<span>CLV {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else ""))
+    else:
+        nums = '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
+    passed = x["n"] >= need and x["z"] >= pass_z
+    tag = chip("ผ่าน", "ok") if passed else chip(f'{min(x["n"], need)}/{need}', "acc" if x["n"] >= need else "off")
+    ref = x.get("ref")
+    sub = (f'ย้อนหลัง: {ref[0]} ไม้ {ref[1]:+.1f} z {ref[2]:+.2f}' if ref else "ย้อนหลัง: -") + (" · แทงที่ราคาดีสุด" if x.get("best") else "")
+    prog = min(x["n"] / need, 1.0)
+    return (f'<div class="s-cmprow s-rv" style="--dl:{min(.03 * i, .4):.2f}s"><div class="nm"><span>{e(x["id"])} · {e(x["name"])}</span>{tag}</div>'
+            f'<div class="sub">{e(sub)}</div><div class="nums">{nums}</div><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div>')
+
+
+def lab_story(res, lab_mod):
+    """แท็บห้องทดลอง: กฎตายตัวทุกแบบ เก็บผลเงาไปข้างหน้าพร้อมกัน"""
+    rows = res["rows"]
+    need, pz = lab_mod.LAB_NEED, lab_mod.LAB_PASS_Z
+    n_pass = sum(1 for x in rows if x["n"] >= need and x["z"] >= pz)
+    n_full = sum(1 for x in rows if x["n"] >= need)
+    kp = (f'<div class="s-kpis">'
+          f'<div class="s-kpi"><div class="t">กฎที่ติดตาม</div><div class="v">{len(rows)}</div><div class="d">{len(lab_mod.FAMS)} หมวด</div></div>'
+          f'<div class="s-kpi"><div class="t">คู่ใหม่ที่จบแล้ว</div><div class="v">{res["matches"]}</div>'
+          f'<div class="d">มีราคาปิด {res["close_matches"]} คู่</div></div>'
+          f'<div class="s-kpi"><div class="t">ครบ {need} ไม้</div><div class="v">{n_full}</div><div class="d">กฎ</div></div>'
+          f'<div class="s-kpi"><div class="t">ผ่านเกณฑ์</div><div class="v {"s-up" if n_pass else ""}">{n_pass}</div>'
+          f'<div class="d">ครบ {need} ไม้ และ z ≥ {pz:g}</div></div></div>'
+          f'<div class="s-note">ทุกครั้งที่วิเคราะห์ ระบบจดว่ากฎแต่ละข้อจะแทงอะไร (ก่อนเตะ) แล้วนับผลเฉพาะคู่ใหม่ตั้งแต่ '
+          f'{e(lab_mod.LAB_FROM[:10])} · ไม่มีผลต่อการตัดสินใจ · กลุ่ม "รอราคาปิด" ตัดสินจากราคาปิดที่กรอกไว้และแทงที่ราคาปิด<br>'
+          f'เกณฑ์ผ่านสูงกว่าปกติ (z ≥ {pz:g}) เพราะทดสอบ {len(rows)} กฎพร้อมกัน ดวงล้วน ๆ ก็ทำให้กฎที่ดีที่สุดได้ z ราว 2.5–3 · '
+          f'"ย้อนหลัง" คือผลตอนทดสอบบนข้อมูลชุดที่ใช้คิดกฎ (ดูดีเกินจริง) ใช้ดูประกอบเท่านั้น</div>')
+    body = f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ห้องทดลอง · กฎตายตัวทุกแบบ</span>{chip(lab_mod.LAB_FROM[:10], "acc")}</div>{kp}</div>'
+    ranked = sorted([x for x in rows if x["n"] >= 30], key=lambda x: -x["z"])
+    if ranked:
+        top = "".join(_lab_row(x, need, pz, i) for i, x in enumerate(ranked[:10]))
+        bot = "".join(_lab_row(x, need, pz, i) for i, x in enumerate(ranked[-5:][::-1])) if len(ranked) > 10 else ""
+        body += card(f"อันดับตอนนี้ · 10 อันดับแรก (กฎที่มี ≥ 30 ไม้: {len(ranked)})", f'<div class="s-cmp">{top}</div>')
+        if bot:
+            body += card("ท้ายตาราง · 5 อันดับสุดท้าย", f'<div class="s-cmp">{bot}</div>', dl=.1)
+    else:
+        mx = max((x["n"] for x in rows), default=0)
+        body += card("อันดับตอนนี้", f'<div class="s-note">ยังไม่มีกฎไหนเก็บได้ถึง 30 ไม้ (มากสุดตอนนี้ {mx} ไม้) · '
+                                      f'จัดอันดับตอนนี้ยังเป็นดวงล้วน ๆ จึงยังไม่แสดง</div>')
+    fams = ""
+    for fam in lab_mod.FAMS:
+        xs = [x for x in rows if x["fam"] == fam]
+        xs.sort(key=lambda x: (-(x["n"] >= 30), -x["z"] if x["n"] >= 30 else -x["n"]))
+        best_ = max((x for x in xs if x["n"] >= 30), key=lambda x: x["z"], default=None)
+        hint = f' · ดีสุด {e(best_["name"])} z {best_["z"]:+.2f}' if best_ else ""
+        fams += (f'<details class="s-fold"><summary>{e(fam)} ({len(xs)} กฎ){hint}</summary>'
+                 f'<div class="s-cmp" style="margin-top:8px">{"".join(_lab_row(x, need, pz) for x in xs)}</div></details>')
+    body += card("กฎทั้งหมดแยกหมวด (แตะเพื่อเปิด)", fams, dl=.15)
+    return S.plain(body)
+
+
 def stats_story(state, history, params):
     be = params.get("breakeven_wr", 0.525)
     allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]

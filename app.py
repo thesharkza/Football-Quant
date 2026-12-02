@@ -578,10 +578,10 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
 if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
     _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
-    tab1, tab2, tab3, tab4, tab5 = _T[:5]
-    tab6 = _T[5] if AUTH_ON else None
+    tab1, tab2, tab3, tab_lab, tab4, tab5 = _T[:6]
+    tab6 = _T[6] if AUTH_ON else None
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
 
@@ -1481,6 +1481,14 @@ with tab3:
             st.rerun()
 
 # ================================================================ TAB 4 (ทดสอบย้อนหลัง)
+with tab_lab:
+    store = page_store()
+    try:
+        import lab as LAB
+        show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
+    except Exception as _e:  # noqa
+        st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+
 with tab4:
     store = page_store()
     n_done = sum(1 for r in store.history if r["status"] == "settled" and r.get("features") and r.get("score"))
