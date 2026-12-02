@@ -2778,6 +2778,45 @@ def probe_stats(history):
     return res
 
 
+def probe_compare(history):
+    """ตารางเทียบไปข้างหน้า: ตัดสินใจสุดท้าย (ตั้งแต่ FINAL_FROM) · ระบบหลักที่เล่น (ตั้งแต่ PROBE_FROM) · ชุดทดลองเงียบ Q1–Q6
+    คืน list ของ {key, name, why, n, w, l, profit, expected, z, clv, clv_n, since}"""
+    fin, sysp = [], []
+    fin_c, sys_c = [], []
+    for r in history:
+        if r.get("status") != "settled" or not r.get("score"):
+            continue
+        p, f, cr = r.get("pick") or {}, r.get("features") or {}, str(r.get("created", ""))
+        try:
+            o = settle_all(r, *r["score"])
+        except Exception:  # noqa
+            continue
+        c = r.get("clv") or {}
+        cv = {p.get("market"): c.get("clv"), **(c.get("alt") or {})}
+        if cr >= FINAL_FROM:
+            fv = final_apply(p.get("final"))
+            if fv and fv.get("ver") == FINAL_VER and fv.get("market") in o:
+                wm, wo = _mk_waters(f, fv["market"])
+                if wm and wo:
+                    fin.append((o[fv["market"]][1], wm, wo))
+                    if cv.get(fv["market"]) is not None:
+                        fin_c.append(cv[fv["market"]])
+        if cr >= PROBE_FROM and not p.get("skip") and p.get("market") in o:
+            wm, wo = _mk_waters(f, p["market"])
+            if wm and wo:
+                sysp.append((o[p["market"]][1], wm, wo))
+                if cv.get(p["market"]) is not None:
+                    sys_c.append(cv[p["market"]])
+    mean = lambda xs: (sum(xs) / len(xs)) if xs else None
+    rows = [{"key": "final", "name": "ตัดสินใจสุดท้าย", "why": "ระบบที่ใช้ตัดสินใจอยู่", "since": FINAL_FROM,
+             **_vs_noskill(fin), "clv": mean(fin_c), "clv_n": len(fin_c)},
+            {"key": "sys", "name": "ระบบหลัก (ไม้ที่เล่น)", "why": "ตัวเทียบ", "since": PROBE_FROM,
+             **_vs_noskill(sysp), "clv": mean(sys_c), "clv_n": len(sys_c)}]
+    for pid, x in probe_stats(history).items():
+        rows.append({"key": pid, "since": PROBE_FROM, **x})
+    return rows
+
+
 def final_progress(history):
     """สถานะการเก็บผลของตัดสินใจสุดท้ายรุ่นปัจจุบัน (ตั้งแต่ FINAL_FROM): ทำไมแถว "หลังเริ่มทดลอง" ยังมีไม้น้อย/ว่าง
     คืน {"since", "new", "pending", "settled", "bet", "skip", "old_settled"}

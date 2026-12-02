@@ -263,8 +263,8 @@ def _hero(m, f, pick, res=None):
     sup, opp = pick.get("support"), pick.get("oppose")
     stats = (f'<div class="s-statline"><div class="v">{num(pick["strength"], 2)}</div><div class="t">คะแนนรวม</div></div>')
     if sup is not None and opp is not None:
-        stats += (f'<div class="s-statline"{tipattr("คะแนนรวมของฝั่งที่เลือก เทียบกับฝั่งตรงข้ามในตลาดเดียวกัน (หลังตัดฝั่งที่ถูกแบน)")}>'
-                  f'<div class="v">{sup:.2f} : {opp:.2f}</div><div class="t">คะแนนเชียร์ : คะแนนแย้ง</div></div>')
+        stats = (f'<div class="s-statline"{tipattr("คะแนนรวมของฝั่งที่เลือก เทียบกับฝั่งตรงข้ามในตลาดเดียวกัน (หลังตัดฝั่งที่ถูกแบน)")}>'
+                  f'<div class="v">{sup:.2f} : {opp:.2f}</div><div class="t">คะแนนระบบ เชียร์ : แย้ง</div></div>')
     best = ""
     b = pick.get("best")
     if b and not skip:
@@ -352,7 +352,7 @@ def _hero(m, f, pick, res=None):
         rows_a = ('<br><span style="opacity:.75">งดออกเสียง (ไม่โหวตฝั่งไหน):' + "".join(f"<br>• {e(a)} — {e(w)}" for a, w in ab_) + "</span>") if ab_ else ""
         new_ = fv.get("ver") == getattr(q, "FINAL_VER", None)
         old_ = "" if new_ else '<br><span style="opacity:.75">(โหวตแบบเดิม: แหล่งเดียวกันนับได้หลายเสียง)</span>'
-        v6_box = (f'<div class="s-al v6"><div class="h">ตัดสินใจสุดท้าย ({"แหล่งละ 1 เสียง" if new_ else "รวมทุกสูตร"} · ทดลอง)</div>'
+        v6_box = (f'<div class="s-al v6"><div class="h">ตัดสินใจสุดท้าย · เสียงของแต่ละแหล่ง ({"แหล่งละ 1 เสียง" if new_ else "รวมทุกสูตร"})</div>'
                   f'<div class="d">{head_}{rows_v}{rows_a}{old_}</div></div>') + v6_box
     lgd = pick.get("lguards") or []
     if lgd:
@@ -449,17 +449,71 @@ def _hero(m, f, pick, res=None):
                      f'{cd["w"]}-{cd["l"]} {cd["profit"]:+.1f} จาก {cd["n"]} ไม้ (ถ้าสวนได้ {cd.get("fade", 0):+.1f})</div>')
         v6_box += (f'<div class="s-al mixbox"><div class="h">ส่วนผสมของไม้นี้ · ผลที่ผ่านมาของแต่ละส่วน</div>{rows_}'
                    f'<div class="d">ตัวเลข = ผลที่ผ่านมาของไม้ที่มีส่วนนั้น (ชนะ-แพ้ กำไรหน่วย) · ดูทีละส่วน ไม่ใช่ผลรวม</div>{crow}</div>')
-    pk = (f'<div class="s-pick {cls} s-rv" style="--dl:.25s"><div class="k">{"ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"}</div>'
-          f'<div class="lb">{e(pick["label"])}</div>'
+    # ---------- หน้าการ์ด: ข้อสรุปเดียว + ตัวเลขสำคัญ · ที่เหลือพับไว้ใน "รายละเอียดเบื้องหลัง"
+    red_, yel_ = alerts(res) if res else ([], [])
+    bad_flags = [(t, k) for t, k in flags if k == "bad"]
+    soft_flags = [(t, k) for t, k in flags if k != "bad"]
+    fin_ok = bool(fv and fv.get("votes") is not None and "market" in fv)
+    if fin_ok:
+        go_ = bool(fv.get("market"))
+        head_k = "ตัดสินใจสุดท้าย"
+        head_lb = (fv.get("label") or fv["market"]) if go_ else "ข้ามคู่นี้"
+        cls_ = "" if go_ else "skip"
+        why_ = fv.get("rule") or (f'นำ {fv.get("lead", 0)} เสียง' if go_ else "ยังไม่มีข้อสรุปชัด")
+        votes_ = fv.get("votes") or {}
+        vch = ""
+        for m2, nm in sorted(votes_.items(), key=lambda kv: (kv[0] != fv.get("market"), -len(kv[1]))):
+            for n_ in nm:
+                short = n_.split(" (")[0]
+                vch += chip(("✓ " if m2 == fv.get("market") else "✗ ") + short, "ok" if m2 == fv.get("market") else "bad")
+        for a_, w_ in fv.get("abstain") or []:
+            vch += f'<span class="s-chip off"{tipattr(w_)}>– {e(a_.split(" (")[0])}</span>'
+        same_ = go_ and fv.get("market") == pick.get("market")
+        sys_line = ('<div class="s-sysline">' + (f'<span class="s-mut">{e(why_)}</span><br>' if why_ else "")
+                    + (("ระบบหลักเลือกไม้เดียวกัน" + (" (แต่ระบบหลักให้ข้าม)" if skip else "")) if same_
+                       else f'ระบบหลักเลือก <b>{e(pick["label"])}</b>' + (" · ข้าม" if skip else ""))
+                    + '</div>')
+        vote_html = f'<div class="s-chips s-votes">{vch}</div>' if vch else ""
+    else:
+        head_k = "ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"
+        head_lb, cls_, sys_line, vote_html = pick["label"], cls, "", ""
+    pr_ = pick.get("probe")
+    if pr_ is None and hasattr(q, "probe_picks"):
+        try:
+            pr_ = q.probe_picks(f)                       # รายงานเก่า: คำนวณให้ดูเทียบ (ไม่นับในสถิติ)
+        except Exception:  # noqa
+            pr_ = None
+    probe_html = ""
+    if pr_ is not None and hasattr(q, "PROBES"):
+        pch = ""
+        for pid, (nm_, _, _) in q.PROBES.items():
+            b_ = (pr_.get("bets") or {}).get(pid)
+            if b_:
+                sd_ = q.SIDE_TH.get(q.side_of(f, b_["m"]) or "", b_["m"])
+                pch += f'<span class="s-chip acc"{tipattr(nm_)}>{e(pid)} {e(sd_)}</span>'
+        probe_html = (f'<div class="s-probe"><span class="t">ชุดทดลองเงียบ</span>'
+                      + (pch or '<span class="s-mut">ไม่มีตัวไหนเข้าเงื่อนไข</span>')
+                      + '<span class="s-mut s-xs">· ดูเทียบเท่านั้น</span></div>')
+    more_items = v6_box
+    more = (more_items
+            + (_alert_box([], yel_, top=8, grn=_sword_items(pick)) if (yel_ or _sword_items(pick)) else "")
+            + (("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in soft_flags) + "</div>") if soft_flags else "")
+            + extra)
+    n_more = more.count('class="s-al') + more.count("<li") + more.count('class="sc"')
+    pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s"><div class="k">{e(head_k)}</div>'
+          f'<div class="lb">{e(head_lb)}</div>{vote_html}{sys_line}'
           f'<div class="row">{side_stat}{stats}</div>'
-          f'{v6_box}{neg_band}{_alert_box(*alerts(res), grn=_sword_items(pick)) if res else ""}{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in flags) + "</div>") if flags else ""}{best}{extra}</div>')
+          f'{neg_band}{_alert_box(red_, [], top=3) if red_ else ""}'
+          f'{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in bad_flags) + "</div>") if bad_flags else ""}'
+          f'{best}{probe_html}'
+          + (f'<details class="s-fold"><summary>รายละเอียดเบื้องหลัง · โหวตแต่ละแหล่ง ส่วนผสม คำเตือน ({n_more})</summary>{more}</details>' if more else "")
+          + '</div>')
     ko = f.get("kickoff_th")
     if ko:
         h_ = f.get("hrs_to_ko")
         comp = f"{comp} · เตะ {ko[8:10]}/{ko[5:7]} {ko[11:16]}" + (f" (อีก {h_:g} ชม.)" if isinstance(h_, (int, float)) and h_ >= 0 else "")
     return (f'<div class="s-hero s-rv"><div class="comp">{e(comp)}</div><div class="s-vs">{team("home")}<div class="s-vsx">VS</div>{team("away")}</div>'
-            f'{pk}<div class="s-xs s-mut" style="text-align:center;margin-top:10px">ตัวเลขใหญ่ซ้าย = กำไรรวมของไม้ฝั่งเดียวกันที่ผ่านมา (ไม่ใช่โอกาสชนะ) · '
-            f'เลื่อนลงดูว่าระบบคิดยังไงทีละขั้น</div></div>')
+            f'{pk}<div class="s-xs s-mut" style="text-align:center;margin-top:10px">เลื่อนลงดูว่าระบบคิดยังไงทีละขั้น</div></div>')
 
 
 # ---------------------------------------------------------------------------- บท: สกอร์ที่คาด
@@ -1141,6 +1195,41 @@ def _eval_card(state, history, params):
             f'{body}</div>')
 
 
+PROBE_NEED = 150      # ไม้ขั้นต่ำต่อแบบก่อนตัดสินว่าได้ผลจริง
+
+
+def _probe_chapter(history, n):
+    """บทเทียบไปข้างหน้า: ตัดสินใจสุดท้าย · ระบบหลัก · ชุดทดลองเงียบ (นับเฉพาะคู่ใหม่หลังเริ่มเก็บ)"""
+    if not hasattr(q, "probe_compare"):
+        return None
+    rows = q.probe_compare(history)
+    items = ""
+    for i, x in enumerate(rows):
+        main_ = x["key"] in ("final", "sys")
+        if x["n"]:
+            c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+            nums = (f'<span>{x["n"]} ไม้</span><span>{x["w"]}-{x["l"]}</span>'
+                    f'<span class="{c_}">{x["profit"]:+.2f}</span><span>z {x["z"]:+.2f}</span>'
+                    + (f'<span>CLV {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else '<span class="s-mut">CLV –</span>'))
+        else:
+            nums = '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
+        prog = min(x["n"] / PROBE_NEED, 1.0)
+        tag = (chip("ระบบจริง", "acc") if x["key"] == "final" else chip("ตัวเทียบ", "off") if main_
+               else chip(f'{x["n"]}/{PROBE_NEED}', "ok" if prog >= 1 else "off"))
+        sub = (f'ย้อนหลัง 800 คู่: {e(x["why"])}' if not main_ else f'เริ่มนับ {e(str(x["since"])[:16])}')
+        items += (f'<div class="s-cmprow{" main" if main_ else ""} s-rv" style="--dl:{.04 * i:.2f}s">'
+                  f'<div class="nm"><span>{"" if main_ else e(x["key"]) + " · "}{e(x["name"].replace("->", "→").replace(">=", "≥"))}</span>{tag}</div>'
+                  f'<div class="sub">{sub}</div><div class="nums">{nums}</div>'
+                  + ("" if main_ else f'<div class="pg"><i style="width:{prog * 100:.0f}%"></i></div>') + '</div>')
+    since = str(getattr(q, "PROBE_FROM", ""))[:10]
+    lead = (f'ชุดทดลองเงียบเก็บไม้ของกลยุทธ์ที่ "ดูดีในอดีต" ไว้ทุกครั้งที่วิเคราะห์ (ไม่แสดงบนการ์ด ไม่มีผลต่อการตัดสินใจ) '
+            f'แล้วนับผลเฉพาะคู่ใหม่ตั้งแต่ {e(since)} · แต่ละแบบควรมีอย่างน้อย {PROBE_NEED} ไม้และ z ≥ 2 จึงพอเชื่อได้ว่าไม่ใช่ดวง')
+    body = card("เทียบกันไปข้างหน้า (คู่ใหม่เท่านั้น)", f'<div class="s-cmp">{items}</div>'
+                '<div class="s-note">z = กำไรเทียบกับการแทงแบบไม่มีฝีมือ (เสียค่าน้ำราว 3%) · CLV = ราคาที่ได้เทียบราคาปิด '
+                '(มีเฉพาะฝั่งที่กรอกราคาปิดไว้) · ผลย้อนหลังเป็นเหตุผลที่เลือกมาจับตา ไม่ใช่หลักฐาน</div>')
+    return chapter("st-probe", n, f"บทที่ {n} · เทียบระบบ", "ตัดสินใจสุดท้าย vs ชุดทดลองเงียบ", lead, body)
+
+
 def stats_story(state, history, params):
     be = params.get("breakeven_wr", 0.525)
     allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]
@@ -1192,20 +1281,30 @@ def stats_story(state, history, params):
                          + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ ใช้ “คิวราคาปิด” ในแท็บบันทึกผล" if low_ else "") + '</div>')
         lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
-    k = clv_html + _eval_card(state, history, params) + _side_clv_card(history) + _league_card(history) + _guard_card(state, history) + k
+    sub_ = _side_clv_card(history) + _league_card(history) + _guard_card(state, history)   # รายละเอียดรอง: พับไว้
+    k = clv_html + _eval_card(state, history, params) + k
     nb = q.negband_status(history)
     if nb["n"]:
         nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
                 "fail": f"ไม่ผ่าน: ครบ {nb['need']} ไม้แล้ว ข้ามไปก็ไม่ได้ช่วยชัดๆ · เลิกขึ้นป้ายแล้ว",
                 "testing": f"ยังทดลองอยู่ {nb['n']}/{nb['need']} ไม้ · ครบแล้วถ้าช่วยชัดๆ (z ≤ −2) จะเปลี่ยนเป็นแนะนำข้ามเต็มตัว"}[nb["status"]]
-        k += (f'<div class="s-card s-rv" style="margin-top:12px"><div class="s-h"><span>ติดตามป้าย “ช่วงคะแนนติดลบ → แนะนำข้าม”</span>'
+        sub_ += (f'<div class="s-card s-rv" style="margin-top:12px"><div class="s-h"><span>ติดตามป้าย “ช่วงคะแนนติดลบ → แนะนำข้าม”</span>'
               f'{chip(str(nb["n"]) + " ไม้", "acc")}</div><div class="s-kpis">'
               f'<div class="s-kpi"><div class="t">ผลของไม้ที่ขึ้นป้าย</div><div class="v">{nb["w"]}-{nb["l"]}</div>'
               f'<div class="d">ถ้าแทงทุกไม้ {nb["profit"]:+.2f} หน่วย (ถ้าแทงมั่วๆ จะได้ราว {nb["expected"]:+.2f})</div></div>'
               f'<div class="s-kpi"><div class="t">ข้ามตามป้ายแล้วประหยัดได้</div><div class="v {"s-up" if nb["saved"] >= 0 else "s-down"}">{num(nb["saved"], 2, sign=True)}</div>'
               f'<div class="d">หน่วย · z = {nb["z"]:+.2f}</div></div></div>'
               f'<div class="s-note">{e(nb_v)} · นับตั้งแต่เพิ่มป้าย ({q.NEGBAND_START})</div></div>')
+    if sub_:
+        k += (f'<details class="s-fold"><summary>ดูเพิ่มเติม · CLV แยกฝั่ง · กลุ่มลีก · Rule ป้องกัน · ป้ายช่วงคะแนน</summary>'
+              f'<div style="margin-top:8px">{sub_}</div></details>')
     chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
+    try:
+        pc_ = _probe_chapter(history, 2)
+    except Exception:  # noqa
+        pc_ = None
+    if pc_:
+        chs.append(("st-probe", "เทียบระบบ", pc_))
 
     # 2 เส้นทางกำไร
     if len(done) >= 2:
@@ -1227,7 +1326,7 @@ def stats_story(state, history, params):
                      [f"{r['features']['home']} vs {r['features']['away']}\n{r['pick']['label']}\n{_res_word(r['pick_r'])} {r['pick_profit']:+.2f}" for r in last])
         body = card("กำไรสะสมตามลำดับไม้", S.line_chart([("กำไรสะสม", "#2dd4bf", cum)], labels, ends=("ไม้ที่ 1", f"ไม้ที่ {len(done)}"))) + \
             card("กำไร/ขาดทุนต่อไม้ · 40 ไม้ล่าสุด", vb + '<div class="s-note">แท่งเขียว = กำไร · แดง = ขาดทุน · เทา = เจ๊า</div>', dl=.1)
-        chs.append(("st-path", "เส้นทางกำไร", chapter("st-path", 2, "บทที่ 2 · เส้นทางกำไร", "ขึ้นลงอย่างไรระหว่างทาง", lead, body)))
+        chs.append(("st-path", "เส้นทางกำไร", chapter("st-path", len(chs) + 1, f"บทที่ {len(chs) + 1} · เส้นทางกำไร", "ขึ้นลงอย่างไรระหว่างทาง", lead, body)))
 
     # 3 เล่นอะไรได้ผล
     groups = {}
