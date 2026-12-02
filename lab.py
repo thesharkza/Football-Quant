@@ -79,8 +79,8 @@ def _ou(f):
 class _Ctx:
     """ค่าที่คำนวณครั้งเดียวต่อคู่ (EV จากโมเดลสกอร์, ราคาดีสุด, โมเดลฟอร์มทีม)"""
 
-    def __init__(self, f, p, contribs):
-        self.f, self.p, self.c = f, p or {}, contribs or []
+    def __init__(self, f, p, contribs, created=None):
+        self.f, self.p, self.c, self.created = f, p or {}, contribs or [], created
         self._ev = self._val = self._form = None
 
     def ev(self):
@@ -370,6 +370,111 @@ _add(F, "B: ระบบสูง + ตัดสินใจต่ำ → ตา
      lambda x: "OU_UNDER" if _sysm(x) == "OU_OVER" and _ou(x.f) and x.f["ou_c"] >= 3 and _final(x) == "OU_UNDER" else None)
 _add(F, "A': ระบบต่ำ → สวนเป็นสูง", lambda x: "OU_OVER" if _sysm(x) == "OU_UNDER" and _ou(x.f) and x.f["ou_c"] >= 3 else None)
 
+# ---- หลักการ (ไม่อิงผลแพ้ชนะในอดีต): ความไม่สอดคล้องข้ามตลาด, ความเอนเอียงของตลาด, ความเห็นต่างของเจ้ามือ, จังหวะเวลา
+F = "หลักการตลาด (ไม่อิงผลในอดีต)"
+
+
+def _x12_ah(x, th):
+    """ราคา 1X2 บอกค่าน้ำยุติธรรมของแฮนดิแคป -> แทงฝั่งที่ได้น้ำเกินยุติธรรม >= th"""
+    f = x.f
+    fit = q._fit_x12(f, (f["ou_c"] + 0.2) if _ou(f) else 2.6)
+    if not fit:
+        return None
+    M = q._score_grid(*fit)
+    hw, aw = q._mk_waters(f, "HDP_HOME")
+    fh, fa = q._fair_from(M, "hdp", "home", f["line_c"]), q._fair_from(M, "hdp", "away", f["line_c"])
+    if fh is None or fa is None or hw is None:
+        return None
+    eh, ea = hw - fh, aw - fa
+    return ("HDP_HOME" if eh > ea else "HDP_AWAY") if max(eh, ea) >= th else None
+
+
+def _x12_total(x, gap):
+    """ประตูรวมที่ราคา 1X2 บอก (จากโอกาสเสมอ) เทียบเส้นสูง/ต่ำ"""
+    f = x.f
+    if not _ou(f):
+        return None
+    fit = q._fit_x12(f, None)
+    if not fit:
+        return None
+    t = fit[0] + fit[1]
+    return "OU_OVER" if t >= f["ou_c"] + gap else "OU_UNDER" if t <= f["ou_c"] - gap else None
+
+
+def _x12_fav(f):
+    try:
+        x = [float(v) for v in f["x12_cur"]]
+        return x[0] if f["fav"] == "home" else x[2]
+    except Exception:  # noqa
+        return None
+
+
+def _hrs(x):
+    ko = x.f.get("kickoff_th")
+    if not ko:
+        return None
+    try:
+        import datetime as _dt
+        t0 = _dt.datetime.strptime(x.created or q.now_th("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
+        return (_dt.datetime.strptime(str(ko)[:16], "%Y-%m-%d %H:%M") - t0).total_seconds() / 3600
+    except Exception:  # noqa
+        return None
+
+
+def _steam(x):
+    """เรตขยับ + 1X2 ไหลทางเดียวกัน (เงินก้อนใหญ่) -> ฝั่งที่เงินเข้า"""
+    s_, p_ = _sh(x.f), _xp(x.f)
+    if abs(s_) >= .25 and abs(p_) >= 2 and s_ * p_ > 0:
+        return _fav(x.f) if s_ > 0 else _dog(x.f)
+    return None
+
+
+_add(F, "1X2 บอกว่าแฮนดิแคปให้น้ำเกินยุติธรรม ≥ 0.06", lambda x: _x12_ah(x, .06))
+_add(F, "1X2 บอกว่าแฮนดิแคปให้น้ำเกินยุติธรรม ≥ 0.03", lambda x: _x12_ah(x, .03))
+_add(F, "ประตูรวมจาก 1X2 ต่างจากเส้นสูง/ต่ำ ≥ 0.25", lambda x: _x12_total(x, .25))
+_add(F, "ประตูรวมจาก 1X2 ต่างจากเส้นสูง/ต่ำ ≥ 0.5", lambda x: _x12_total(x, .5))
+_add(F, "ต่อหนัก (1X2 ≤ 1.35) → ต่อ (ตลาดมักกดราคาทีมรองโอกาสน้อยเกินจริง)",
+     lambda x: _fav(x.f) if (_x12_fav(x.f) or 9) <= 1.35 else None)
+_add(F, "เจ้ามือเห็นต่างกัน + ราคาดีสุดคุ้ม → แทงเจ้าที่หลุด",
+     lambda x: (lambda k, v: k if v is not None and v > 0 and (x.f.get("hdp_agree") or 1) < .67 else None)(*_argmax(x.val(), MK[:2])), True)
+_add(F, "ตลาดค่าน้ำต่ำ (น้ำรวม ≥ 1.92) + ฝั่งที่โมเดลสกอร์ EV > 0",
+     lambda x: (lambda k, v: k if v is not None and v > 0 and x.f["fav_water_c"] + x.f["dog_water_c"] >= 1.92 else None)(*_argmax(x.ev(), MK[:2])))
+_add(F, "ตามเงินก้อนใหญ่ (เรต + 1X2 ไหลทางเดียวกัน)", _steam)
+_add(F, "ต่อฟอร์มแย่ (≤ 20%) แต่ยังต่อ ≥ 0.5 → ต่อ (คนแทงตามฟอร์มเกินไป)",
+     lambda x: _fav(x.f) if x.f.get("fav_win_rate") is not None and x.f["fav_win_rate"] <= 20 and _fl(x.f) >= .5 else None)
+_add(F, "รองฟอร์มร้อน (≥ 80%) → ต่อ (คนแทงตามฟอร์มเกินไป)",
+     lambda x: _fav(x.f) if (x.f.get("dog_win_rate") or 0) >= 80 else None)
+_add(F, "รองเล่นในบ้าน เรตตื้น (0.25–0.5) → รองเจ้าบ้าน",
+     lambda x: "HDP_HOME" if x.f["fav"] == "away" and .25 <= _fl(x.f) <= .5 else None)
+_add(F, "วิเคราะห์ ≥ 6 ชม. ก่อนเตะ (ราคายังไม่นิ่ง) + ระบบหลักที่เล่น",
+     lambda x: _sysm(x) if not x.p.get("skip") and (_hrs(x) or -1) >= 6 else None)
+_add(F, "วิเคราะห์ ≤ 1 ชม. ก่อนเตะ (ราคานิ่งแล้ว) + ระบบหลักที่เล่น",
+     lambda x: _sysm(x) if not x.p.get("skip") and _hrs(x) is not None and 0 <= _hrs(x) <= 1 else None)
+
+
+def _ensemble(x):
+    v = {}
+    for fn in (lambda: _x12_ah(x, .03), lambda: _x12_total(x, .25), _steam_x(x),
+               lambda: (lambda k, w: k if w is not None and w > 0 else None)(*_argmax(x.ev())),
+               lambda: (lambda k, w: k if w is not None and w >= .02 else None)(*_argmax(x.val()))):
+        try:
+            m = fn()
+        except Exception:  # noqa
+            m = None
+        if m:
+            v[m] = v.get(m, 0) + 1
+    if not v:
+        return None
+    m = max(v, key=v.get)
+    return m if v[m] >= 2 and not v.get(OPP[m]) else None
+
+
+def _steam_x(x):
+    return lambda: _steam(x)
+
+
+_add(F, "หลักการเห็นพ้อง ≥ 2 ข้อ ไม่มีค้าน (1X2-แฮนดิแคป, 1X2-ประตูรวม, เงินก้อนใหญ่, โมเดลสกอร์, ราคาดีสุด)", _ensemble)
+
 # ---- กฎที่ตัดสินตอนราคาปิด (แทงที่ราคาปิด) · fn(clv%, ฝั่งไม้ระบบ) -> "m" (ไม้ระบบ) / "o" (อีกฝั่ง) / None
 CLOSE = [
     ("C01", "รอปิด: แทงไม้ระบบที่ราคาปิด", lambda c, sd: "m"),
@@ -394,9 +499,9 @@ FAMS.append(FAM_CLOSE)
 
 
 # ---------------------------------------------------------------------------- บันทึก / ตัดสินผล
-def lab_picks(f, pick=None, contribs=None):
-    """ไม้ของทุกกฎสำหรับนัดนี้ (เรียกตอนวิเคราะห์) -> {"v", "b": "L001:H,..."}"""
-    x = _Ctx(f, pick, contribs)
+def lab_picks(f, pick=None, contribs=None, created=None):
+    """ไม้ของทุกกฎสำหรับนัดนี้ (เรียกตอนวิเคราะห์ · created = เวลาวิเคราะห์ ถ้าไม่ส่งใช้เวลาปัจจุบัน) -> {"v", "b": "L001:H,..."}"""
+    x = _Ctx(f, pick, contribs, created)
     out = []
     for rid, _, _, fn, _ in RULES:
         try:
@@ -498,7 +603,7 @@ def lab_stats(history):
     return q._hist_memo("lab_stats", history, lambda: _calc(history), LAB_VER)
 
 
-# ผลย้อนหลัง 800 คู่ (17 พ.ย. – 2 ธ.ค. 2026) ตอนทดสอบ: (ไม้, กำไร, z) · กฎตอนราคาปิด: 361 คู่ที่มีราคาปิด
+# ผลย้อนหลัง 800 คู่ (17 พ.ย. – 2 ธ.ค. 2026) ตอนทดสอบ (กฎหลักการ L181–L194 ไม่ได้คิดจากผลนี้): (ไม้, กำไร, z) · กฎตอนราคาปิด: 361 คู่ที่มีราคาปิด
 # ใช้ดูประกอบเท่านั้น (ข้อมูลชุดที่ใช้คิดกฎ จึงดูดีเกินจริง)
 REF = {"C01": (361, 4.1, 0.67), "C02": (91, -5.2, -0.35), "C03": (269, 8.9, 0.95), "C04": (361, -25.5, -0.92),
        "C05": (361, 11.4, 1.06), "C06": (214, -20.7, -1.1), "C07": (214, 11.8, 1.18), "C08": (135, 19.7, 2.02),
@@ -547,4 +652,7 @@ REF = {"C01": (361, 4.1, 0.67), "C02": (91, -5.2, -0.35), "C03": (269, 8.9, 0.95
        "L167": (20, -8.3, -1.7), "L168": (71, 11.3, 1.6), "L169": (12, -3.1, -0.81), "L170": (21, -9.0, -1.8),
        "L171": (167, 6.7, 0.9), "L172": (330, 18.7, 1.58), "L173": (20, -3.6, -0.67), "L174": (19, -2.4, -0.41),
        "L175": (133, -2.9, 0.1), "L176": (142, -4.4, -0.0), "L177": (557, -48.0, -1.35), "L178": (8, 1.8, 0.74),
-       "L179": (1, 1.0, 1.01), "L180": (94, -4.9, -0.21)}
+       "L179": (1, 1.0, 1.01), "L180": (94, -4.9, -0.21), "L181": (135, -1.3, 0.23), "L182": (196, -10.3, -0.34),
+       "L183": (354, -17.5, -0.37), "L184": (85, 1.7, 0.48), "L185": (105, 2.0, 0.52), "L186": (42, -3.2, -0.62),
+       "L187": (49, -0.1, 0.13), "L188": (288, 1.0, 0.58), "L189": (101, -15.7, -1.3), "L190": (72, -6.5, -0.52),
+       "L191": (131, -4.9, -0.09), "L192": (1, 0.7, 0.91), "L193": (60, 7.0, 1.19), "L194": (88, 4.3, 0.73)}

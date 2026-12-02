@@ -4466,7 +4466,7 @@ def analyze_match(m, store):
         pass
     try:                                               # ห้องทดลอง: ไม้ของกฎตายตัวทุกแบบ (เงา ไม่มีผลต่อการฟันธง)
         import lab as _lab
-        pick["lab"] = _lab.lab_picks(f, pick, contribs)
+        pick["lab"] = _lab.lab_picks(f, pick, contribs)          # เวลาวิเคราะห์ = ตอนนี้
     except Exception:  # noqa
         pass
     try:
