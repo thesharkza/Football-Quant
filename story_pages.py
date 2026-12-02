@@ -462,10 +462,18 @@ def _hero(m, f, pick, res=None):
         why_ = fv.get("rule") or (f'นำ {fv.get("lead", 0)} เสียง' if go_ else "ยังไม่มีข้อสรุปชัด")
         votes_ = fv.get("votes") or {}
         vch = ""
-        for m2, nm in sorted(votes_.items(), key=lambda kv: (kv[0] != fv.get("market"), -len(kv[1]))):
+        lead_m = fv.get("market") or max(votes_, key=lambda k: len(votes_[k]), default=None)
+        opp_m = getattr(q, "_PAIR4", {}).get(lead_m)
+        for m2, nm in sorted(votes_.items(), key=lambda kv: (kv[0] != lead_m, kv[0] != opp_m, -len(kv[1]))):
             for n_ in nm:
                 short = n_.split(" (")[0]
-                vch += chip(("✓ " if m2 == fv.get("market") else "✗ ") + short, "ok" if m2 == fv.get("market") else "bad")
+                if m2 == lead_m:
+                    vch += chip("✓ " + short, "ok")
+                elif m2 == opp_m:                        # เสียงค้านจริง = ฝั่งตรงข้ามในตลาดเดียวกัน
+                    vch += chip("✗ " + short, "bad")
+                else:                                    # โหวตตลาดอื่น: ไม่นับเป็นเสียงค้าน
+                    sd_ = q.SIDE_TH.get(q.side_of(f, m2) or "", m2)
+                    vch += f'<span class="s-chip off"{tipattr("โหวตตลาดอื่น · ไม่นับเป็นเสียงค้าน")}>↗ {e(short)}: {e(sd_)}</span>'
         for a_, w_ in fv.get("abstain") or []:
             vch += f'<span class="s-chip off"{tipattr(w_)}>– {e(a_.split(" (")[0])}</span>'
         same_ = go_ and fv.get("market") == pick.get("market")
