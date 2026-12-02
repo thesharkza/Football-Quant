@@ -3753,7 +3753,7 @@ def candidates_for(f, P, store, contribs=None):
 # ตั้งค่าด้วยตัวแปร GITHUB_TOKEN (สิทธิ์ Gists: read/write) และ GIST_ID — ถ้าไม่ตั้ง ระบบทำงานเฉพาะในเครื่องเหมือนเดิม
 # ----------------------------------------------------------------------------
 REMOTE_STATE = {"enabled": False, "ok": None, "error": None, "last": None, "blocked": False, "backend": None, "pull_error": None}
-PULL_TIMEOUT = 300           # วินาที · ดึงทั้งก้อนจาก Google Sheets (เดิม 60: ไม่พอเมื่อประวัติโตถึง ~14 MB)
+PULL_TIMEOUT = 340           # วินาที · ดึงทั้งก้อน (สคริปต์รุ่นเก่า) ใกล้เพดาน 6 นาทีของ Apps Script · รุ่น 3 ดึงทีละหน้าไม่ต้องรอนาน
 PULL_ATTEMPTS = 2
 GIST_FILES = ("state.json", "history.json")
 _PULL_TRIED = set()
@@ -3969,23 +3969,42 @@ def _push_v2(state, history):
     return True
 
 
-PULL_PAGE = 200             # จำนวนนัดต่อหน้า เมื่อสคริปต์ในชีตรองรับ pull_rows (รุ่น 3)
+PULL_PAGE = 100             # จำนวนนัดต่อหน้า เมื่อสคริปต์ในชีตรองรับ pull_rows (รุ่น 3)
+PULL_PAGE_TRIES = 3         # ลองซ้ำต่อหน้า (ไม่เริ่มใหม่ทั้งหมดเมื่อหน้าใดหน้าหนึ่งล้ม)
+
+
+def _timed_call(payload, timeout):
+    """เรียกสคริปต์ในชีต · ล้มเหลว -> RuntimeError ที่บอกคำสั่งและเวลาที่รอ (ไว้แสดงสาเหตุให้ผู้ใช้)"""
+    t0 = time.time()
+    try:
+        return _sheets_call(payload, timeout=timeout)
+    except Exception as e:  # noqa
+        raise RuntimeError(f"{payload.get('action')} ล้มเหลวหลังรอ {time.time() - t0:.0f} วินาที: {_remote_err(e)}") from e
 
 
 def _sheets_pull_paged():
     """ดึงประวัติทีละหน้า (pull_meta + pull_rows) คืน {"state", "history"} · สคริปต์รุ่นเก่า/ไม่มีชีตแถว -> None (ใช้ pull เดิม)"""
     try:
-        meta = _sheets_call({"action": "pull_meta"}, timeout=120)
+        meta = _timed_call({"action": "pull_meta"}, timeout=120)
     except RuntimeError as e:
         if "unknown action" in str(e):
+            REMOTE_STATE["script_ver"] = "old"
             return None
         raise
+    REMOTE_STATE["script_ver"] = "v3"
     rows = meta.get("rows", -1)
     if not isinstance(rows, int) or rows < 0:
         return None                                   # ยังไม่มีชีต _hist_rows (ข้อมูลรุ่นเก่าแบบก้อนเดียว)
     texts, start = [], 0
     while start < rows:
-        page = _sheets_call({"action": "pull_rows", "start": start, "count": PULL_PAGE}, timeout=180)
+        for k in range(PULL_PAGE_TRIES):
+            try:
+                page = _timed_call({"action": "pull_rows", "start": start, "count": PULL_PAGE}, timeout=180)
+                break
+            except RuntimeError:
+                if k + 1 >= PULL_PAGE_TRIES:
+                    raise
+                time.sleep(2)
         texts += page.get("texts") or []
         start += PULL_PAGE
     return {"state": meta.get("state"), "history": [json.loads(t) for t in texts] if rows else None}
@@ -4008,16 +4027,18 @@ def remote_pull():
                 REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"), pull_mode="paged")
                 _sync_baseline(paged["history"], True)
                 return {"state.json": paged["state"], "history.json": paged["history"]}
-            out = _sheets_call({"action": "pull"}, timeout=PULL_TIMEOUT)
+            out = _timed_call({"action": "pull"}, timeout=PULL_TIMEOUT)
             REMOTE_STATE["pull_mode"] = "single"
             REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"))
             _sync_baseline(out.get("history"), out.get("v") == 2)
             return {"state.json": out.get("state"), "history.json": out.get("history")}
         except Exception as e:  # noqa
-            err = _remote_err(e)
+            err = str(e) if isinstance(e, RuntimeError) else _remote_err(e)
             if attempt + 1 < PULL_ATTEMPTS:
                 time.sleep(3)
-    REMOTE_STATE.update(ok=False, error=err, pull_error=f"{err} (ลอง {PULL_ATTEMPTS} ครั้ง · {now_th('%H:%M:%S')})")
+    hint = (" · สคริปต์ในชีตยังเป็นรุ่นเก่า (ดึงทั้งก้อน ~14 MB ในครั้งเดียว) → อัปเดต Code.gs รุ่น 3 แล้ว Deploy เป็น New version"
+            if REMOTE_STATE.get("script_ver") == "old" else "")
+    REMOTE_STATE.update(ok=False, error=err, pull_error=f"{err} (ลอง {PULL_ATTEMPTS} ครั้ง · {now_th('%H:%M:%S')}){hint}")
     return None
 
 
