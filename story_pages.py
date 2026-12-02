@@ -488,7 +488,7 @@ def _hero(m, f, pick, res=None):
     pr_ = pick.get("probe")
     if pr_ is None and hasattr(q, "probe_picks"):
         try:
-            pr_ = q.probe_picks(f)                       # รายงานเก่า: คำนวณให้ดูเทียบ (ไม่นับในสถิติ)
+            pr_ = q.probe_picks(f, pick)                 # รายงานเก่า: คำนวณให้ดูเทียบ (ไม่นับในสถิติ)
         except Exception:  # noqa
             pr_ = None
     probe_html = ""

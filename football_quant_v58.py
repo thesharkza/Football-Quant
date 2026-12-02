@@ -2728,14 +2728,33 @@ PROBES = {   # id: (ชื่อ, ฟังก์ชัน f -> ตลาด ห
                                                else _probe_fav(f) if f["x12_pp"] > 0 else _probe_dog(f)), "337 ไม้ +13.7 z 1.34"),
     "Q6": ("แทงรองทุกคู่ (ตัวเทียบ)", _probe_dog, "800 ไม้ +9.1 z 1.20"),
 }
+# Q7–Q9 (เพิ่ม 2 ธ.ค. 2026 จากการทดสอบโมเดลดักไม้สวน 48 แบบ): ต้องใช้ไม้ของระบบ จึงรับ (f, pick)
+PROBES_PICK = {
+    "Q7": ("ตัดสินใจสุดท้ายขัดกับระบบหลัก -> ตามตัดสินใจสุดท้าย", lambda f, p: _probe_final_vs_sys(f, p), "31 ไม้ +9.6 z 1.87"),
+    "Q8": ("ระบบเลือกต่อ + บอลถ้วย -> สวน (แทงรอง)",
+           lambda f, p: _probe_dog(f) if side_of(f, p.get("market", "")) == "FAV" and league_group(f) == "cup" else None, "80 ไม้ +6.8 z 1.04"),
+    "Q9": ("ระบบเลือกต่อ คะแนน >= 2.5 -> สวน (แทงรอง)",
+           lambda f, p: _probe_dog(f) if side_of(f, p.get("market", "")) == "FAV" and (p.get("strength") or 0) >= 2.5 else None,
+           "196 ไม้ +8.2 z 1.01"),
+}
+PROBES.update({k: v for k, v in PROBES_PICK.items()})
 
 
-def probe_picks(f):
-    """ไม้ของแต่ละกลยุทธ์ทดลองสำหรับนัดนี้ (เก็บราคากลางและราคาดีสุดตอนวิเคราะห์)"""
+def _probe_final_vs_sys(f, p):
+    fv = final_apply(p.get("final"), f) if p.get("final") else None
+    m = (fv or {}).get("market")
+    return m if m and m != p.get("market") and str(m)[:3] in ("HDP", "OU_") else None
+
+
+def probe_picks(f, pick=None):
+    """ไม้ของแต่ละกลยุทธ์ทดลองสำหรับนัดนี้ (เก็บราคากลางและราคาดีสุดตอนวิเคราะห์) · Q ที่ต้องใช้ไม้ของระบบ ข้ามถ้าไม่ส่ง pick"""
     bets = {}
     for pid, (_, fn, _) in PROBES.items():
         try:
-            mk = fn(f)
+            if pid in PROBES_PICK:
+                mk = fn(f, pick) if pick else None
+            else:
+                mk = fn(f)
         except Exception:  # noqa
             mk = None
         if mk:
@@ -4442,7 +4461,7 @@ def analyze_match(m, store):
     except Exception:  # noqa
         pass
     try:                                               # ระบบทดลองเงียบ: บันทึกไม้ของกลยุทธ์ทดลอง (ไม่แสดง ไม่มีผลต่อการฟันธง)
-        pick["probe"] = probe_picks(f)
+        pick["probe"] = probe_picks(f, pick)
     except Exception:  # noqa
         pass
     try:
