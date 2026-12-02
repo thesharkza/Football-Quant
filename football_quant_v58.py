@@ -4059,6 +4059,11 @@ def remote_push(state, history):
         return False
     if be == "gist":
         return _gist_push(state, history)
+    if REMOTE_STATE.get("cloud_n") is None and not REMOTE_STATE.get("fresh_ok"):   # ยังไม่รู้ว่าชีตมีอะไร -> ห้ามส่ง (อาจเขียนทับ)
+        REMOTE_STATE.update(ok=False, blocked=True,
+                            pull_error=REMOTE_STATE.get("pull_error") or "ยังดึงข้อมูลจากชีตไม่สำเร็จในรอบนี้ · กด “ลองดึงข้อมูลอีกครั้ง”",
+                            error="ไม่ซิงก์: ยังไม่ได้ดึงข้อมูลจากชีตในรอบนี้ จึงไม่รู้ว่าบนชีตมีอะไร (กันเขียนทับ)")
+        return False
     cn = REMOTE_STATE.get("cloud_n") or 0
     if cn >= 20 and len(history or []) < 0.8 * cn:      # ในเครื่องน้อยกว่าบนชีตชัดเจน -> ห้ามส่ง (กันข้อมูลบนชีตหาย)
         REMOTE_STATE.update(ok=False, blocked=True,
@@ -4148,6 +4153,10 @@ class Store:
                 for c in r.get("contribs", []):
                     if c.get("rule") in ren:
                         c["rule"] = ren[c["rule"]]
+        if remote_backend() and key_ not in _PULL_TRIED:  # มีไฟล์ในเครื่องอยู่แล้ว (อาจว่าง/เก่า) -> ยังต้องดึงจากชีตครั้งแรกของรอบนี้ แล้วรวมกัน
+            _PULL_TRIED.add(key_)
+            if not self.pull_remote():
+                REMOTE_STATE["blocked"] = True
 
     def _migrate(self):
         """V5.8 -> V5.9: R17 เดิม (Coupled Steam) -> R27
