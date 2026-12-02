@@ -195,6 +195,32 @@ STORY_CSS = """
 .s-al.mixbox .mx.cb { grid-template-columns:minmax(0,1fr) auto; }
 .s-al.mixbox .d b { color:var(--text); }
 .s-al .h { font-size:13px; line-height:20px; font-weight:600; }
+.s-pick .s-votes { justify-content:center; margin-top:10px; gap:6px; }
+.s-pick .s-votes .s-chip { font-size:12px; }
+.s-sysline { margin-top:8px; font-size:13px; line-height:20px; color:var(--text-2); text-align:center; }
+.s-pick .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:end; margin-top:12px; }
+.s-pick .row .s-statline .v { font-size:20px; white-space:nowrap; }
+.s-pick .row .s-statline { padding:8px 10px; background:var(--surface-2); border-radius:10px; align-items:center; text-align:center; }
+.s-sysline b { color:var(--text); }
+.s-probe { margin-top:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;
+  padding:8px 10px; border:1px dashed var(--border-strong); border-radius:10px; font-size:12px; }
+.s-probe .t { color:var(--text-3); font-weight:600; letter-spacing:.04em; }
+.s-fold { margin-top:14px; text-align:left; border-top:1px solid var(--border); padding-top:10px; }
+.s-fold > summary { cursor:pointer; list-style:none; font-size:13px; color:var(--accent); font-weight:600;
+  padding:6px 0; user-select:none; }
+.s-fold > summary::-webkit-details-marker { display:none; }
+.s-fold > summary::before { content:"▸ "; }
+.s-fold[open] > summary::before { content:"▾ "; }
+.s-fold .sc { margin-top:8px; }
+.s-cmp { display:flex; flex-direction:column; gap:8px; }
+.s-cmprow { padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--surface-2); }
+.s-cmprow.main { border-color:var(--accent-line); background:var(--surface); }
+.s-cmprow .nm { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:14px; font-weight:600; color:var(--text); }
+.s-cmprow .sub { font-size:12px; color:var(--text-3); margin-top:2px; }
+.s-cmprow .nums { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px; font-size:13px; color:var(--text-2);
+  font-family:"IBM Plex Mono", ui-monospace, monospace; }
+.s-cmprow .pg { height:4px; border-radius:2px; background:var(--border); margin-top:8px; overflow:hidden; }
+.s-cmprow .pg i { display:block; height:100%%; background:var(--accent); }
 .s-al.red .h, .s-al.red li { color:var(--neg); }
 .s-al.yel .h, .s-al.yel li { color:var(--warn); }
 .s-al ul { margin:2px 0 0; padding-left:18px; }
