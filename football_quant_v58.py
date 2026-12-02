@@ -2672,6 +2672,112 @@ def final_apply(fv, f=None):
     return out
 
 
+# ----------------------------------------------------------------------------
+# ระบบทดลองเงียบ (probe): กลยุทธ์ที่ทดสอบย้อนหลังแล้ว "น่าจับตา" แต่ยังพิสูจน์ไม่ได้ (เสี่ยงจำอดีต)
+# บันทึกไม้ของแต่ละกลยุทธ์ไว้ในรายการตอนวิเคราะห์ (ก่อนเตะ) เพื่อนับผลไปข้างหน้าเท่านั้น
+# ไม่แสดงบนการ์ด ไม่มีผลต่อการฟันธง/ข้าม/ตัดสินใจสุดท้าย · นิยามถูกแช่แข็งตาม PROBE_VER ห้ามแก้ย้อนหลัง
+# (ถ้าจะเปลี่ยนนิยาม ให้เพิ่มรุ่นใหม่ ผลรุ่นเดิมยังนับแยกตามรุ่น)
+# ----------------------------------------------------------------------------
+PROBE_VER = 1
+PROBE_FROM = "2026-12-02 00:00"
+PROBE_EV_MIN = 0.02
+
+
+def _probe_fav(f):
+    return f["fav_hdp"]
+
+
+def _probe_dog(f):
+    return f["dog_hdp"]
+
+
+def _probe_ev(f):
+    """ตลาดที่โมเดลสกอร์ (ฟิตจาก 1X2+HDP+OU พร้อมกัน) ให้ EV ที่ราคากลางสูงสุด ถ้าเกิน PROBE_EV_MIN"""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    sm = f.get("score_model") or score_model(f)
+    if not sm or sm.get("lh") is None:
+        return None
+    M = np.asarray(_score_grid(sm["lh"], sm["la"]), float)
+    M = M / M.sum()
+    best = None
+    for mk in ("HDP_HOME", "HDP_AWAY", "OU_OVER", "OU_UNDER"):
+        if mk.startswith("OU") and not f.get("has_ou"):
+            continue
+        w, _ = _mk_waters(f, mk)
+        if w is None:
+            continue
+        if mk.startswith("HDP"):
+            ev = _ev_line(M, "hdp", "home" if mk == "HDP_HOME" else "away", f["line_c"], w)[0]
+        else:
+            ev = _ev_line(M, "ou", "over" if mk == "OU_OVER" else "under", f["ou_c"], w)[0]
+        if best is None or ev > best[1]:
+            best = (mk, ev)
+    return best[0] if best and best[1] > PROBE_EV_MIN else None
+
+
+PROBES = {   # id: (ชื่อ, ฟังก์ชัน f -> ตลาด หรือ None, ผลทดสอบย้อนหลัง 800 คู่ที่เป็นเหตุให้จับตา)
+    "Q1": ("ยักษ์ปลอม -> แทงรอง", lambda f: _probe_dog(f) if f.get("false_giant") else None, "95 ไม้ +16.7 z 2.06"),
+    "Q2": ("โมเดลสกอร์ EV > 2% -> ตลาดนั้น", _probe_ev, "28 ไม้ +9.5 z 1.93"),
+    "Q3": ("บอลถ้วย -> แทงรอง", lambda f: _probe_dog(f) if league_group(f) == "cup" else None, "200 ไม้ +15.3 z 1.54"),
+    "Q4": ("มูลค่าทีมใกล้กัน (< 1.5 เท่า) -> แทงรอง",
+           lambda f: _probe_dog(f) if (f.get("value_ratio") or 0) and float(f["value_ratio"]) < 1.5 else None, "279 ไม้ +15.7 z 1.48"),
+    "Q5": ("ตาม 1X2 ที่ไหล >= 3pp", lambda f: (None if abs(f.get("x12_pp") or 0) < 3
+                                               else _probe_fav(f) if f["x12_pp"] > 0 else _probe_dog(f)), "337 ไม้ +13.7 z 1.34"),
+    "Q6": ("แทงรองทุกคู่ (ตัวเทียบ)", _probe_dog, "800 ไม้ +9.1 z 1.20"),
+}
+
+
+def probe_picks(f):
+    """ไม้ของแต่ละกลยุทธ์ทดลองสำหรับนัดนี้ (เก็บราคากลางและราคาดีสุดตอนวิเคราะห์)"""
+    bets = {}
+    for pid, (_, fn, _) in PROBES.items():
+        try:
+            mk = fn(f)
+        except Exception:  # noqa
+            mk = None
+        if mk:
+            w, wo = _mk_waters(f, mk)
+            bp = ((f.get("best_price") or {}).get(mk) or {}).get("price")
+            bets[pid] = {"m": mk, "w": w, "wo": wo, "wb": bp if isinstance(bp, (int, float)) and bp >= (w or 0) else w}
+    return {"ver": PROBE_VER, "bets": bets}
+
+
+def probe_stats(history):
+    """ผลไปข้างหน้าของกลยุทธ์ทดลอง (เฉพาะรายการที่บันทึกไม้ไว้ตอนวิเคราะห์ รุ่นปัจจุบัน ตั้งแต่ PROBE_FROM)
+    คืน {id: {name, why, n, w, l, profit, expected, z, profit_best, clv_n, clv}}"""
+    items = {k: [] for k in PROBES}
+    best = {k: 0.0 for k in PROBES}
+    clv = {k: [] for k in PROBES}
+    for r in history:
+        pr = (r.get("pick") or {}).get("probe") or {}
+        if (r.get("status") != "settled" or not r.get("score") or pr.get("ver") != PROBE_VER
+                or str(r.get("created", "")) < PROBE_FROM):
+            continue
+        try:
+            out = settle_all(r, *r["score"])
+        except Exception:  # noqa
+            continue
+        c = r.get("clv") or {}
+        cv = {(r.get("pick") or {}).get("market"): c.get("clv"), **(c.get("alt") or {})}
+        for pid, b in (pr.get("bets") or {}).items():
+            if pid not in items or b.get("m") not in out or b.get("w") is None or b.get("wo") is None:
+                continue
+            hv = out[b["m"]][1]
+            items[pid].append((hv, b["w"], b["wo"]))
+            best[pid] += profit(hv, b.get("wb") or b["w"])
+            if cv.get(b["m"]) is not None:
+                clv[pid].append(cv[b["m"]])
+    res = {}
+    for pid, (name, _, why) in PROBES.items():
+        s = _vs_noskill(items[pid])
+        res[pid] = {"name": name, "why": why, **s, "profit_best": best[pid],
+                    "clv_n": len(clv[pid]), "clv": (sum(clv[pid]) / len(clv[pid])) if clv[pid] else None}
+    return res
+
+
 def final_progress(history):
     """สถานะการเก็บผลของตัดสินใจสุดท้ายรุ่นปัจจุบัน (ตั้งแต่ FINAL_FROM): ทำไมแถว "หลังเริ่มทดลอง" ยังมีไม้น้อย/ว่าง
     คืน {"since", "new", "pending", "settled", "bet", "skip", "old_settled"}
@@ -4294,6 +4400,10 @@ def analyze_match(m, store):
             x = sr[sd]
             pick["side_rec"] = {"side": sd, "side_th": SIDE_TH[sd], "n": x["n"], "w": x["w"], "l": x["l"],
                                 "profit": round(x["profit"], 2), "z": round(x["z"], 2)}
+    except Exception:  # noqa
+        pass
+    try:                                               # ระบบทดลองเงียบ: บันทึกไม้ของกลยุทธ์ทดลอง (ไม่แสดง ไม่มีผลต่อการฟันธง)
+        pick["probe"] = probe_picks(f)
     except Exception:  # noqa
         pass
     try:
