@@ -3180,6 +3180,8 @@ def clv_judge(store):
     hold = _unlock_hold(store)
     changes = []
     for rid, e in life.items():
+        if e.get("kind") == "guard":                   # Rule ป้องกัน ตัดสินด้วย guard_judge (เกณฑ์ต่างกัน)
+            continue
         s_ = _mean_z(mp.get(rid) or [])
         e["clv"] = {"n": s_["n"], "mean": round(s_["mean"], 4), "z": round(s_["z"], 2)}
         if e.get("status") != "shadow":
@@ -3474,6 +3476,206 @@ def clv_by_side(history):
         out[k] = {s_: _mean_z(v) for s_, v in d.items()}
         out[k]["dog_fav"] = _diff_z(d["DOG"], d["FAV"])
         out[k]["under_over"] = _diff_z(d["UNDER"], d["OVER"])
+    return out
+
+
+# ----------------------------------------------------------------------------
+# กลุ่มลีก: ชื่อลีกสม่ำเสมอ + 4 กลุ่ม (ข้อมูลรายลีกยังน้อยเกินแยก: 423 ลีก มากสุด 34 นัด)
+# ----------------------------------------------------------------------------
+LEAGUE_GROUPS = {"senior": "ลีกผู้ใหญ่", "cup": "บอลถ้วย/กระชับมิตร", "women": "หญิง/ลีกรอง", "youth": "เยาวชน/ทีมสำรอง"}
+_LG_SUFFIX = re.compile(r"\s*-\s*(league( round| phase)?|regular season|apertura|clausura|championship round|relegation round)\b.*$", re.I)
+
+
+def league_name_norm(name):
+    """ชื่อลีกแบบเดียวกัน เช่น Brazilian Serie A - League -> Brazilian Serie A"""
+    return _LG_SUFFIX.sub("", str(name or "").strip()).strip() or str(name or "").strip()
+
+
+def league_group(f):
+    """กลุ่มลีกของนัด (จากชื่อลีก + ข้อมูลบริบท): senior / cup / women / youth"""
+    s = str(f.get("league") or "").lower()
+    if "women" in s or "female" in s or "feminin" in s or f.get("women_regional"):
+        return "women"
+    if re.search(r"\bu1\d|\bu2\d|youth|reserve|\bii\b|\bb team|primavera|academy", s):
+        return "youth"
+    if (re.search(r"cup|champions|europa|conference|libertadores|sudamericana|\bafc\b|\bcaf\b|copa|trophy|shield|friendly|qualif|nations league", s)
+            or f.get("ctx_type") in ("cup", "playoff")):
+        return "cup"
+    return "senior"
+
+
+def league_group_stats(history):
+    """ผลไม้ที่ระบบหลักเล่นจริง (แฮนดิแคป/สูงต่ำ) แยกกลุ่มลีก: {กลุ่ม: {all: _vs_noskill, clv: {n,mean,z}, sides: {ฝั่ง: _vs_noskill}, leagues}}"""
+    def calc():
+        it = {g: [] for g in LEAGUE_GROUPS}
+        sides = {g: {s_: [] for s_ in SIDES4} for g in LEAGUE_GROUPS}
+        clv = {g: [] for g in LEAGUE_GROUPS}
+        lgs = {g: set() for g in LEAGUE_GROUPS}
+        for r in history:
+            p, f = r.get("pick") or {}, r.get("features") or {}
+            mk = str(p.get("market", ""))
+            if r.get("status") != "settled" or not r.get("score") or p.get("skip") or mk[:2] not in ("HD", "OU"):
+                continue
+            g = league_group(f)
+            lgs[g].add(league_name_norm(f.get("league")))
+            o = settle_all(r, *r["score"])
+            wm, wo = _mk_waters(f, mk)
+            if mk in o and wm and wo:
+                t = (o[mk][1], wm, wo)
+                it[g].append(t)
+                sd = side_of(f, mk)
+                if sd:
+                    sides[g][sd].append(t)
+            if r.get("clv") and not clv_suspect(r):
+                clv[g].append(r["clv"]["clv"])
+        return {g: {"all": _vs_noskill(it[g]), "clv": _mean_z(clv[g]), "leagues": len(lgs[g]),
+                    "sides": {s_: _vs_noskill(v) for s_, v in sides[g].items()}} for g in LEAGUE_GROUPS}
+    return _hist_memo("league_group_stats", history, calc)
+
+
+# ----------------------------------------------------------------------------
+# Rule ป้องกันที่ระบบเรียนรู้เอง: "ไม้ที่ระบบเลือก (ฝั่ง) + เงื่อนไข" ที่แพ้มากกว่าการแทงแบบไม่มีฝีมือชัดเจน -> ข้าม (ไม่กลับฝั่ง)
+# ค้นพบจากผลในอดีต · ตัดสินจากไม้ใหม่หลังสร้างเท่านั้น · เปิดใช้เมื่อผู้ใช้อนุมัติ
+# ----------------------------------------------------------------------------
+GUARD_MIN_N = 30          # ค้นพบ: รูปแบบต้องมีไม้ของระบบอย่างน้อยเท่านี้
+GUARD_DISC_Z = -2.0       # ค้นพบ: แพ้มากกว่าการแทงไม่มีฝีมือชัดเจน (เข้มเพราะค้นหลายชุด)
+GUARD_MAX_COMBO = 2
+GUARD_MAX_NEW = 5
+GUARD_MAX_LIVE = 30
+GUARD_JUDGE_N = 30        # ตัดสิน: ไม้ใหม่หลังสร้าง (ที่จบแล้ว) อย่างน้อยเท่านี้
+GUARD_JUDGE_Z = -1.645    # ผ่าน: ไม้ที่จะถูกข้ามยังแพ้มากกว่าการแทงไม่มีฝีมือชัดเจน
+GUARD_JUDGE_CLV_N = 10    # และ CLV ติดลบจากไม้ที่มีราคาปิดอย่างน้อยเท่านี้
+GUARD_JUDGE_MAX = 80      # ครบเท่านี้แล้วยังไม่ผ่าน -> ถอด
+GUARD_EXCLUDE = {"home_dog", "hdp:stable", "x12:flat"}
+
+
+def _guard_conds(f):
+    return sorted({t for t in (f.get("tags") or []) if t not in GUARD_EXCLUDE} | {"lg:" + league_group(f)})
+
+
+def _guard_item(r):
+    """(ฝั่งของไม้ที่ระบบเลือก, เงื่อนไข, ผลสำหรับ _vs_noskill) หรือ None"""
+    p, f = r.get("pick") or {}, r.get("features") or {}
+    mk = str(p.get("market", ""))
+    if mk[:2] not in ("HD", "OU") or r.get("status") != "settled" or not r.get("score"):
+        return None
+    sd = side_of(f, mk)
+    o = settle_all(r, *r["score"])
+    wm, wo = _mk_waters(f, mk)
+    if not sd or mk not in o or not (wm and wo):
+        return None
+    return sd, _guard_conds(f), (o[mk][1], wm, wo)
+
+
+def guard_text(g):
+    th = {"FAV": "ระบบเลือกทีมต่อ", "DOG": "ระบบเลือกทีมรอง", "OVER": "ระบบเลือกสูง", "UNDER": "ระบบเลือกต่ำ"}
+    cn = [("กลุ่ม " + LEAGUE_GROUPS.get(c[3:], c[3:])) if c.startswith("lg:") else c for c in g["conds"]]
+    return f"{th.get(g['side'], g['side'])} + {' + '.join(cn)} → ข้าม"
+
+
+def guard_matches(g, f, pick):
+    mk = str((pick or {}).get("market", ""))
+    return mk[:2] in ("HD", "OU") and side_of(f, mk) == g["side"] and set(g["conds"]) <= set(_guard_conds(f))
+
+
+def discover_guards(store):
+    """ค้นหา Rule ป้องกันใหม่จากไม้ที่ระบบเลือกในอดีต (รวมไม้ข้าม) คืนรายการที่สร้างใหม่"""
+    S = store.state
+    guards = S.setdefault("guard_rules", [])
+    life = S.setdefault("lifecycle", {})
+    items = [x for x in (_guard_item(r) for r in store.history) if x]
+    if len(items) < GUARD_MIN_N:
+        return []
+    cover = {}
+    for _, conds, _ in items:
+        for c in conds:
+            cover[c] = cover.get(c, 0) + 1
+    universal = {c for c, n in cover.items() if n / len(items) >= 0.85}
+    acc = {}
+    for sd, conds, t in items:
+        cs = [c for c in conds if c not in universal]
+        for k in range(1, GUARD_MAX_COMBO + 1):
+            for combo in itertools.combinations(cs, k):
+                acc.setdefault((sd, combo), []).append(t)
+    existing = {(g["side"], tuple(g["conds"])) for g in guards}
+    alive = sum(1 for g in guards if (life.get(g["id"]) or {}).get("status") != "retired")
+    cands = []
+    for (sd, combo), its in acc.items():
+        if len(its) < GUARD_MIN_N or (sd, combo) in existing:
+            continue
+        x = _vs_noskill(its)
+        if x["z"] <= GUARD_DISC_Z and x["profit"] < 0:
+            cands.append((x["z"], len(combo), sd, combo, x))
+    cands.sort(key=lambda c: (c[0], c[1]))
+    new, sigs = [], set()
+    for z, _, sd, combo, x in cands:
+        if len(new) >= GUARD_MAX_NEW or alive + len(new) >= GUARD_MAX_LIVE:
+            break
+        if any(g["side"] == sd and set(g["conds"]) <= set(combo) for g in guards + new):
+            continue                                   # มีรูปแบบที่กว้างกว่าครอบอยู่แล้ว
+        sig = (sd, x["n"], round(x["profit"], 2))
+        if sig in sigs:
+            continue
+        sigs.add(sig)
+        gid = "P%03d" % (S.setdefault("meta", {}).get("next_guard", 1))
+        S["meta"]["next_guard"] = S["meta"].get("next_guard", 1) + 1
+        g = {"id": gid, "side": sd, "conds": list(combo), "n": x["n"], "w": x["w"], "l": x["l"],
+             "profit": round(x["profit"], 2), "z": round(x["z"], 2), "created": now_th("%Y-%m-%d %H:%M")}
+        new.append(g)
+        life[gid] = {"kind": "guard", "status": "shadow", "n": 0, "w": 0, "l": 0, "res": [], "since": 0,
+                     "reason": "เริ่มติดตามผลกับไม้ใหม่ (เงา: ยังไม่ข้ามจริง)"}
+    guards.extend(new)
+    return new
+
+
+def guard_oos(history, g):
+    """ผลนอกกลุ่มตัวอย่างของ Rule ป้องกัน: ไม้ที่ระบบเลือกหลังสร้าง Rule และตรงรูปแบบ -> {n,w,l,profit,z, clv: {n,mean,z}}"""
+    its, clv = [], []
+    for r in history:
+        if str(r.get("created", "")) <= g["created"] or not guard_matches(g, r.get("features") or {}, r.get("pick")):
+            continue
+        x = _guard_item(r)
+        if x:
+            its.append(x[2])
+        if r.get("clv") and not clv_suspect(r):
+            clv.append(r["clv"]["clv"])
+    return {**_vs_noskill(its), "clv": _mean_z(clv)}
+
+
+def guard_judge(store):
+    """ตัดสิน Rule ป้องกันเงาจากไม้ใหม่หลังสร้าง: ผ่าน -> "พร้อมใช้" (รออนุมัติเสมอ) · ไม่ผ่าน -> ถอด · คืนรายการที่เปลี่ยน"""
+    life = store.state.get("lifecycle") or {}
+    changes = []
+    for g in store.state.get("guard_rules") or []:
+        e = life.get(g["id"])
+        if not e:
+            continue
+        x = guard_oos(store.history, g)
+        e.update(n=x["n"], w=x["w"], l=x["l"], oos={k: (round(v, 3) if isinstance(v, float) else v) for k, v in x.items() if k != "clv"},
+                 clv={"n": x["clv"]["n"], "mean": round(x["clv"]["mean"], 4), "z": round(x["clv"]["z"], 2)})
+        if e.get("status") != "shadow":
+            continue
+        txt = f"ไม้ใหม่ {x['n']} ไม้ {x['w']}-{x['l']} กำไร {x['profit']:+.2f} (z {x['z']:+.2f}) · CLV {x['clv']['mean'] * 100:+.2f}% ({x['clv']['n']} ไม้)"
+        ok = (x["n"] >= GUARD_JUDGE_N and x["z"] <= GUARD_JUDGE_Z and x["profit"] < 0
+              and x["clv"]["n"] >= GUARD_JUDGE_CLV_N and x["clv"]["mean"] < 0)
+        if ok and not e.get("ready"):
+            e.update(ready=True, reason="ผ่านเกณฑ์: ไม้ที่จะถูกข้ามยังแพ้ชัดเจน · " + txt + " — รออนุมัติ")
+            changes.append((g["id"], "shadow", "พร้อมใช้", e["reason"]))
+        elif not ok and x["n"] >= GUARD_JUDGE_N and (x["z"] >= 0 or x["n"] >= GUARD_JUDGE_MAX):
+            e.pop("ready", None)
+            e.update(status="retired", reason=("ไม้ใหม่ไม่ได้แพ้มากกว่าปกติ · " if x["z"] >= 0 else f"ครบ {GUARD_JUDGE_MAX} ไม้ยังไม่ผ่าน · ") + txt)
+            changes.append((g["id"], "shadow", "retired", e["reason"]))
+    return changes
+
+
+def guard_hits_learned(state, f, pick):
+    """Rule ป้องกันที่ตรงกับไม้นี้ -> [(id, สถานะ, ข้อความ)] (ไม่นับที่ถอดแล้ว)"""
+    life = state.get("lifecycle") or {}
+    out = []
+    for g in state.get("guard_rules") or []:
+        stt = (life.get(g["id"]) or {}).get("status", "shadow")
+        if stt != "retired" and guard_matches(g, f, pick):
+            out.append((g["id"], stt, guard_text(g)))
     return out
 
 
@@ -3943,6 +4145,15 @@ def analyze_match(m, store):
     f, contribs, pick = analyze_features(m, build_features(m, store.params), store)
     gate_check(store, f, pick)
     pick["logic"] = logic_fp(store.params, store.state)   # ลายนิ้วมือ logic: ใช้แบ่งช่วงประเมินด้วย CLV
+    try:                                               # Rule ป้องกันที่ระบบเรียนรู้เอง: เงา = แสดงเท่านั้น · ใช้งาน (ผู้ใช้อนุมัติ) = ข้าม
+        lg_ = guard_hits_learned(store.state, f, pick)
+        pick["lguards"] = [{"id": a, "status": b, "text": c} for a, b, c in lg_]
+        act_ = [x for x in lg_ if x[1] == "active"]
+        if act_ and not pick.get("skip"):
+            pick["skip"] = True
+            pick.setdefault("skip_reasons", []).append("Rule ป้องกัน " + " · ".join(f"{a}: {c}" for a, _, c in act_))
+    except Exception:  # noqa
+        pass
     try:
         hits = guard_hits(f, pick)
         if hits:
@@ -6265,6 +6476,11 @@ def do_settle(store, rec, hg, ag):
     rec["life_changes"] = lifecycle_update(store, rec["features"], outcomes)
     rec["life_changes"] += clv_judge(store)
     new = discover_rules(store, verbose=False)
+    try:
+        rec["life_changes"] += guard_judge(store)
+        discover_guards(store)
+    except Exception:  # noqa
+        pass
     store.state["meta"]["settled"] = store.state["meta"].get("settled", 0) + 1
     rec["settle_seq"] = store.state["meta"]["settled"]
     rec["settled_at"] = now_th("%Y-%m-%d %H:%M")
@@ -6351,6 +6567,10 @@ def rebuild_learning(store):
         else:
             del store.inc_stats
     clv_judge(store)                                   # ตัดสิน Rule เงาด้วย CLV จากประวัติทั้งหมด (ราคาปิดไม่ขึ้นกับลำดับการใส่ผล)
+    try:
+        guard_judge(store)
+    except Exception:  # noqa
+        pass
     return len(recs)
 
 

@@ -354,6 +354,12 @@ def _hero(m, f, pick, res=None):
         old_ = "" if new_ else '<br><span style="opacity:.75">(โหวตแบบเดิม: แหล่งเดียวกันนับได้หลายเสียง)</span>'
         v6_box = (f'<div class="s-al v6"><div class="h">ตัดสินใจสุดท้าย ({"แหล่งละ 1 เสียง" if new_ else "รวมทุกสูตร"} · ทดลอง)</div>'
                   f'<div class="d">{head_}{rows_v}{rows_a}{old_}</div></div>') + v6_box
+    lgd = pick.get("lguards") or []
+    if lgd:
+        st_th = {"active": "ใช้งาน → ข้ามจริง", "shadow": "เงา: ยังไม่ข้ามจริง"}
+        v6_box += ('<div class="s-al v6"><div class="h">Rule ป้องกัน (ระบบเรียนรู้เอง)</div><div class="d">'
+                   + "<br>".join(f'{e(x["id"])} · {e(x["text"])} <span class="s-mut">({e(st_th.get(x["status"], x["status"]))})</span>' for x in lgd)
+                   + '</div></div>')
     pt = pick.get("price")
     if pt is None and "price" not in pick and hasattr(q, "price_tag"):
         try:
@@ -1048,6 +1054,56 @@ def _side_clv_card(history):
             'CLV ที่ราคากลาง · ตัดสินใจสุดท้ายนับทุกรุ่นที่บันทึกไว้ และไม่นับไม้ที่เลือกตลาดอื่นจากระบบหลัก (ไม่มีราคาปิด)</div></div>')
 
 
+def _league_card(history):
+    """ผลแยกกลุ่มลีก (ไม้ที่ระบบหลักเล่นจริง)"""
+    if not hasattr(q, "league_group_stats"):
+        return ""
+    lg = q.league_group_stats(history)
+    if not any(v["all"]["n"] for v in lg.values()):
+        return ""
+    th = {"FAV": "ต่อ", "DOG": "รอง", "OVER": "สูง", "UNDER": "ต่ำ"}
+    rows = ""
+    for g, v in lg.items():
+        a, c = v["all"], v["clv"]
+        if not a["n"]:
+            continue
+        sides = " · ".join(f'{th[s_]} {x["profit"]:+.1f}/{x["n"]}' for s_, x in v["sides"].items() if x["n"])
+        rows += (f'<div class="s-kv"><span><b>{e(q.LEAGUE_GROUPS[g])}</b> <span class="s-mut s-xs">{v["leagues"]} ลีก</span>'
+                 f'<div class="s-xs s-mut">{e(sides)}</div></span><span class="s-sm" style="text-align:right">'
+                 f'<b class="{"s-up" if a["profit"] >= 0 else "s-down"}">{a["profit"]:+.1f}</b> / {a["n"]} ไม้ (z {a["z"]:+.2f})<br>'
+                 f'<span class="s-mut s-xs">CLV ' + (f'{c["mean"] * 100:+.2f}% ({c["n"]} ไม้)' if c["n"] else "–") + '</span></span></div>')
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลแยกกลุ่มลีก</span></div>{rows}'
+            '<div class="s-note">ข้อมูลรายลีกยังน้อยเกินแยก (ส่วนใหญ่ลีกละไม่กี่นัด) จึงรวมเป็น 4 กลุ่ม · ตลาดเล็กราคามักหยาบกว่าลีกใหญ่ · '
+            'z ต้อง ≥ 2 หรือ ≤ −2 ถึงถือว่าต่างจริง · ใช้ดูประกอบ ยังไม่มีผลต่อการฟันธง</div></div>')
+
+
+def _guard_card(state, history):
+    """Rule ป้องกันที่ระบบเรียนรู้เอง: ผลในอดีต (ที่ใช้ค้นหา) และผลกับไม้ใหม่ (ใช้ตัดสิน)"""
+    gs = state.get("guard_rules") or []
+    if not gs:
+        return ""
+    life = state.get("lifecycle") or {}
+    th = {"active": ("ใช้งาน · ข้ามจริง", "ok"), "shadow": ("เงา · ติดตามผล", "off"), "retired": ("ถอดแล้ว", "bad")}
+    rows = ""
+    for g in sorted(gs, key=lambda g: ({"active": 0, "shadow": 1, "retired": 2}.get((life.get(g["id"]) or {}).get("status", "shadow"), 3), g["id"])):
+        e_ = life.get(g["id"]) or {}
+        stt = e_.get("status", "shadow")
+        lab, kind = th.get(stt, (stt, "off"))
+        if stt == "shadow" and e_.get("ready"):
+            lab, kind = "พร้อมใช้ · รออนุมัติ", "warn"
+        o = e_.get("oos") or {}
+        cv = e_.get("clv") or {}
+        oos = (f'ไม้ใหม่ {o.get("n", 0)}/{q.GUARD_JUDGE_N} · {o.get("w", 0)}-{o.get("l", 0)} {o.get("profit", 0):+.1f} (z {o.get("z", 0):+.2f})'
+               + (f' · CLV {cv["mean"] * 100:+.2f}% ({cv["n"]})' if cv.get("n") else ""))
+        rows += (f'<div class="s-kv"><span><b>{e(g["id"])}</b> {chip(lab, kind)}<div class="s-sm">{e(q.guard_text(g))}</div>'
+                 f'<div class="s-xs s-mut">ในอดีต {g["n"]} ไม้ {g["w"]}-{g["l"]} {g["profit"]:+.1f} (z {g["z"]:+.2f}) · {e(oos)}</div></span></div>')
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>Rule ป้องกัน (ระบบเรียนรู้เอง)</span>'
+            f'{chip(str(len(gs)) + " ข้อ", "acc")}</div>{rows}'
+            f'<div class="s-note">ค้นจากไม้ที่ระบบเลือกในอดีตที่แพ้มากกว่าการแทงแบบไม่มีฝีมือชัดเจน · ทำได้แค่ “ข้าม” ไม่กลับฝั่ง · '
+            f'ตัดสินจากไม้ใหม่หลังสร้างเท่านั้น: ครบ {q.GUARD_JUDGE_N} ไม้ แพ้ชัดเจน (z ≤ {q.GUARD_JUDGE_Z}) และ CLV ติดลบ = พร้อมใช้ (รออนุมัติ) · '
+            f'ไม้ใหม่ไม่ได้แพ้มากกว่าปกติ หรือครบ {q.GUARD_JUDGE_MAX} ไม้ยังไม่ผ่าน = ถอด</div></div>')
+
+
 def _eval_card(state, history, params):
     """การ์ดช่วงประเมิน logic: ไม่แก้ logic จนกว่าไม้ที่มีราคาปิดจะครบ แล้วตัดสินด้วย CLV"""
     if not hasattr(q, "eval_status"):
@@ -1136,7 +1192,7 @@ def stats_story(state, history, params):
                          + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ ใช้ “คิวราคาปิด” ในแท็บบันทึกผล" if low_ else "") + '</div>')
         lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
-    k = clv_html + _eval_card(state, history, params) + _side_clv_card(history) + k
+    k = clv_html + _eval_card(state, history, params) + _side_clv_card(history) + _league_card(history) + _guard_card(state, history) + k
     nb = q.negband_status(history)
     if nb["n"]:
         nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
@@ -1338,7 +1394,8 @@ def lifecycle_chapter(state, params, n, cid="st-life"):
             lr = learned[rid]
             desc = f'{" + ".join(lr["tags"])} → {q.ROLE_TH[lr["role"]]}'
         else:
-            desc = q.RULE_NAMES.get(rid, rid)
+            g_ = next((g for g in state.get("guard_rules") or [] if g["id"] == rid), None) if x.get("kind") == "guard" else None
+            desc = q.guard_text(g_) if g_ else q.RULE_NAMES.get(rid, rid)
         cv = x.get("clv") or {}
         if clv_mode:
             prog = min(1.0, cv.get("n", 0) / max(params["clv_judge_min_n"], 1))

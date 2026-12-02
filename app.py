@@ -1322,7 +1322,8 @@ with tab3:
             for k in act_rules:
                 pw_, pl_ = (lc0_[k].get("post") or [0, 0])
                 cv_ = lc0_[k].get("clv") or {}
-                rows_ar.append([k, q.RULE_NAMES.get(k, ""), "คุณอนุมัติ" if k in apv_ else "ระบบเปิดเอง",
+                g_ = next((g for g in store.state.get("guard_rules") or [] if g["id"] == k), None)
+                rows_ar.append([k, q.guard_text(g_) if g_ else q.RULE_NAMES.get(k, ""), "คุณอนุมัติ" if k in apv_ else "ระบบเปิดเอง",
                                 f"{pw_}-{pl_}" + (f" ({pw_ / (pw_ + pl_):.0%})" if pw_ + pl_ else ""),
                                 f"{cv_['mean'] * 100:+.2f}% ({cv_['n']} ไม้, z {cv_['z']:+.2f})" if cv_.get("n") else "ยังไม่มี"])
             st.markdown(html_table(["Rule", "ชื่อ", "ที่มา", "ผลหลังเปิดใช้ (ชนะ %)", "CLV"], rows_ar), unsafe_allow_html=True)
@@ -1337,7 +1338,30 @@ with tab3:
                 store.save()
                 st.success("ถอนแล้ว: " + ", ".join(rv_sel) + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้ (ช่วงประเมิน logic จะเริ่มใหม่)")
                 cloud_warn()
-        ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "shadow" and v.get("ready"))
+        g_ready = [g for g in store.state.get("guard_rules") or []
+                   if (store.state.get("lifecycle") or {}).get(g["id"], {}).get("status") == "shadow"
+                   and (store.state.get("lifecycle") or {}).get(g["id"], {}).get("ready")]
+        if g_ready:
+            st.markdown("**อนุมัติ Rule ป้องกัน (ระบบเรียนรู้เอง)** · เปิดใช้แล้ว ไม้ที่ตรงรูปแบบจะถูก “ข้าม”")
+            lcg_ = store.state["lifecycle"]
+            st.markdown(html_table(["Rule", "รูปแบบ", "ในอดีต", "ไม้ใหม่ (ใช้ตัดสิน)", "CLV ไม้ใหม่"],
+                                   [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {g['profit']:+.1f} (z {g['z']:+.2f})",
+                                     f"{lcg_[g['id']].get('oos', {}).get('n', 0)} ไม้ {lcg_[g['id']].get('oos', {}).get('profit', 0):+.1f} "
+                                     f"(z {lcg_[g['id']].get('oos', {}).get('z', 0):+.2f})",
+                                     f"{lcg_[g['id']].get('clv', {}).get('mean', 0) * 100:+.2f}% ({lcg_[g['id']].get('clv', {}).get('n', 0)})"]
+                                    for g in g_ready]), unsafe_allow_html=True)
+            gsel_ = st.multiselect("เลือก Rule ป้องกันที่จะเปิดใช้", [g["id"] for g in g_ready], key="cfg_gappr",
+                                   format_func=lambda k: f"{k} {next(q.guard_text(g) for g in g_ready if g['id'] == k)}")
+            gok_ = st.checkbox("ยืนยัน: ไม้ที่ตรงรูปแบบจะถูกข้าม (มีผลต่อการฟันธง)", key="cfg_gappr_ok")
+            _lock_hint()
+            if st.button("เปิดใช้ Rule ป้องกันที่เลือก", disabled=LOCK_ or not (gsel_ and gok_), key="cfg_gappr_go"):
+                for k_ in gsel_:
+                    q.approve_rule(store, k_)
+                store.save()
+                st.success("เปิดใช้แล้ว: " + ", ".join(gsel_))
+                cloud_warn()
+        ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items()
+                        if v.get("status") == "shadow" and v.get("ready") and v.get("kind") != "guard")
         st.markdown("**อนุมัติ Rule ที่ผ่านเกณฑ์**")
         if not ready_:
             st.caption("ยังไม่มี Rule เงาที่ผ่านเกณฑ์ · เมื่อมี จะขึ้นที่นี่ให้อนุมัติทีละข้อ (Rule ที่อนุมัติแล้วจะมีผลต่อการฟันธงนัดถัดไป)")
