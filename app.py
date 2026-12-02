@@ -556,6 +556,13 @@ if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
     _b1.error("ยังดึงข้อมูลจาก Google Sheets ไม่สำเร็จ · ข้อมูลที่เห็นอาจว่างหรือไม่ครบ และการบันทึกยังไม่ถูกส่งขึ้นชีต "
               "(ข้อมูลในชีตปลอดภัย) · กดลองใหม่ได้ อาจใช้เวลาหลายนาทีเพราะข้อมูลใหญ่"
               + (f" · สาเหตุล่าสุด: {q.REMOTE_STATE.get('pull_error')}" if q.REMOTE_STATE.get("pull_error") else ""))
+    if q.REMOTE_STATE.get("empty_cloud"):
+        st.warning("ชีตที่สคริปต์เชื่อมอยู่ไม่มีข้อมูลเลย ทั้งที่ควรมีประวัติ · ส่วนใหญ่เกิดจาก SHEET_ID ใน Apps Script ไม่ตรงกับไฟล์ชีตของคุณ "
+                   "(รหัสยาวในลิงก์ docs.google.com/spreadsheets/d/<รหัส>/edit) · แก้แล้ว Deploy → Manage deployments → New version แล้วกดลองดึงข้อมูลอีกครั้ง")
+        if st.checkbox("ชีตนี้เป็นชีตใหม่จริง ไม่มีข้อมูลเดิม (เริ่มใช้งานจากศูนย์)", key="fresh_ok"):
+            if st.button("ยืนยันเริ่มใช้งานกับชีตว่าง", key="fresh_go"):
+                q.REMOTE_STATE.update(blocked=False, empty_cloud=False, fresh_ok=True, pull_error=None)
+                st.rerun()
     if _b2.button("ลองดึงข้อมูลอีกครั้ง", key="pull_retry", use_container_width=True):
         with st.spinner("กำลังดึงข้อมูลจาก Google Sheets ..."):
             _ok = page_store().pull_remote()

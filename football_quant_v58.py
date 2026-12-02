@@ -3960,6 +3960,9 @@ def _push_v2(state, history):
             raise
         count = out.get("count")
     _SYNC["v2"] = True
+    if count is not None and count > len(cur):         # ชีตมีมากกว่าในเครื่อง -> ห้ามเขียนใหม่ทั้งหมด (ข้อมูลบนชีตจะหาย)
+        _SYNC["hashes"] = None
+        raise RuntimeError(f"ไม่เขียนทับ: บนชีตมี {count} นัด มากกว่าในแอป ({len(cur)} นัด) · กด “ลองดึงข้อมูลอีกครั้ง” ให้ข้อมูลในแอปครบก่อน")
     if count is not None and count != len(cur):        # จำนวนแถวไม่ตรง (เช่น เพิ่งอัปเดตสคริปต์) -> เขียนใหม่ทั้งหมดทันที
         if not reset:
             _SYNC["hashes"] = None
@@ -4024,12 +4027,14 @@ def remote_pull():
         try:
             paged = _sheets_pull_paged()                  # สคริปต์รุ่น 3: ดึงทีละหน้า · รุ่นเก่า -> None แล้วใช้ pull แบบเดิม
             if paged is not None:
-                REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"), pull_mode="paged")
+                REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"), pull_mode="paged",
+                                    cloud_n=len(paged["history"] or []))
                 _sync_baseline(paged["history"], True)
                 return {"state.json": paged["state"], "history.json": paged["history"]}
             out = _timed_call({"action": "pull"}, timeout=PULL_TIMEOUT)
             REMOTE_STATE["pull_mode"] = "single"
-            REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"))
+            REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"),
+                                cloud_n=len(out.get("history") or []) if isinstance(out.get("history"), list) else 0)
             _sync_baseline(out.get("history"), out.get("v") == 2)
             return {"state.json": out.get("state"), "history.json": out.get("history")}
         except Exception as e:  # noqa
@@ -4054,6 +4059,12 @@ def remote_push(state, history):
         return False
     if be == "gist":
         return _gist_push(state, history)
+    cn = REMOTE_STATE.get("cloud_n") or 0
+    if cn >= 20 and len(history or []) < 0.8 * cn:      # ในเครื่องน้อยกว่าบนชีตชัดเจน -> ห้ามส่ง (กันข้อมูลบนชีตหาย)
+        REMOTE_STATE.update(ok=False, blocked=True,
+                            pull_error=f"กันข้อมูลหาย: ในแอปมี {len(history or [])} นัด แต่บนชีตมี {cn} นัด จึงไม่ส่งขึ้นชีต · กด “ลองดึงข้อมูลอีกครั้ง”",
+                            error=f"ไม่ซิงก์: ในแอปมี {len(history or [])} นัด น้อยกว่าบนชีต ({cn} นัด) · กันข้อมูลบนชีตหาย")
+        return False
     try:
         if _SYNC["v2"] is not False and _push_v2(state, history):
             REMOTE_STATE.update(ok=True, error=None, last=now_th("%H:%M:%S"))
@@ -4091,6 +4102,20 @@ def merge_local_history(cloud, local):
     return out, used
 
 
+def _flag_empty_cloud(data_):
+    """ชีตตอบว่าไม่มีข้อมูลเลย -> ถือว่าผิดปกติ (เช่น SHEET_ID ใน Code.gs ชี้ไปไฟล์อื่น) ล็อกการซิงก์ไว้จนผู้ใช้ยืนยันว่าเป็นชีตใหม่จริง
+    คืน True ถ้าล็อก"""
+    if data_ is None or REMOTE_STATE.get("fresh_ok"):
+        return False
+    st_, hi = _valid_remote(data_)
+    if st_ is None and hi is None:
+        REMOTE_STATE.update(blocked=True, empty_cloud=True, ok=False,
+                            pull_error="สคริปต์ในชีตตอบว่าไม่มีข้อมูลเลย · ตรวจว่า SHEET_ID ใน Code.gs ตรงกับไฟล์ชีตของคุณ (รหัสในลิงก์ของชีต) แล้ว Deploy เป็น New version")
+        return True
+    REMOTE_STATE["empty_cloud"] = False
+    return False
+
+
 class Store:
     def __init__(self, d):
         self.dir = d
@@ -4103,6 +4128,7 @@ class Store:
             _PULL_TRIED.add(key_)
             data_ = remote_pull()
             REMOTE_STATE["blocked"] = data_ is None          # ดึงไม่สำเร็จ -> ห้าม push ทับจนกว่าจะดึงสำเร็จ
+            _flag_empty_cloud(data_)
             st_, hi = _valid_remote(data_)
             for path, obj in ((self.state_p, st_), (self.hist_p, hi)):
                 if obj is not None:
@@ -4163,9 +4189,11 @@ class Store:
             return False
         was_blocked = REMOTE_STATE.get("blocked")
         REMOTE_STATE["blocked"] = False
+        if _flag_empty_cloud(data_):
+            return False                                    # ชีตว่างเปล่า -> น่าจะต่อผิดชีต (ล็อกไว้จนผู้ใช้ยืนยัน)
         st_, hi = _valid_remote(data_)
         if st_ is None and hi is None:
-            return True                                     # คลาวด์ว่างเปล่า (เริ่มต้นใหม่) ไม่ใช่ความผิดพลาด
+            return True
         if st_ is not None:
             self.state = st_
         merged = 0
