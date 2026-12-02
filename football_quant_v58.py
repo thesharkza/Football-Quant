@@ -3547,10 +3547,12 @@ GUARD_JUDGE_Z = -1.645    # ผ่าน: ไม้ที่จะถูกข�
 GUARD_JUDGE_CLV_N = 10    # และ CLV ติดลบจากไม้ที่มีราคาปิดอย่างน้อยเท่านี้
 GUARD_JUDGE_MAX = 80      # ครบเท่านี้แล้วยังไม่ผ่าน -> ถอด
 GUARD_EXCLUDE = {"home_dog", "hdp:stable", "x12:flat"}
+GUARD_OVERLAP = 0.8       # ข้อใหม่ที่ทับนัดกับข้อเดิม >= 80% (ของชุดที่เล็กกว่า) ถือว่าซ้ำ ไม่สร้าง
 
 
 def _guard_conds(f):
-    return sorted({t for t in (f.get("tags") or []) if t not in GUARD_EXCLUDE} | {"lg:" + league_group(f)})
+    # ไม่ใช้ป้าย ctx:* (ประเภทรายการ) เพราะซ้ำกับกลุ่มลีก lg:* (เช่น ctx:cup + lg:cup = ข้อมูลเดียวกัน)
+    return sorted({t for t in (f.get("tags") or []) if t not in GUARD_EXCLUDE and not t.startswith("ctx:")} | {"lg:" + league_group(f)})
 
 
 def _guard_item(r):
@@ -3607,12 +3609,23 @@ def discover_guards(store):
         if x["z"] <= GUARD_DISC_Z and x["profit"] < 0:
             cands.append((x["z"], len(combo), sd, combo, x))
     cands.sort(key=lambda c: (c[0], c[1]))
+    recs = [(r, x) for r, x in ((r, _guard_item(r)) for r in store.history) if x]
+
+    def match_ids(sd, conds):
+        cs = set(conds)
+        return {r["id"] for r, (s_, c_, _) in recs if s_ == sd and cs <= set(c_)}
+    keep = [g for g in guards if (life.get(g["id"]) or {}).get("status") != "retired"]
+    kept_sets = [(g["side"], match_ids(g["side"], g["conds"])) for g in keep]
     new, sigs = [], set()
     for z, _, sd, combo, x in cands:
         if len(new) >= GUARD_MAX_NEW or alive + len(new) >= GUARD_MAX_LIVE:
             break
         if any(g["side"] == sd and set(g["conds"]) <= set(combo) for g in guards + new):
             continue                                   # มีรูปแบบที่กว้างกว่าครอบอยู่แล้ว
+        ids_ = match_ids(sd, combo)
+        if any(s0 == sd and ids_ and len(ids_ & k0) >= GUARD_OVERLAP * min(len(ids_), len(k0)) for s0, k0 in kept_sets):
+            continue                                   # ครอบคลุมนัดเดียวกับ Rule ป้องกันที่มีอยู่เกือบทั้งหมด -> ซ้ำ
+        kept_sets.append((sd, ids_))
         sig = (sd, x["n"], round(x["profit"], 2))
         if sig in sigs:
             continue
@@ -3644,11 +3657,18 @@ def guard_oos(history, g):
 
 def guard_judge(store):
     """ตัดสิน Rule ป้องกันเงาจากไม้ใหม่หลังสร้าง: ผ่าน -> "พร้อมใช้" (รออนุมัติเสมอ) · ไม่ผ่าน -> ถอด · คืนรายการที่เปลี่ยน"""
-    life = store.state.get("lifecycle") or {}
+    life = store.state.setdefault("lifecycle", {})
+    approved = set(store.params.get("approved_rules") or [])
     changes = []
     for g in store.state.get("guard_rules") or []:
         e = life.get(g["id"])
-        if not e:
+        if not e:                                      # สถานะหาย (เช่น คำนวณสถานะ Rule ใหม่ทั้งหมดในรุ่นก่อน) -> สร้างคืน
+            e = life[g["id"]] = {"kind": "guard", "status": "active" if g["id"] in approved else "shadow", "n": 0, "w": 0, "l": 0,
+                                 "res": [], "since": 0, "reason": "สร้างสถานะคืน (เดิมหายไปตอนคำนวณสถานะ Rule ใหม่)"}
+        if e.get("status") != "retired" and any(str(c).startswith("ctx:") for c in g["conds"]):
+            e.pop("ready", None)                       # ป้าย ctx:* เลิกใช้แล้ว (ซ้ำกับกลุ่มลีก) -> รูปแบบนี้จะไม่ตรงกับนัดใดอีก
+            e.update(status="retired", reason="ใช้ป้าย ctx:* ซึ่งเลิกใช้แล้ว (ซ้ำกับกลุ่มลีก lg:*) · รูปแบบนี้จะไม่ตรงกับนัดใดอีก")
+            changes.append((g["id"], "shadow", "retired", e["reason"]))
             continue
         x = guard_oos(store.history, g)
         e.update(n=x["n"], w=x["w"], l=x["l"], oos={k: (round(v, 3) if isinstance(v, float) else v) for k, v in x.items() if k != "clv"},
@@ -6615,7 +6635,8 @@ def rebuild_learning(store):
         S["shadow_weights"] = dict(DEFAULT_WEIGHTS)
     S["rule_stats"] = {}
     S["learned_rules"] = []
-    S["lifecycle"] = {}
+    keep_guards = {k: v for k, v in (S.get("lifecycle") or {}).items() if v.get("kind") == "guard"}   # Rule ป้องกันตัดสินจากไม้ใหม่ ไม่ขึ้นกับการคำนวณใหม่
+    S["lifecycle"] = dict(keep_guards)
     meta = S.setdefault("meta", {})
     meta["next_learned"], meta["settled"] = 1, 0
     order = sorted(((r.get("settle_seq", -1), i, r) for i, r in enumerate(store.history) if r.get("status") == "settled"),
