@@ -2628,10 +2628,14 @@ def user_rule_cut(f, u):
 #   และ "ฝั่งรอง/ต่ำ" ที่โหวตตามระบบหลักทุกครั้งที่เป็นฝั่งรอง) -> 6 แหล่ง: ระบบหลัก · ลายนิ้วมือ · ตาราง v6 · กลุ่มส่วนผสม · กฎของคุณ · ป้ายราคา
 #   แหล่งที่ไม่ผ่านตัวกรองของตัวเอง "งดออกเสียง" (ไม่โหวตค้าน) และแสดงเหตุผลบนการ์ด
 # รุ่น 1 (≥4 จากโหวตซ้ำ): ทดสอบแบบไม่รู้อนาคต (เริ่มคู่ที่ 400) 391 ไม้ +21.7 · FINAL_MIN = 3 ของรุ่น 2 ยังไม่เคยทดสอบ เก็บผลจริงตั้งแต่ FINAL_FROM
+# รุ่น 4 (2 ธ.ค. 2026 · ผู้ใช้กำหนด): ระบบหลัก "ไม่นับเป็นเสียง" — แหล่งอื่นหลายแหล่งสร้างจากไม้ของระบบหลัก (เช่น สวนไม้ระบบ)
+#   ถ้านับระบบหลักด้วยจะกลายเป็นเสียงค้านอัตโนมัติทุกครั้งที่แหล่งอื่นสวน · ระบบหลักยังแสดงบนการ์ดไว้เทียบ
+#   โหวตรุ่น 2–3 ที่บันทึกไว้ตัดสินใหม่ได้โดยตัดเสียงระบบหลักออก
 FINAL_MIN = 3                  # มีแหล่งค้าน: ต้องนำ (เห็นด้วย − ค้าน) >= 3
 FINAL_MIN_UNOPPOSED = 2        # ไม่มีแหล่งค้าน: ต้องมีเสียงเห็นด้วย >= 2 (ผู้ใช้กำหนด 1 ธ.ค. 2026 · ทดสอบ 142 นัดไม่รู้อนาคตยังแยกจากดวงไม่ได้)
-FINAL_VER = 3                  # รุ่น 3 = เกณฑ์ใหม่ · วิธีโหวตเหมือนรุ่น 2 จึงคิดเกณฑ์ใหม่จากเสียงที่บันทึกไว้ได้
-FINAL_VOTE_VERS = (2, 3)       # รุ่นที่วิธีโหวตเข้ากันได้ (นับรวมในผลจริงโดยตัดสินใหม่ด้วยเกณฑ์ปัจจุบัน)
+FINAL_VER = 4                  # รุ่น 4 = ไม่นับระบบหลัก · รุ่น 3 = เกณฑ์ใหม่ · วิธีโหวตเหมือนรุ่น 2 จึงคิดใหม่จากเสียงที่บันทึกไว้ได้
+FINAL_VOTE_VERS = (2, 3, 4)
+FINAL_NO_VOTE = ("ระบบหลัก",)  # แหล่งที่แสดงเพื่อเทียบแต่ไม่นับเสียง       # รุ่นที่วิธีโหวตเข้ากันได้ (นับรวมในผลจริงโดยตัดสินใหม่ด้วยเกณฑ์ปัจจุบัน)
 FINAL_FROM = "2026-12-01 19:00"
 _PAIR4 = {"HDP_HOME": "HDP_AWAY", "HDP_AWAY": "HDP_HOME", "OU_OVER": "OU_UNDER", "OU_UNDER": "OU_OVER"}
 
@@ -2660,8 +2664,16 @@ def final_apply(fv, f=None):
     """ตัดสินโหวตที่บันทึกไว้ใหม่ด้วยเกณฑ์ปัจจุบัน (เฉพาะรุ่นที่วิธีโหวตเข้ากันได้) · รุ่นอื่นคืนค่าเดิม"""
     if not fv or fv.get("ver") not in FINAL_VOTE_VERS:
         return fv
-    m, lead, F, A, txt = final_decide(fv.get("votes") or {})
-    out = dict(fv, market=m, lead=lead, n_for=F, n_against=A, rule=txt, ver=FINAL_VER, vote_ver=fv.get("vote_ver", fv.get("ver")))
+    votes, ab = {}, list(fv.get("abstain") or [])
+    for m2, names in (fv.get("votes") or {}).items():
+        keep = [n for n in names if n not in FINAL_NO_VOTE]
+        for n in names:
+            if n in FINAL_NO_VOTE and not any(a and a[0] == n for a in ab):
+                ab.insert(0, (n, "ไม่นับเสียง (แสดงไว้เทียบ)"))
+        if keep:
+            votes[m2] = keep
+    m, lead, F, A, txt = final_decide(votes)
+    out = dict(fv, votes=votes, abstain=ab, market=m, lead=lead, n_for=F, n_against=A, rule=txt, ver=FINAL_VER, vote_ver=fv.get("vote_ver", fv.get("ver")))
     if m and f:
         try:
             out["label"] = pick_label(None, f, m)[1]
@@ -2866,10 +2878,7 @@ def final_votes(f, pick):
     mk = str(pick.get("market", "")).replace("X12_", "HDP_")
     V, A = [], []
     if mk in _PAIR4:
-        if pick.get("skip"):
-            A.append(("ระบบหลัก", "ระบบข้ามไม้นี้"))
-        else:
-            V.append(("ระบบหลัก", mk))
+        A.append(("ระบบหลัก", "ไม่นับเสียง (แสดงไว้เทียบ)" + (" · ระบบข้ามไม้นี้" if pick.get("skip") else "")))
         fp, fl = pick.get("fp") or {}, pick.get("fpl") or {}
         src = next(((nm, pr) for nm, pr in (("ลายนิ้วมือ", fp.get("pred")), ("ลายนิ้วมือ (แบบหลวม)", fl.get("pred")),
                                             ("ลายนิ้วมือ (หลวม ไม่ใช้ไลน์)", (fl.get("nl") or {}).get("pred"))) if pr), None)
@@ -2886,7 +2895,7 @@ def final_votes(f, pick):
         except Exception:  # noqa
             A.append(("ตาราง v6", "คำนวณไม่ได้"))
     else:
-        A.append(("ระบบหลัก", "ไม้ 1X2 ไม่ร่วมโหวต"))
+        A.append(("ระบบหลัก", "ไม่นับเสียง (แสดงไว้เทียบ) · ไม้ 1X2"))
     g = pick.get("grp") or {}
     if g.get("market") in _PAIR4:
         why = list(g["cut"] if "cut" in g else grp_filter(f, pick)) or []
