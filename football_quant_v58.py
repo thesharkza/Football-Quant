@@ -3969,6 +3969,28 @@ def _push_v2(state, history):
     return True
 
 
+PULL_PAGE = 200             # จำนวนนัดต่อหน้า เมื่อสคริปต์ในชีตรองรับ pull_rows (รุ่น 3)
+
+
+def _sheets_pull_paged():
+    """ดึงประวัติทีละหน้า (pull_meta + pull_rows) คืน {"state", "history"} · สคริปต์รุ่นเก่า/ไม่มีชีตแถว -> None (ใช้ pull เดิม)"""
+    try:
+        meta = _sheets_call({"action": "pull_meta"}, timeout=120)
+    except RuntimeError as e:
+        if "unknown action" in str(e):
+            return None
+        raise
+    rows = meta.get("rows", -1)
+    if not isinstance(rows, int) or rows < 0:
+        return None                                   # ยังไม่มีชีต _hist_rows (ข้อมูลรุ่นเก่าแบบก้อนเดียว)
+    texts, start = [], 0
+    while start < rows:
+        page = _sheets_call({"action": "pull_rows", "start": start, "count": PULL_PAGE}, timeout=180)
+        texts += page.get("texts") or []
+        start += PULL_PAGE
+    return {"state": meta.get("state"), "history": [json.loads(t) for t in texts] if rows else None}
+
+
 def remote_pull():
     """ดึง state/history จากที่เก็บถาวร คืน dict {ชื่อไฟล์: ข้อมูล} หรือ None ถ้าไม่ได้ตั้งค่า/ล้มเหลว"""
     be = remote_backend()
@@ -3981,7 +4003,13 @@ def remote_pull():
     err = None
     for attempt in range(PULL_ATTEMPTS):              # ประวัติใหญ่ขึ้นเรื่อยๆ (~14 MB) สคริปต์ในชีตตอบช้า -> รอนานขึ้นและลองซ้ำ
         try:
+            paged = _sheets_pull_paged()                  # สคริปต์รุ่น 3: ดึงทีละหน้า · รุ่นเก่า -> None แล้วใช้ pull แบบเดิม
+            if paged is not None:
+                REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"), pull_mode="paged")
+                _sync_baseline(paged["history"], True)
+                return {"state.json": paged["state"], "history.json": paged["history"]}
             out = _sheets_call({"action": "pull"}, timeout=PULL_TIMEOUT)
+            REMOTE_STATE["pull_mode"] = "single"
             REMOTE_STATE.update(ok=True, error=None, pull_error=None, last=now_th("%H:%M:%S"))
             _sync_baseline(out.get("history"), out.get("v") == 2)
             return {"state.json": out.get("state"), "history.json": out.get("history")}
