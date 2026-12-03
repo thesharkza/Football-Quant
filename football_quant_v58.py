@@ -1756,6 +1756,89 @@ def clv_suspect(rec, c=None):
     return None
 
 
+CLV_LEAN_FLAT = 0.005      # |CLV| < 0.5% = ราคาแทบไม่ขยับ ไม่นับว่าเข้าข้างฝั่งไหน
+CLV_LEAN_STRONG = 0.03     # |CLV| >= 3% = ไหลแรง
+
+
+def _mk_name(f, mk):
+    """ชื่อฝั่งแบบสั้น: 'ต่ำ' / 'สูง' / 'ทีมต่อ Felgueiras U23' / 'ทีมรอง Uniao Leiria U23'"""
+    sd = SIDE_TH.get(side_of(f, mk) or "", mk)
+    if str(mk).startswith("HDP"):
+        return f"{sd} {f.get('home') if mk == 'HDP_HOME' else f.get('away')}"
+    return sd
+
+
+def clv_lean(rec, c=None):
+    """หลังใส่ราคาปิด: ราคาปิด "เข้าข้าง" ฝั่งไหนของตลาดที่ระบบเลือก และตรง/สวนกับระบบหลักและตัดสินใจสุดท้ายไหม
+    CLV > 0 = ราคาไหลมาทางไม้ระบบ (ตลาดให้ฝั่งนี้มีโอกาสมากขึ้น) · CLV < 0 = ไหลไปอีกฝั่ง · คืน dict หรือ None"""
+    c = c or rec.get("clv") or {}
+    f, pk = rec.get("features") or {}, rec.get("pick") or {}
+    mk = pk.get("market", "")
+    if c.get("clv") is None or mk not in _OPP_MK:
+        return None
+    v = float(c["clv"])
+    opp = _OPP_MK[mk]
+    a, b = c.get("w_mine"), c.get("w_other")
+    p_mine = None
+    if a and b:
+        im, io = 1 / (1 + float(a)), 1 / (1 + float(b))
+        p_mine = im / (im + io)
+    out = {"clv": v, "market": None, "name": None, "strength": "แทบไม่ขยับ", "p_mine": p_mine,
+           "sys": mk, "sys_name": _mk_name(f, mk), "opp_name": _mk_name(f, opp), "sys_rel": None,
+           "final": None, "final_name": None, "final_rel": None, "suspect": clv_suspect(rec, c)}
+    if abs(v) >= CLV_LEAN_FLAT:
+        lm = mk if v > 0 else opp
+        out.update(market=lm, name=_mk_name(f, lm),
+                   strength="ไหลแรง" if abs(v) >= CLV_LEAN_STRONG else "ไหลเล็กน้อย",
+                   sys_rel="ตรง" if lm == mk else "สวน")
+    fv = final_apply(pk.get("final"), f) if pk.get("final") else None
+    fm = (fv or {}).get("market")
+    if fm:
+        out.update(final=fm, final_name=_mk_name(f, fm))
+        if fm not in (mk, opp):
+            out["final_rel"] = "คนละตลาด"
+        elif out["market"]:
+            out["final_rel"] = "ตรง" if fm == out["market"] else "สวน"
+    return out
+
+
+def clv_lean_track(history):
+    return _hist_memo("clv_lean_track", history, lambda: _clv_lean_track_calc(history), None)
+
+
+def _clv_lean_track_calc(history):
+    """ผลจริงของ "ตามฝั่งที่ราคาปิดเข้าข้าง" vs "สวน" (แทงที่ราคาปิด ตัดสินที่เรตปิด) · ไม่นับราคาปิดที่น่าสงสัย
+    คืน {"follow": _vs_noskill, "fade": _vs_noskill, "follow_strong": ..., "fade_strong": ...}"""
+    acc = {k: [] for k in ("follow", "fade", "follow_strong", "fade_strong")}
+    for r in history:
+        c = r.get("clv") or {}
+        mk = (r.get("pick") or {}).get("market", "")
+        if r.get("status") != "settled" or not r.get("score") or c.get("clv") is None or mk not in _OPP_MK:
+            continue
+        if clv_suspect(r) or abs(c["clv"]) < CLV_LEAN_FLAT:
+            continue
+        try:
+            hg, ag = r["score"]
+            L, wm, wo = float(c["line"]), float(c["w_mine"]), float(c["w_other"])
+            if mk.startswith("HDP"):
+                hl = L if mk == "HDP_HOME" else -L
+                me, ot = ("home", "away") if mk == "HDP_HOME" else ("away", "home")
+                hm, ho = halves_hdp(me, hl, hg, ag), halves_hdp(ot, hl, hg, ag)
+            else:
+                me, ot = ("over", "under") if mk == "OU_OVER" else ("under", "over")
+                hm, ho = halves_ou(me, L, hg, ag), halves_ou(ot, L, hg, ag)
+        except Exception:  # noqa
+            continue
+        mine, other = (hm, wm, wo), (ho, wo, wm)
+        fol, fad = (mine, other) if c["clv"] > 0 else (other, mine)
+        acc["follow"].append(fol)
+        acc["fade"].append(fad)
+        if abs(c["clv"]) >= CLV_LEAN_STRONG:
+            acc["follow_strong"].append(fol)
+            acc["fade_strong"].append(fad)
+    return {k: _vs_noskill(v) for k, v in acc.items()}
+
+
 NEGBAND_START = "2026-11-21 23:17"     # วันที่เพิ่มป้าย "ช่วงคะแนนติดลบ -> แนะนำข้าม"
 
 

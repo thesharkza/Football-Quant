@@ -769,6 +769,47 @@ def _dlg_close():
     _dlg_clear()
 
 
+def clv_lean_view(store_, rec, c=None):
+    """หลังใส่ราคาปิด: บอกว่าราคาปิดเข้าข้างฝั่งไหน และตรง/สวนกับระบบหลักและตัดสินใจสุดท้าย + ผลจริงของการตามฝั่งนั้น"""
+    try:
+        ln = q.clv_lean(rec, c)
+    except Exception:  # noqa
+        ln = None
+    if not ln:
+        return
+    if ln["suspect"]:
+        st.caption(f"ยังสรุปฝั่งไม่ได้ เพราะราคาปิดน่าสงสัย ({ln['suspect']})")
+        return
+    v = ln["clv"] * 100
+    if ln["market"]:
+        head = f"🧭 ราคาปิดเข้าข้าง **{ln['name']}** · {ln['strength']} (CLV {v:+.1f}%)"
+    else:
+        head = f"🧭 ราคาปิดแทบไม่ขยับ (CLV {v:+.1f}%) · ไม่เข้าข้างฝั่งไหนชัด"
+    rel_ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง"}
+    lines = [head]
+    if ln["market"]:
+        lines.append(f"- ระบบหลัก ({ln['sys_name']}{' · ข้าม' if rec['pick'].get('skip') else ''}): {rel_ic[ln['sys_rel']]}")
+    if ln["final"]:
+        if ln["final_rel"] == "คนละตลาด":
+            lines.append(f"- ตัดสินใจสุดท้าย ({ln['final_name']}): อยู่คนละตลาดกับราคาปิดที่กรอก จึงเทียบไม่ได้")
+        elif ln["final_rel"]:
+            lines.append(f"- ตัดสินใจสุดท้าย ({ln['final_name']}): {rel_ic[ln['final_rel']]}")
+    elif rec["pick"].get("final"):
+        lines.append("- ตัดสินใจสุดท้าย: ข้ามคู่นี้")
+    rel = ln["final_rel"] if ln["final_rel"] in rel_ic else ln["sys_rel"]
+    (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    try:
+        tr = q.clv_lean_track(store_.history)
+        fo, fa = tr["follow"], tr["fade"]
+        if fo["n"]:
+            st.caption(f"ผลจริงที่ผ่านมา (แทงที่ราคาปิด · {fo['n']} คู่): ตามฝั่งที่ราคาปิดเข้าข้าง {fo['profit']:+.1f} หน่วย (z {fo['z']:+.2f}) · "
+                       f"สวน {fa['profit']:+.1f} หน่วย (z {fa['z']:+.2f}) · "
+                       + ("ยังไม่ต่างจากดวง (|z| < 2) ใช้ประกอบความมั่นใจเท่านั้น ไม่ใช่สัญญาณให้ตาม"
+                          if abs(fo["z"]) < 2 else "ต่างจากดวงแล้ว แต่ควรดูต่ออีกระยะ"))
+    except Exception:  # noqa
+        pass
+
+
 def clv_panel(store_, rec, kp=""):
     """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)"""
     rid, fe = rec["id"], rec["features"]
@@ -787,6 +828,7 @@ def clv_panel(store_, rec, kp=""):
                 st.success(f"CLV ที่บันทึกไว้: {old_c.get('clv_best', old_c['clv']) * 100:+.2f}% ที่ราคาที่แทง "
                            f"(ราคากลาง {old_c['clv'] * 100:+.2f}%) · ราคาปิด {old_c['line']:+.2f} @{old_c['w_mine']:.2f}/{old_c['w_other']:.2f}"
                            + (f" · {old_c['source']}" if old_c.get("source") else "") + f" · {old_c.get('at', '')}")
+                clv_lean_view(store_, rec)
             up_ = st.file_uploader("รูปตารางราคาตอนใกล้เตะ", type=["png", "jpg", "jpeg", "webp"], key=f"{kp}clv_img_{rid}")
             if up_ is not None and st.button("อ่านราคาและบันทึก CLV", key=f"{kp}clv_read_{rid}", type="primary"):
                 o_ = get_opts()
@@ -804,6 +846,7 @@ def clv_panel(store_, rec, kp=""):
                             st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
                                        f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
                             st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8]))
+                            clv_lean_view(store_, rec, c_)
                             cloud_warn()
                         else:
                             st.error("คำนวณ CLV ไม่ได้")
@@ -827,6 +870,7 @@ def clv_panel(store_, rec, kp=""):
                     c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
                     if c_:
                         st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
+                        clv_lean_view(store_, rec, c_)
                         cloud_warn()
                     else:
                         st.error("คำนวณ CLV ไม่ได้ ตรวจตัวเลขอีกครั้ง")
