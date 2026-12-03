@@ -525,6 +525,8 @@ CLOSE = [
     ("C10", "รอปิด: แฮนดิแคป สวนทางที่ราคาไหลแรง (≥ 3%)",
      lambda c, sd: ("o" if c > 0 else "m") if abs(c) >= .03 and sd in ("FAV", "DOG") else None),
 ]
+SPLIT_FAMS = ("แบ่งย่อย: คะแนนระบบ × ฝั่ง", "แบ่งย่อย: อันดับตาราง → แทงรอง")
+SPLIT_IDS = {r[0]: r[2] for r in RULES if r[1] in SPLIT_FAMS}   # แสดงบนการ์ด (กฎแบ่งย่อยที่เข้าคู่นี้)
 FAM_CLOSE = "รอราคาปิด (ตัดสินตอนปิด)"
 FAMS = []
 for _r in RULES:
@@ -632,6 +634,27 @@ def _row(rid, fam, name, a, best):
             "profit": a["profit"], "excess": a["profit"] - a["exp"], "z": z,
             "clv": (sum(a["clv"]) / len(a["clv"])) if a["clv"] else None, "clv_n": len(a["clv"]),
             "ref": REF.get(rid)}
+
+
+def split_picks(f, pick=None, contribs=None):
+    """กฎแบ่งย่อยที่เข้าคู่นี้ [(id, ตลาด)] (คำนวณสด ใช้แสดงบนการ์ด · ไม่นับในสถิติ)"""
+    x = _Ctx(f, pick, contribs)
+    out = []
+    for rid, _, _, fn, _ in RULES:
+        if rid not in SPLIT_IDS:
+            continue
+        try:
+            m = fn(x)
+        except Exception:  # noqa
+            m = None
+        if m in CODE:
+            out.append((rid, m))
+    return out
+
+
+def lab_fwd(history):
+    """ผลจริงไปข้างหน้าของแต่ละกฎ {id: (ไม้, กำไร, z)} ใช้แสดงบนการ์ด"""
+    return {x["id"]: (x["n"], x["profit"], x["z"]) for x in lab_stats(history)["rows"]}
 
 
 def lab_stats(history):
