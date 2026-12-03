@@ -502,6 +502,35 @@ def _hero(m, f, pick, res=None):
         probe_html = (f'<div class="s-probe"><span class="t">ชุดทดลองเงียบ</span>'
                       + (pch or '<span class="s-mut">ไม่มีตัวไหนเข้าเงื่อนไข</span>')
                       + '<span class="s-mut s-xs">· ดูเทียบเท่านั้น</span></div>')
+    split_html = ""
+    try:
+        import lab as _LAB
+        fw_ = (res or {}).get("lab_fwd") or {}
+        rows_s = []
+        for rid_, m2 in _LAB.split_picks(f, pick, (res or {}).get("contribs")):
+            nm_ = _LAB.SPLIT_IDS[rid_].split(" → ")[0]
+            sd_ = q.SIDE_TH.get(q.side_of(f, m2) or "", m2)
+            fn_, fp_, fz_ = fw_.get(rid_, (0, 0.0, 0.0))
+            ref_ = _LAB.REF.get(rid_)
+            cls2 = "s-up" if (ref_ and ref_[1] > 0) else "s-down" if ref_ else ""
+            rows_s.append((-(ref_[2] if ref_ else 0),
+                           f'<div class="sp-r"><span class="nm">{e(nm_)}</span> → <b>{e(sd_)}</b>'
+                           f'<span class="nums">จริง {fn_} ไม้ {fp_:+.1f}'
+                           + (f' · <span class="{cls2}">ย้อนหลัง {ref_[0]} ไม้ {ref_[1]:+.1f} (z {ref_[2]:+.1f})</span>' if ref_ else "")
+                           + '</span></div>'))
+        if rows_s:
+            cnt_ = {}
+            for _, m2 in _LAB.split_picks(f, pick, (res or {}).get("contribs")):
+                k_ = q.SIDE_TH.get(q.side_of(f, m2) or "", m2)
+                cnt_[k_] = cnt_.get(k_, 0) + 1
+            sumtxt = " · ".join(f"{k} {v}" for k, v in sorted(cnt_.items(), key=lambda kv: -kv[1]))
+            split_html = ('<details class="s-split"><summary><span class="t">ห้องทดลอง · กฎแบ่งย่อย</span> '
+                          f'{len(rows_s)} กฎเข้าคู่นี้: <b>{e(sumtxt)}</b></summary>'
+                          + "".join(h for _, h in sorted(rows_s, key=lambda t: t[0]))
+                          + '<div class="s-mut s-xs" style="margin-top:4px">วัดผลจริงกับคู่ใหม่ (ผ่านเมื่อครบ 150 ไม้ z ≥ 3) · '
+                            'ย้อนหลังดูดีเกินจริง · ไม่มีผลต่อการตัดสินใจ</div></details>')
+    except Exception:  # noqa
+        split_html = ""
     more_items = v6_box
     more = (more_items
             + (_alert_box([], yel_, top=8, grn=_sword_items(pick)) if (yel_ or _sword_items(pick)) else "")
@@ -513,7 +542,7 @@ def _hero(m, f, pick, res=None):
           f'<div class="row">{side_stat}{stats}</div>'
           f'{neg_band}{_alert_box(red_, [], top=3) if red_ else ""}'
           f'{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in bad_flags) + "</div>") if bad_flags else ""}'
-          f'{best}{probe_html}'
+          f'{best}{probe_html}{split_html}'
           + (f'<details class="s-fold"><summary>รายละเอียดเบื้องหลัง · โหวตแต่ละแหล่ง ส่วนผสม คำเตือน ({n_more})</summary>{more}</details>' if more else "")
           + '</div>')
     ko = f.get("kickoff_th")

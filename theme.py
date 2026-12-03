@@ -205,6 +205,16 @@ STORY_CSS = """
 .s-probe { margin-top:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;
   padding:8px 10px; border:1px dashed var(--border-strong); border-radius:10px; font-size:12px; }
 .s-probe .t { color:var(--text-3); font-weight:600; letter-spacing:.04em; }
+.s-split { margin-top:10px; padding:8px 10px; border:1px dashed var(--border-strong); border-radius:10px; font-size:12px; text-align:left; }
+.s-split > summary { cursor:pointer; list-style:none; text-align:center; color:var(--text-2); }
+.s-split > summary::-webkit-details-marker { display:none; }
+.s-split > summary::after { content:" ▾"; color:var(--accent); }
+.s-split[open] > summary { margin-bottom:4px; }
+.s-split .t { color:var(--text-3); font-weight:600; letter-spacing:.04em; }
+.s-split .sp-r { padding:4px 0; border-top:1px solid var(--border); line-height:1.5; }
+.s-split .sp-r:first-of-type { border-top:none; }
+.s-split .nm { color:var(--text-2); }
+.s-split .nums { display:block; color:var(--text-3); font-size:11px; }
 .s-fold { margin-top:14px; text-align:left; border-top:1px solid var(--border); padding-top:10px; }
 .s-fold > summary { cursor:pointer; list-style:none; font-size:13px; color:var(--accent); font-weight:600;
   padding:6px 0; user-select:none; }

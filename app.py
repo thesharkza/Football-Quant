@@ -534,6 +534,12 @@ def render_result(res, key="r"):
         mid, ok = res["saved"]
         if ok:
             st.success("บันทึกสัญญาณแล้ว → ใส่ผลจริงที่แท็บ “บันทึกผล” หลังจบเกม")
+    if "lab_fwd" not in res:
+        try:
+            import lab as _LAB
+            res["lab_fwd"] = _LAB.lab_fwd(page_store().history)
+        except Exception:  # noqa
+            pass
     show(SP.analysis_story(res), key=f"story_{key}")
     st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
                        file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
@@ -948,6 +954,11 @@ def settle_dialog(rid):
     if not ck or ck[0] != rid or len(ck) < 3:           # สร้างครั้งเดียวต่อคู่ ไม่ต้องคำนวณใหม่ทุกครั้งที่พิมพ์สกอร์
         try:
             res_ = res_from_record(rec, store_)
+            try:
+                import lab as _LAB
+                res_["lab_fwd"] = _LAB.lab_fwd(store_.history)
+            except Exception:  # noqa
+                pass
             ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
         except Exception:  # noqa
             ck = (rid, None, None)
