@@ -214,6 +214,11 @@ STORY_CSS = """
 .s-split .sp-r { padding:4px 0; border-top:1px solid var(--border); line-height:1.5; }
 .s-split .sp-r:first-of-type { border-top:none; }
 .s-split .nm { color:var(--text-2); }
+.s-split .sp-r.best { background:var(--surface-2); border-radius:8px; padding:6px 8px; border-top:none; margin:2px 0; }
+.s-split .sp-r.best .nm, .s-split .sp-r.best b { color:var(--text); font-weight:700; }
+.s-split .bd { display:block; font-size:11px; font-weight:700; color:var(--accent); }
+.s-split .bsum { display:block; font-size:12px; margin-top:2px; }
+.s-split .bsum b { color:var(--accent); }
 .s-split .nums { display:block; color:var(--text-3); font-size:11px; }
 .s-fold { margin-top:14px; text-align:left; border-top:1px solid var(--border); padding-top:10px; }
 .s-fold > summary { cursor:pointer; list-style:none; font-size:13px; color:var(--accent); font-weight:600;
