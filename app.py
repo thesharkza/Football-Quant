@@ -524,10 +524,21 @@ def res_from_record(rec, store):
     except Exception:  # noqa
         report = "(รายงานฉบับเต็มไม่พร้อมใช้งานสำหรับรายการเก่านี้)"
     return {"m": m, "f": f, "contribs": rec["contribs"], "pick": rec["pick"], "warns": rec.get("warns", []),
-            "research_err": None, "saved": None, "report": report}
+            "research_err": None, "saved": None, "report": report, "rid": rec.get("id")}
 
 
 # ---------------------------------------------------------------- แสดงผลลัพธ์
+def add_side_live(res, history, rid=None):
+    """ตัวเลข "ไม้ฝั่งนี้ที่ผ่านมา" บนการ์ดเป็นผลล่าสุด (ไม่นับคู่ของการ์ดเอง)"""
+    try:
+        sd = (res["pick"].get("side_rec") or {}).get("side")
+        if sd:
+            rid = rid or res.get("rid")
+            res["side_live"] = q.side_record_live(history, sd, rid)
+    except Exception:  # noqa
+        pass
+
+
 def render_result(res, key="r"):
     f = res["f"]
     if res.get("saved"):
@@ -540,6 +551,7 @@ def render_result(res, key="r"):
             res["lab_fwd"] = _LAB.lab_fwd(page_store().history)
         except Exception:  # noqa
             pass
+    add_side_live(res, page_store().history)
     show(SP.analysis_story(res), key=f"story_{key}")
     st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
                        file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
@@ -959,6 +971,7 @@ def settle_dialog(rid):
                 res_["lab_fwd"] = _LAB.lab_fwd(store_.history)
             except Exception:  # noqa
                 pass
+            add_side_live(res_, store_.history, rec.get("id"))
             ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
         except Exception:  # noqa
             ck = (rid, None, None)

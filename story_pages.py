@@ -288,8 +288,11 @@ def _hero(m, f, pick, res=None):
                   + " · ".join(f"{h}-{a} ({p:.0%})" for h, a, p in sm["top"][:3]) + "</div>")
     # v6.0: "ความมั่นใจ" = ผลจริงที่ผ่านมาของไม้ฝั่งเดียวกัน (แทนระดับจากคะแนนรวม ซึ่งไม่สัมพันธ์กับผล)
     sr = pick.get("side_rec")
+    live_ = (res or {}).get("side_live")              # ผลล่าสุด (คำนวณตอนเปิดการ์ด) แทนผล ณ ตอนวิเคราะห์
+    if sr and live_ and live_.get("n"):
+        sr = dict(sr, **{k: live_[k] for k in ("n", "w", "l", "profit", "z")})
     if sr and sr.get("n"):
-        side_stat = (f'<div class="s-statline"{tipattr("ทุกไม้ที่ระบบเคยเลือกฝั่งนี้ (รวมไม้ข้าม/กระดาษ) · ใช้แทนระดับความมั่นใจแบบเก่า")}>'
+        side_stat = (f'<div class="s-statline"{tipattr("ทุกไม้ที่ระบบเคยเลือกฝั่งนี้ (รวมไม้ข้าม/กระดาษ) · " + ("ผลล่าสุด ณ ตอนเปิดการ์ด ไม่นับคู่นี้" if live_ else "ผล ณ ตอนวิเคราะห์"))}>'
                      f'<div class="v {"s-up" if sr["profit"] > 0 else "s-down"}">{sr["profit"]:+.1f}</div>'
                      f'<div class="t">ไม้{e(sr["side_th"])}ที่ผ่านมา {sr["w"]}-{sr["l"]}</div></div>')
     else:
