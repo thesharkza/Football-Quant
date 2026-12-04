@@ -511,27 +511,43 @@ def _hero(m, f, pick, res=None):
         fw_ = (res or {}).get("lab_fwd") or {}
         rows_s = []
         for rid_, m2 in _LAB.split_picks(f, pick, (res or {}).get("contribs")):
-            nm_ = _LAB.SPLIT_IDS[rid_].split(" → ")[0]
-            sd_ = q.SIDE_TH.get(q.side_of(f, m2) or "", m2)
             fn_, fp_, fz_ = fw_.get(rid_, (0, 0.0, 0.0))
             ref_ = _LAB.REF.get(rid_)
-            cls2 = "s-up" if (ref_ and ref_[1] > 0) else "s-down" if ref_ else ""
-            rows_s.append((-(ref_[2] if ref_ else 0),
-                           f'<div class="sp-r"><span class="nm">{e(nm_)}</span> → <b>{e(sd_)}</b>'
-                           f'<span class="nums">จริง {fn_} ไม้ {fp_:+.1f}'
-                           + (f' · <span class="{cls2}">ย้อนหลัง {ref_[0]} ไม้ {ref_[1]:+.1f} (z {ref_[2]:+.1f})</span>' if ref_ else "")
-                           + '</span></div>'))
+            # ความดี: ผลจริง (เมื่อครบ 30 ไม้) ไม่งั้นใช้ผลย้อนหลัง
+            real_ = fn_ >= 30
+            rows_s.append({"id": rid_, "m": m2, "fn": fn_, "fp": fp_, "fz": fz_, "ref": ref_, "real": real_,
+                           "score": fz_ if real_ else (ref_[2] if ref_ else 0.0)})
         if rows_s:
+            rows_s.sort(key=lambda x: (-x["real"], -x["score"]))
+            best_ = rows_s[0] if rows_s[0]["score"] > 0 else None
+            html_r = ""
+            for x in rows_s:
+                nm_ = _LAB.SPLIT_IDS[x["id"]].split(" → ")[0]
+                sd_ = q.SIDE_TH.get(q.side_of(f, x["m"]) or "", x["m"])
+                ref_ = x["ref"]
+                cls2 = "s-up" if (ref_ and ref_[1] > 0) else "s-down" if ref_ else ""
+                isb = x is best_
+                html_r += (f'<div class="sp-r{" best" if isb else ""}">'
+                           + ('<span class="bd">★ ดีสุด' + (" (ผลจริง)" if x["real"] else " (ย้อนหลัง)") + '</span>' if isb else "")
+                           + f'<span class="nm">{e(nm_)}</span> → <b>{e(sd_)}</b>'
+                           f'<span class="nums">จริง {x["fn"]} ไม้ {x["fp"]:+.1f}'
+                           + (f' (z {x["fz"]:+.1f})' if x["fn"] else "")
+                           + (f' · <span class="{cls2}">ย้อนหลัง {ref_[0]} ไม้ {ref_[1]:+.1f} (z {ref_[2]:+.1f})</span>' if ref_ else "")
+                           + '</span></div>')
             cnt_ = {}
-            for _, m2 in _LAB.split_picks(f, pick, (res or {}).get("contribs")):
-                k_ = q.SIDE_TH.get(q.side_of(f, m2) or "", m2)
+            for x in rows_s:
+                k_ = q.SIDE_TH.get(q.side_of(f, x["m"]) or "", x["m"])
                 cnt_[k_] = cnt_.get(k_, 0) + 1
             sumtxt = " · ".join(f"{k} {v}" for k, v in sorted(cnt_.items(), key=lambda kv: -kv[1]))
+            best_txt = ""
+            if best_:
+                best_txt = ('<span class="bsum">ดีสุด: <b>' + e(_LAB.SPLIT_IDS[best_["id"]].split(" → ")[0]) + " → "
+                            + e(q.SIDE_TH.get(q.side_of(f, best_["m"]) or "", best_["m"])) + "</b></span>")
             split_html = ('<details class="s-split"><summary><span class="t">ห้องทดลอง · กฎแบ่งย่อย</span> '
-                          f'{len(rows_s)} กฎเข้าคู่นี้: <b>{e(sumtxt)}</b></summary>'
-                          + "".join(h for _, h in sorted(rows_s, key=lambda t: t[0]))
-                          + '<div class="s-mut s-xs" style="margin-top:4px">วัดผลจริงกับคู่ใหม่ (ผ่านเมื่อครบ 150 ไม้ z ≥ 3) · '
-                            'ย้อนหลังดูดีเกินจริง · ไม่มีผลต่อการตัดสินใจ</div></details>')
+                          f'{len(rows_s)} กฎเข้าคู่นี้: <b>{e(sumtxt)}</b>{best_txt}</summary>'
+                          + html_r
+                          + '<div class="s-mut s-xs" style="margin-top:4px">★ ดีสุด = ผลจริงดีสุด (เมื่อมีกฎครบ 30 ไม้) ไม่งั้นใช้ผลย้อนหลัง · '
+                            'วัดผลจริงกับคู่ใหม่ (ผ่านเมื่อครบ 150 ไม้ z ≥ 3) · ย้อนหลังดูดีเกินจริง · ไม่มีผลต่อการตัดสินใจ</div></details>')
     except Exception:  # noqa
         split_html = ""
     more_items = v6_box
