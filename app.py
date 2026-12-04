@@ -960,7 +960,7 @@ def settle_dialog(rid):
         _dlg_clear()
         st.rerun()
     ko_ = fe.get("kickoff_th")
-    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ · ใส่เพื่อจัดคิวราคาปิด"),
+    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ"),
                      expanded=not ko_):
         k1_, k2_, k3_ = st.columns([2, 2, 1])
         today_ = q.now_th("%Y-%m-%d")
@@ -1012,24 +1012,6 @@ with tab2:
     pend = {r["id"]: r for r in pend_list}
     if ss.get("settle_sel") not in pend:
         ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
-    cq_ = q.closing_queue(pend_list)
-    if cq_:
-        due_n = sum(1 for x in cq_ if q.closing_due(x)[1] == "due")
-        with st.expander(f"คิวราคาปิดก่อนเตะ · ยังไม่มีราคาปิด {len(cq_)} คู่" + (f" · ถึงเวลาเก็บ {due_n} คู่" if due_n else ""), expanded=bool(due_n)):
-            st.caption("ราคาปิดคือตัววัดหลัก (CLV) ของทั้งช่วงประเมินและการตัดสิน Rule · เก็บดีที่สุด 5–15 นาทีก่อนเตะ · "
-                       "แตะ “เปิด” เพื่อส่งรูปหรือกรอกราคาปิด (และใส่เวลาเตะถ้ายังไม่ทราบ)")
-            for x in cq_[:12]:
-                txt_, lvl_ = q.closing_due(x)
-                ic_ = {"due": "🟢", "late": "🟠", "early": "⚪", "unknown": "⚪"}[lvl_]
-                c1_, c2_ = st.columns([5, 1])
-                c1_.markdown(f'{ic_} **{esc(x["home"])} vs {esc(x["away"])}** · {esc(x["label"])}'
-                             + (" · ไม้ข้าม" if x["skip"] else "") + f'<br><span style="opacity:.7;font-size:.85rem">{esc(txt_)}</span>',
-                             unsafe_allow_html=True)
-                if c2_.button("เปิด", key=f"cq_{x['id']}", use_container_width=True):
-                    ss["settle_sel"] = x["id"]
-                    _dlg_open(x["id"])
-            if len(cq_) > 12:
-                st.caption(f"และอีก {len(cq_) - 12} คู่")
     st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
     cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
     try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
