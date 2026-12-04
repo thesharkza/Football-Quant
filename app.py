@@ -612,10 +612,10 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
 if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
     _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
-    tab1, tab2, tab3, tab_lab, tab4, tab5 = _T[:6]
-    tab6 = _T[6] if AUTH_ON else None
+    tab1, tab2, tab3, tab_lab, tab5 = _T[:5]
+    tab6 = _T[5] if AUTH_ON else None
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
 
@@ -1321,7 +1321,7 @@ with tab3:
             st.markdown(html_table(["Rule", "ชื่อ", "ที่ใช้ฟันธง", "เบื้องหลัง (เงา)"],
                                    [[k, q.RULE_NAMES.get(k, ""), f"{a:.3f}", f"{b:.3f}"] for k, a, b in diffs]),
                         unsafe_allow_html=True)
-            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง ใช้แท็บ “ทดสอบย้อนหลัง” เทียบว่าการปรับน้ำหนักช่วยจริงไหมก่อนนำมาใช้")
+            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง")
             w1, w2 = st.columns(2)
             ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
             _lock_hint()
@@ -1357,7 +1357,7 @@ with tab3:
             q.delete_records(store, pick_ids)
             st.rerun()
 
-# ================================================================ TAB 4 (ทดสอบย้อนหลัง)
+# ================================================================ ห้องทดลอง
 with tab_lab:
     store = page_store()
     try:
@@ -1366,34 +1366,7 @@ with tab_lab:
     except Exception as _e:  # noqa
         st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
-with tab4:
-    store = page_store()
-    n_done = sum(1 for r in store.history if r["status"] == "settled" and r.get("features") and r.get("score"))
-    st.markdown('<div class="fq"><div class="fq-sec">ทดสอบย้อนหลัง <small>เทียบ “ไม่เรียนรู้” กับ “เรียนรู้ต่อเนื่อง” บนผลที่บันทึกไว้ · ไม่มองอนาคต (walk-forward)</small></div></div>',
-                unsafe_allow_html=True)
-    card("วิธีทดสอบ", '<div class="muted">เดินตามลำดับที่ใส่ผลทีละนัด · ให้ 3 แบบฟันธงด้วยสถานะ ณ ตอนนั้น: '
-         '<b>ไม่เรียนรู้</b> (Rule เดิมตลอด) · <b>เรียนรู้เฉพาะน้ำหนัก</b> · <b>เรียนรู้เต็มรูปแบบ</b> (น้ำหนัก + สร้าง Rule ใหม่) '
-         'แล้วตัดสินด้วยสกอร์จริงก่อนให้แบบที่เรียนรู้อัปเดตตัวเอง ทุกแบบเริ่มจากน้ำหนักเริ่มต้นเท่ากัน</div>')
-    if n_done < 2:
-        st.info(f"ตอนนี้มีรายการที่บันทึกผลแล้ว {n_done} นัด ต้องมีอย่างน้อย 2 นัด (และควรมี {bt.MIN_RELIABLE} นัดขึ้นไปจึงจะสรุปได้)")
-    else:
-        st.caption(f"ข้อมูลที่ใช้ได้: {n_done} นัด" + ("" if n_done >= bt.MIN_RELIABLE else f" · น้อยกว่า {bt.MIN_RELIABLE} นัด ผลที่ได้ใช้ตัดสินไม่ได้"))
-        b1, b2 = st.columns(2)
-        bt_min = b1.number_input("จำนวนนัดขั้นต่ำก่อนสร้าง Rule ใหม่", 3, 30, int(store.params["disc_min_n"]), key="bt_minn")
-        bt_mode = st.radio("วิธีรวมคะแนนสัญญาณ", ["sum", "grouped"], horizontal=True, key="bt_mode",
-                           format_func=lambda x: {"sum": "รวมทุก Rule (ปัจจุบัน)", "grouped": "นับกลุ่มข้อมูลละครั้ง (ไม่บวกซ้ำ)"}[x])
-        bt_perm = b2.number_input("จำนวนรอบสุ่มสลับสกอร์ (0 = ไม่รัน)", 0, 200, 0, step=5, key="bt_perm",
-                                  help="ยิ่งมากยิ่งแม่นแต่ช้าลงมาก ใช้คำนวณ p-value ว่ากำไรจากการเรียนรู้สูงกว่าความบังเอิญหรือไม่")
-        _bt_min = max(1, round(n_done / 1100 * (1 + int(bt_perm))))      # ราว 1 นาทีต่อรอบ ที่ 1,100 นัด
-        st.caption(f"ใช้เวลาประมาณ {_bt_min} นาที" + (" · รอบสุ่มสลับสกอร์ใช้เวลารอบละเท่ากับการรันหลัก ถ้าเกิน 10 นาทีแอปบนคลาวด์อาจหลุดก่อนเสร็จ"
-                                                     if int(bt_perm) else ""))
-        if st.button("▶ รัน Backtest", type="primary"):
-            with st.spinner(f"กำลังทดสอบย้อนหลัง... (ประมาณ {_bt_min} นาที)"):
-                ss["bt"] = bt.run_backtest(store.history, {"disc_min_n": int(bt_min), "score_mode": bt_mode}, permute=int(bt_perm))
-        if ss.get("bt"):
-            show(SP.backtest_story(ss["bt"]), key="bt")
-            st.download_button("ดาวน์โหลดรายงาน Backtest (HTML แบบเล่าเรื่อง)", SP.backtest_document(ss["bt"]),
-                               file_name=f"backtest_{q.now_th('%Y%m%d')}.html", mime="text/html", key="dl_bt")
+# แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
 # ================================================================ TAB 4
 with tab5:
