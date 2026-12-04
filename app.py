@@ -528,6 +528,21 @@ def res_from_record(rec, store):
 
 
 # ---------------------------------------------------------------- แสดงผลลัพธ์
+def add_blend(res, history, rid=None):
+    """ระบบมิกซ์ของการ์ด: ที่บันทึกไว้ หรือคำนวณย้อนหลังสำหรับรายการเก่า (ใช้ผลก่อนคู่นั้นเท่านั้น)"""
+    try:
+        import blend as _BL
+        if isinstance(res["pick"].get("blend"), dict):
+            res["blend"] = res["pick"]["blend"]
+            return
+        rid = rid or res.get("rid")
+        rec = next((r for r in history if r.get("id") == rid), None) if rid else None
+        if rec:
+            res["blend"] = _BL.for_record(history, rec)
+    except Exception:  # noqa
+        pass
+
+
 def add_side_live(res, history, rid=None):
     """ตัวเลข "ไม้ฝั่งนี้ที่ผ่านมา" บนการ์ดเป็นผลล่าสุด (ไม่นับคู่ของการ์ดเอง)"""
     try:
@@ -552,6 +567,7 @@ def render_result(res, key="r"):
         except Exception:  # noqa
             pass
     add_side_live(res, page_store().history)
+    add_blend(res, page_store().history)
     show(SP.analysis_story(res), key=f"story_{key}")
     st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
                        file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
@@ -972,6 +988,7 @@ def settle_dialog(rid):
             except Exception:  # noqa
                 pass
             add_side_live(res_, store_.history, rec.get("id"))
+            add_blend(res_, store_.history, rec.get("id"))
             ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
         except Exception:  # noqa
             ck = (rid, None, None)
