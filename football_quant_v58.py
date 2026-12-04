@@ -4582,6 +4582,11 @@ def analyze_match(m, store):
         pick["lab"] = _lab.lab_picks(f, pick, contribs)          # เวลาวิเคราะห์ = ตอนนี้
     except Exception:  # noqa
         pass
+    try:                                               # ระบบมิกซ์ (แสดงบนการ์ดแทนระบบหลัก · ระบบหลักยังทำงานเบื้องหลังตามเดิม)
+        import blend as _blend
+        pick["blend"] = _blend.blend_pick(f, pick, store.history)
+    except Exception:  # noqa
+        pass
     try:
         hits = sword_hits(f, pick)
         if hits:

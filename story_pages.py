@@ -488,6 +488,48 @@ def _hero(m, f, pick, res=None):
     else:
         head_k = "ข้ามไม้นี้ · เก็บผลไว้ดูเฉยๆ" if skip else "ไม้ที่ระบบเลือก · ราคาตอนนี้"
         head_lb, cls_, sys_line, vote_html = pick["label"], cls, "", ""
+    bl = (res or {}).get("blend") or pick.get("blend")
+    if isinstance(bl, dict) and bl.get("ver"):          # ระบบมิกซ์เป็นหัวการ์ด · ระบบหลัก/ตัดสินใจสุดท้ายเป็นบรรทัดเทียบ
+        try:
+            import blend as _BL
+            bm = bl.get("m")
+            head_k = "ระบบมิกซ์ (ทดลอง)"
+            try:
+                head_lb = q.pick_label(None, f, bm)[1] if bm else "ข้ามคู่นี้"
+            except Exception:  # noqa
+                head_lb = bm or "ข้ามคู่นี้"
+            cls_ = "" if bm else "skip"
+            fm_ = (fv or {}).get("market") if fin_ok else None
+            try:
+                fl_ = (fv.get("label") or q.pick_label(None, f, fm_)[1]) if fm_ else None
+            except Exception:  # noqa
+                fl_ = fm_
+            sys_line = ('<div class="s-sysline">'
+                        f'<span class="s-mut">กลุ่ม: {e(_BL.seg_th(bl.get("seg", "X|-")))} → '
+                        f'{"ใช้ <b>" + e(bl["sys"]) + "</b>" if bl.get("sys") else "ข้าม"}'
+                        f' · {e(bl.get("why", ""))}</span><br>'
+                        + ("ระบบหลักเลือกไม้เดียวกัน" if bm and bm == pick.get("market") else f'ระบบหลักเลือก <b>{e(pick["label"])}</b>')
+                        + (" (ข้าม)" if skip else "")
+                        + (f' · ตัดสินใจสุดท้าย <b>{e(fl_)}</b>' if fl_ else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
+                        + '</div>')
+            vote_html = ""
+            r1, r2 = bl.get("rec"), bl.get("main_rec")
+            if r1 and r1.get("n"):
+                side_stat = (f'<div class="s-statline"{tipattr("ผลของระบบที่เลือก ในกลุ่มเดียวกันนี้ (ก่อนคู่นี้)")}>'
+                             f'<div class="v {"s-up" if r1["profit"] > 0 else "s-down"}">{r1["profit"]:+.1f}</div>'
+                             f'<div class="t">{e(bl["sys"])} ในกลุ่มนี้ {r1["w"]}-{r1["l"]}</div></div>')
+            if r2 and r2.get("n"):
+                stats = (f'<div class="s-statline"{tipattr("ผลของระบบหลักในกลุ่มเดียวกัน ใช้เทียบ")}>'
+                         f'<div class="v {"s-up" if r2["profit"] > 0 else "s-down"}">{r2["profit"]:+.1f}</div>'
+                         f'<div class="t">ระบบหลักในกลุ่มนี้ {r2["w"]}-{r2["l"]}</div></div>')
+            bp_ = (f.get("best_price") or {}).get(bm) if bm else None
+            if bm and bm != pick.get("market"):
+                best = (f'<div class="best">ราคาดีที่สุด <b>{e(bp_["book"])} @{float(bp_["price"]):.2f}</b></div>'
+                        if isinstance(bp_, dict) and bp_.get("price") else "")
+            elif not bm:
+                best = ""
+        except Exception:  # noqa
+            pass
     pr_ = pick.get("probe")
     if pr_ is None and hasattr(q, "probe_picks"):
         try:
@@ -1286,6 +1328,51 @@ def _probe_chapter(history, n):
     return chapter("st-probe", n, f"บทที่ {n} · เทียบระบบ", "ตัดสินใจสุดท้าย vs ชุดทดลองเงียบ", lead, body)
 
 
+def _blend_chapter(history, n):
+    """บทระบบมิกซ์: ผลจริงไปข้างหน้า (ไม้ที่บันทึกตอนวิเคราะห์) + กราฟกำไรสะสม + การเดินตามเวลาทั้งหมด (ไม่รู้อนาคต)"""
+    import blend as _BL
+    st = _BL.stats(history)
+    fw, fm, ff = st["fwd"], st["fwd_main"], st["fwd_fin"]
+
+    def kp(t, x, d=""):
+        if not x["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบ</div></div>'
+        c_ = "s-up" if x["profit"] >= 0 else "s-down"
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
+    clv_d = f' · CLV {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
+    k = (f'<div class="s-kpis">{kp("ระบบมิกซ์", fw, clv_d)}{kp("ระบบหลัก (ช่วงเดียวกัน)", fm)}{kp("ตัดสินใจสุดท้าย (ช่วงเดียวกัน)", ff)}</div>')
+    ser = st["series"]
+    if len(ser) >= 2:
+        c1, _ = _cum([x[1] for x in ser])
+        c2, _ = _cum([x[2] for x in ser])
+        c3, _ = _cum([x[3] for x in ser])
+        labs = [f"{x[0]} · มิกซ์ {a:+.2f} · หลัก {b:+.2f} · สุดท้าย {c:+.2f}" for x, a, b, c in zip(ser, c1, c2, c3)]
+        g1 = card("กำไรสะสม · คู่ใหม่ (เขียว = มิกซ์ · เทา = ระบบหลัก · ฟ้า = ตัดสินใจสุดท้าย)",
+                  S.line_chart([("ระบบมิกซ์", "#3ddc97", c1), ("ระบบหลัก", "#8b96a8", c2), ("ตัดสินใจสุดท้าย", "#60a5fa", c3)],
+                               labs, ends=(ser[0][0][:10], ser[-1][0][:10])))
+    else:
+        g1 = card("กำไรสะสม · คู่ใหม่", '<div class="s-empty">รอคู่ใหม่ที่จบอย่างน้อย 2 คู่ จึงจะวาดกราฟ</div>')
+    wk = st["walk"]
+    g2 = ""
+    if len(wk) >= 2:
+        w1, dd1 = _cum([x[1] for x in wk])
+        w2, dd2 = _cum([x[2] for x in wk])
+        labs = [f"#{i + 1} {x[0]} · มิกซ์ {a:+.2f} · หลัก {b:+.2f}" for i, (x, a, b) in enumerate(zip(wk, w1, w2))]
+        ws, wm = st["walk_stat"], st["walk_main"]
+        use = " · ".join(f"{k_} {v}" for k_, v in sorted(st["walk_sys"].items(), key=lambda kv: -kv[1]))
+        g2 = card("ทดสอบย้อนหลังทั้งหมด · เลือกจากผลก่อนหน้าเท่านั้น (เขียว = มิกซ์ · เทา = ระบบหลัก)",
+                  S.line_chart([("ระบบมิกซ์", "#3ddc97", w1), ("ระบบหลัก", "#8b96a8", w2)], labs, ends=(wk[0][0][:10], wk[-1][0][:10]))
+                  + f'<div class="s-note">มิกซ์ {ws["n"]} ไม้ {ws["profit"]:+.1f} (z {ws["z"]:+.2f}) · Drawdown สูงสุด {dd1:.1f} · '
+                    f'ระบบหลัก {wm["n"]} ไม้ {wm["profit"]:+.1f} (z {wm["z"]:+.2f}) · Drawdown {dd2:.1f}<br>'
+                    f'ระบบที่ถูกเลือกใช้: {e(use)}<br>ช่วงต้นกลุ่มยังมีไม้ไม่ครบ {_BL.BLEND_MIN} จึงใช้ระบบหลัก · '
+                    'ค่าตั้งเลือกจาก 6 แบบที่ลองกับข้อมูลชุดนี้ จึงดูดีเกินจริง</div>', dl=.1)
+    lead = (f'ระบบมิกซ์ใช้แทนระบบหลักบนการ์ด (ทดลอง ไม่ได้ลงเงินจริง): แบ่งคู่ตาม "ฝั่งที่ระบบหลักเลือก × กลุ่มลีก" '
+            f'แล้วใช้ระบบที่ผลดีที่สุดในกลุ่มนั้นจากผลที่จบแล้ว (ต้องมี ≥ {_BL.BLEND_MIN} ไม้) · ระบบหลักยังทำงานเบื้องหลัง · '
+            f'ผลจริงนับตั้งแต่ {e(_BL.BLEND_FROM[:10])} · ควรมีอย่างน้อย 150 ไม้และ z ≥ 2 จึงพอเชื่อได้')
+    return chapter("st-blend", n, f"บทที่ {n} · ระบบมิกซ์", "ผลชี้วัดและทิศทางกราฟ", lead, k + g1 + g2)
+
+
 def _lab_row(x, need, pass_z, i=0):
     if x["n"]:
         c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
@@ -1414,7 +1501,11 @@ def stats_story(state, history, params):
               f'<div style="margin-top:8px">{sub_}</div></details>')
     chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
     try:
-        pc_ = _probe_chapter(history, 2)
+        chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        pc_ = _probe_chapter(history, len(chs) + 1)
     except Exception:  # noqa
         pc_ = None
     if pc_:
