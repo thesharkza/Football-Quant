@@ -2,7 +2,6 @@
 """Football Quant V5.9 — หน้าเว็บ Streamlit (ใช้ engine จาก football_quant_v58.py)"""
 import hmac
 import html as _html
-import datetime as _dt
 import json
 import os
 import tempfile
@@ -959,21 +958,7 @@ def settle_dialog(rid):
     if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
         _dlg_clear()
         st.rerun()
-    ko_ = fe.get("kickoff_th")
-    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ"),
-                     expanded=not ko_):
-        k1_, k2_, k3_ = st.columns([2, 2, 1])
-        today_ = q.now_th("%Y-%m-%d")
-        d_ = k1_.date_input("วันที่เตะ (เวลาไทย)", value=_dt.date.fromisoformat((ko_ or today_)[:10]), key=f"dlg_kod_{rid}")
-        t_ = k2_.text_input("เวลาเตะ HH:MM", value=(ko_ or "")[11:16], placeholder="19:30", key=f"dlg_kot_{rid}")
-        if k3_.button("บันทึก", key=f"dlg_kos_{rid}", use_container_width=True):
-            try:
-                hh_, mm_ = (int(x) for x in str(t_).strip().replace(".", ":").split(":"))
-                q.set_kickoff(store_, rid, f"{d_.isoformat()} {hh_:02d}:{mm_:02d}")
-                st.success("บันทึกเวลาเตะแล้ว")
-                cloud_warn()
-            except Exception:  # noqa
-                st.error("รูปแบบเวลาไม่ถูกต้อง ใช้ HH:MM เช่น 19:30")
+    # ช่องกรอกเวลาเตะเอง: เอาออก 4 ธ.ค. 2026 (ไม่ใช้ตัดสินไม้ · เวลาเตะยังดึงอัตโนมัติจากการค้นข้อมูลตอนวิเคราะห์)
     clv_panel(store_, rec, kp="dlg_")
     delete_panel(store_, rid, kp="dlg_")
     st.divider()
