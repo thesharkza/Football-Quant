@@ -1479,7 +1479,7 @@ def stats_story(state, history, params):
             low_ = cov["pct"] < 0.8
             clv_html += (f'<div class="s-note" style="margin:-6px 0 12px">{"⚠ " if low_ else ""}มีราคาปิด <b>{cov["with"]}/{cov["n"]}</b> ไม้ที่เล่นแล้ว '
                          f'(<b>{cov["pct"]:.0%}</b>) ตั้งแต่ {e(cov["since"][:10])}'
-                         + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ ใช้ “คิวราคาปิด” ในแท็บบันทึกผล" if low_ else "") + '</div>')
+                         + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ" if low_ else "") + '</div>')
         lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
     sub_ = _side_clv_card(history) + _league_card(history) + _guard_card(state, history)   # รายละเอียดรอง: พับไว้

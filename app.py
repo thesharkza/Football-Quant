@@ -612,10 +612,10 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
 if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "ทดสอบย้อนหลัง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
     _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
-    tab1, tab2, tab3, tab_lab, tab4, tab5 = _T[:6]
-    tab6 = _T[6] if AUTH_ON else None
+    tab1, tab2, tab3, tab_lab, tab5 = _T[:5]
+    tab6 = _T[5] if AUTH_ON else None
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
 
@@ -960,7 +960,7 @@ def settle_dialog(rid):
         _dlg_clear()
         st.rerun()
     ko_ = fe.get("kickoff_th")
-    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ · ใส่เพื่อจัดคิวราคาปิด"),
+    with st.expander("เวลาเตะ: " + (f"{ko_}" + (" (กรอกเอง)" if fe.get("kickoff_src") == "manual" else "") if ko_ else "ยังไม่ทราบ"),
                      expanded=not ko_):
         k1_, k2_, k3_ = st.columns([2, 2, 1])
         today_ = q.now_th("%Y-%m-%d")
@@ -1012,24 +1012,6 @@ with tab2:
     pend = {r["id"]: r for r in pend_list}
     if ss.get("settle_sel") not in pend:
         ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
-    cq_ = q.closing_queue(pend_list)
-    if cq_:
-        due_n = sum(1 for x in cq_ if q.closing_due(x)[1] == "due")
-        with st.expander(f"คิวราคาปิดก่อนเตะ · ยังไม่มีราคาปิด {len(cq_)} คู่" + (f" · ถึงเวลาเก็บ {due_n} คู่" if due_n else ""), expanded=bool(due_n)):
-            st.caption("ราคาปิดคือตัววัดหลัก (CLV) ของทั้งช่วงประเมินและการตัดสิน Rule · เก็บดีที่สุด 5–15 นาทีก่อนเตะ · "
-                       "แตะ “เปิด” เพื่อส่งรูปหรือกรอกราคาปิด (และใส่เวลาเตะถ้ายังไม่ทราบ)")
-            for x in cq_[:12]:
-                txt_, lvl_ = q.closing_due(x)
-                ic_ = {"due": "🟢", "late": "🟠", "early": "⚪", "unknown": "⚪"}[lvl_]
-                c1_, c2_ = st.columns([5, 1])
-                c1_.markdown(f'{ic_} **{esc(x["home"])} vs {esc(x["away"])}** · {esc(x["label"])}'
-                             + (" · ไม้ข้าม" if x["skip"] else "") + f'<br><span style="opacity:.7;font-size:.85rem">{esc(txt_)}</span>',
-                             unsafe_allow_html=True)
-                if c2_.button("เปิด", key=f"cq_{x['id']}", use_container_width=True):
-                    ss["settle_sel"] = x["id"]
-                    _dlg_open(x["id"])
-            if len(cq_) > 12:
-                st.caption(f"และอีก {len(cq_) - 12} คู่")
     st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
     cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
     try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
@@ -1123,122 +1105,7 @@ with tab3:
     store = page_store()
     S = store.state
     rk_ = risk_banner(store)
-    with st.expander("v6.0 ทดลองคู่ขนาน: เทียบกับระบบปัจจุบัน (v5.8)", expanded=True):
-        v6t = q.v6_track(store.history)
-        _E = {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0}
-        for _p in ("fwd", "all"):                       # กันแอปล่มถ้าไฟล์ engine ยังเป็นรุ่นเก่า (ยังไม่มีบางคอลัมน์)
-            for _k in ("v58", "v6a", "v6b", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n", "v6o", "v6p", "v6q"):
-                v6t.setdefault(_p, {}).setdefault(_k, dict(_E))
-        def _r(x):
-            return f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย" if x["n"] else "-"
-        _ks = ["v58", "v6a", "v6c", "v6f", "v6g", "v6h", "v6i", "v6j", "v6k", "v6l", "v6m", "v6n", "v6o", "v6p", "v6q"]
-        st.markdown(html_table(["", "v5.8 (ระบบปัจจุบัน รวมไม้ paper)", "v6 แบบข้าม (ข้ามสูง/ทีมต่อ)",
-                                "v6 ตาราง ตาม/สวน/ข้าม", "กลุ่มส่วนผสม (รวมทุกกลุ่ม)", "กลุ่มส่วนผสม + ตัวกรอง", "กลุ่มส่วนผสม ตัดช่วงเสี่ยง", "ลายนิ้วมือ", "ลายนิ้วมือแบบหลวม", "แบบหลวม ไม่ใช้ไลน์", "เฉพาะราคาน่าเล่น", "ตัดราคาควรเลี่ยง", "กลุ่ม + ตัวกรอง + ราคาน่าเล่น", "กลุ่มตัดช่วงเสี่ยง + ตัวกรอง", "กฎของคุณแบบคัดแล้ว", "ตัดสินใจสุดท้าย"],
-                               [["หลังเริ่มทดลอง (ของจริง)"] + [_r(v6t["fwd"][k]) for k in _ks],
-                                ["ไม้"] + [v6t["fwd"][k]["n"] for k in _ks],
-                                ["ย้อนหลังทั้งหมด (ข้อมูลที่ใช้คิด)"] + [_r(v6t["all"][k]) for k in _ks]]),
-                    unsafe_allow_html=True)
-        if hasattr(q, "final_progress"):
-            fp_ = q.final_progress(store.history)
-            st.caption(f"ตัดสินใจสุดท้าย (แหล่งละ 1 เสียง · ไม่มีค้าน ≥ {q.FINAL_MIN_UNOPPOSED} เสียง · มีค้าน นำ ≥ {q.FINAL_MIN} · เริ่ม {fp_['since']}): "
-                       f"วิเคราะห์แล้ว {fp_['new']} คู่ · รอผล {fp_['pending']} · จบแล้ว {fp_['settled']} "
-                       f"(แทง {fp_['bet']} = นับในตาราง · ข้ามเพราะเสียงไม่ถึง {fp_['skip']})"
-                       + (f" · คู่ที่จบแล้วแต่วิเคราะห์ด้วยรุ่นเดิม {fp_['old_settled']} คู่ (ไม่นับ)" if fp_["old_settled"] else ""))
-        st.caption(f"กลุ่มส่วนผสมเริ่มนับของจริงตั้งแต่ {getattr(q, 'GRP_FROM', '-')} · ตัวกรองตั้งแต่ {getattr(q, 'GRP_FILTER_FROM', '-')} "
-                   f"ป้ายราคาตั้งแต่ {getattr(q, 'PRICE_FROM', '-')} (ช่องอื่นเริ่ม {q.V6_FROM}) · นัดที่ไม่เข้ากลุ่มไหนจะไม่ถูกนับ จำนวนไม้จึงน้อยกว่า v5.8")
-        nf = v6t["fwd"]["v6b"]["n"]
-        st.caption(f"v6 ใช้ Rule คัดนัดเหมือนเดิม แต่ไม่แทงฝั่งสูง/ทีมต่อ (ที่ผ่านมาขาดทุนทั้งครึ่งแรกและครึ่งหลัง) · "
-                   f"ยังไม่ใช้กับเงินจริง เก็บผลมาแล้ว {nf}/{v6t['need']} ไม้ · ครบแล้วค่อยตัดสินใจว่าจะสลับไปใช้ v6 ไหม · "
-                   "แถวย้อนหลังดูดีเกินจริงเพราะเป็นข้อมูลชุดที่ใช้คิด v6 เอง ให้ดูแถวบนเป็นหลัก")
-    with st.expander("ห้องทดลอง: ทุกการทดลองในที่เดียว"):
-        lab_ = q.lab_summary(store.history, store.params)
-        f_ = lambda x: f"{x['w']}-{x['l']} {x['profit']:+.2f} (z {x['z']:+.2f})" if x and x.get("n") else "-"
-        st.markdown(html_table(["การทดลอง", "ทำอะไร / เทียบกับอะไร", "ย้อนหลังทั้งหมด", "หลังเริ่มทดลอง (ของจริง)", "ความคืบหน้า", "สถานะ"],
-                               [[x["name"], x["what"], f_(x["all"]), f_(x["fwd"]), x["prog"], x["status"]] for x in lab_]),
-                    unsafe_allow_html=True)
-        vc_ = q.variant_clv(store.history)
-        def _cv(x, diff=False):
-            y = x.get("diff") if diff else x
-            if not y or not y.get("n"):
-                return "-"
-            return f"{y['mean'] * 100:+.2f}% (z {y['z']:+.2f} · {y['n']} ไม้)"
-        st.markdown("**เทียบด้วย CLV (ตัวชี้วัดหลัก)**")
-        st.markdown(html_table(["แบบ", "CLV เฉลี่ย หลังเริ่มทดลอง", "ต่างจากระบบเดิม (คู่เดียวกัน)", "CLV เฉลี่ย ย้อนหลังทั้งหมด",
-                                "ต่างจากระบบเดิม (ย้อนหลัง)", "คิดไม่ได้ (เลือกตลาดอื่น)"],
-                               [[q.LAB_VARIANTS[k][0], _cv(vc_[k]["fwd"]), _cv(vc_[k]["fwd"], True) if k != "base" else "-",
-                                 _cv(vc_[k]["all"]), _cv(vc_[k]["all"], True) if k != "base" else "-", vc_[k]["all"]["miss"]]
-                                for k in vc_]), unsafe_allow_html=True)
-        st.caption("CLV คิดที่ราคากลาง บนนัดที่มีราคาปิด · ถ้าแบบไหนเลือกอีกฝั่งของตลาดเดียวกัน ใช้ราคาปิดชุดเดิมสลับฝั่ง · "
-                   "ถ้าเลือกตลาดอื่น (เช่น ระบบแทงแฮนดิแคป แต่แบบนี้เลือกสูง/ต่ำ) ไม่มีราคาปิดให้เทียบ จึงไม่นับ · "
-                   "“ต่างจากระบบเดิม” เทียบเฉพาะนัดที่ทั้งสองแบบคิดได้ · z ≥ 2 หรือ ≤ −2 ถึงถือว่าต่างจริง")
-        st.markdown("**วิธีรวมคะแนน: รวมทุก Rule (sum) เทียบกับ นับกลุ่มข้อมูลละครั้ง (grouped)**")
-        cur_mode_ = store.params.get("score_mode", "sum")
-        if st.button("คำนวณเทียบ (เล่นซ้ำทุกนัดที่มีราคาปิด)", key="sm_go"):
-            ss["sm_res"] = q.score_mode_clv(store.history, store.params, store.state)
-        smr_ = ss.get("sm_res")
-        if smr_:
-            def _sm(x):
-                return f"{x['mean'] * 100:+.2f}% (z {x['z']:+.2f} · {x['n']} ไม้)" if x.get("n") else "-"
-            rows_sm = []
-            for per, lab in (("played", "ไม้ที่ลงจริง (ไม่นับไม้ที่ทั้งสองแบบข้าม)"), ("all", "ทุกนัด (รวมไม้ที่ข้าม)")):
-                d_ = smr_[per]
-                rows_sm.append([lab, _sm(d_["sum"]), _sm(d_["grouped"]), _sm(d_["diff"]), f"{d_['same']}/{d_['sum']['n'] or d_['grouped']['n'] or 0}"])
-            st.markdown(html_table(["", "sum (รวมทุก Rule)", "grouped (นับกลุ่มละครั้ง)", "grouped − sum (คู่เดียวกัน)", "เลือกไม้เดียวกัน"],
-                                   rows_sm), unsafe_allow_html=True)
-            pf_ = smr_["profit"]
-            dz_ = smr_["played"]["diff"]
-            verdict_sm = (f"ยังน้อยเกินสรุป (นัดที่เลือกต่างกัน {smr_['played']['differ']} นัด · ควรมีอย่างน้อย 30)" if smr_["played"]["differ"] < 30 else
-                          "grouped ดีกว่าชัดเจน" if dz_["z"] >= 2 else "sum ดีกว่าชัดเจน" if dz_["z"] <= -2 else
-                          "ไม่ต่างกันชัดเจน")
-            st.caption(f"ใช้อยู่ตอนนี้: {cur_mode_} · สรุป: {verdict_sm} · กำไร (ดูประกอบ, {pf_['n']} นัดที่จบแล้ว): "
-                       f"sum {pf_['sum']:+.2f} / grouped {pf_['grouped']:+.2f} หน่วย · "
-                       "เล่นซ้ำด้วยค่าตั้ง น้ำหนัก และสถานะ Rule ปัจจุบัน ต่างกันแค่วิธีรวมคะแนน · "
-                       "นัดที่เลือกไม้เดียวกัน CLV ต่างกันเป็น 0 การตัดสินจึงมาจากนัดที่เลือกต่างกันเท่านั้น · "
-                       "ถ้าจะเปลี่ยนวิธีรวมคะแนน ต้องปลดล็อกช่วงประเมิน logic ก่อน")
-        with st.expander("ดูกลุ่มทั้งหมดของระบบกลุ่มส่วนผสม"):
-            gr_ = q.grp_mine(store.history)
-            def _lb(x):
-                out = []
-                for k, a in (x.get("bands") or {}).items():
-                    if a.get("n"):
-                        out.append(f"{k}: {a['w']}-{a['l']} {a['profit']:+.1f} · คืน {a['push']} · แพ้เต็ม {a['full_l'] / a['n'] * 100:.0f}%")
-                return "  |  ".join(out) or "-"
-            st.markdown(html_table(["กลุ่ม (ไม้ที่ระบบเลือก + ส่วนผสม = ผล)", "คู่", "ผล", "กำไร", "z", "แยกตามไลน์ / เรต"],
-                                   [[x["text"], x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}", f"{x['z']:+.2f}", _lb(x)] for x in gr_]),
-                        unsafe_allow_html=True)
-            _g = q.v6_track(store.history)
-            for _p in ("fwd", "all"):
-                for _k in ("v6f", "v6g", "v6h"):
-                    _g.setdefault(_p, {}).setdefault(_k, {"n": 0, "w": 0, "l": 0, "profit": 0.0, "z": 0.0})
-            _f = lambda x: f"{x['w']}-{x['l']} · {x['profit']:+.2f} หน่วย (z {x['z']:+.2f}) จาก {x['n']} ไม้" if x["n"] else "ยังไม่มีไม้"
-            st.markdown(f"**รวมทุกกลุ่ม** · ของจริงตั้งแต่ {q.GRP_FROM}: {_f(_g['fwd']['v6f'])}  \n"
-                        f"ผ่านตัวกรองเท่านั้น: {_f(_g['fwd']['v6g'])}  \n"
-                        f"ตัดช่วงไลน์/เรตที่เสี่ยง (ตั้งแต่ {getattr(q, 'GRP_BAND_FROM', '-')}): {_f(_g['fwd']['v6h'])}  \n"
-                        f"ย้อนหลังทั้งหมด (ดูดีเกินจริง): {_f(_g['all']['v6f'])}")
-            st.caption(f"ขุดใหม่ทุกครั้งจากนัดที่จบแล้ว · กลุ่มต้องมี ≥ {q.GRP_MIN_N} คู่ ผลไปทางเดียวกันทั้งครึ่งแรก/หลัง · "
-                       "ทดสอบแบบไม่รู้อนาคตแล้วได้ราวเท่าทุน จึงยังเป็นการทดลอง")
-        if hasattr(q, "fp_walk"):
-            with st.expander("ดูพวกลายนิ้วมือทั้งหมด (คู่ที่เหมือนกันทุกอย่าง)"):
-                _, fseen = q.fp_walk(store.history)
-                multi = sorted(((k, v) for k, v in fseen.items() if len(v) >= 2), key=lambda kv: -len(kv[1]))
-                single = sum(1 for v in fseen.values() if len(v) == 1)
-                rows_ = []
-                for k, v in multi:
-                    w_ = [sc for x, sc in v if x == "ชนะราคา"]; l_ = [sc for x, sc in v if x == "แพ้ราคา"]
-                    p_ = [sc for x, sc in v if x == "เสมอ"]
-                    stt = ("ชนะหมด → ทายตาม" if w_ and not l_ and len(w_) >= q.FP_MIN else
-                           "แพ้หมด → ทายสวน" if l_ and not w_ and len(l_) >= q.FP_MIN else
-                           "ผลปน → ไม่ทาย" if w_ and l_ else "ยังน้อย → รอ")
-                    rows_.append([q.fp_text(k), len(v), f"{len(w_)} ({', '.join(w_[-8:])})" if w_ else "-",
-                                  f"{len(l_)} ({', '.join(l_[-8:])})" if l_ else "-", len(p_) or "-", stt])
-                st.markdown(f"พวกที่มีตั้งแต่ 2 คู่: **{len(multi)}** · คู่ที่ยังไม่มีพวก (เก็บรอคู่ใหม่): **{single}**")
-                st.markdown(html_table(["ลายนิ้วมือ", "คู่", "ชนะราคา (สกอร์)", "แพ้ราคา (สกอร์)", "เสมอ", "สถานะ"], rows_[:300]),
-                            unsafe_allow_html=True)
-                st.caption(f"ทายเฉพาะพวกที่เคยมี ≥ {q.FP_MIN} คู่และผลออกเหมือนกันหมด · เริ่มนับผลจริงตั้งแต่ {q.FP_FROM} · "
-                           "ทดสอบแบบไม่รู้อนาคต: ทาย 30 ครั้ง 20-9 +8.0 (z 1.7) ยังน้อยเกินจะเชื่อ")
-        st.caption("กติกาเดียวกันทุกการทดลอง: ไม่เปลี่ยนไม้จริงจนกว่าผล “หลังเริ่มทดลอง” จะครบตามจำนวนและชัดว่าไม่ใช่ดวง · "
-                   "ช่อง “ย้อนหลังทั้งหมด” เป็นข้อมูลชุดที่ใช้คิดการทดลองนั้นเอง จึงมักดูดีเกินจริง · "
-                   "z ≥ +2 หรือ ≤ −2 = ชัดว่าไม่ใช่แค่ดวง")
+    # v6 คู่ขนาน / ห้องทดลองรวม: ยังเก็บข้อมูลตอนวิเคราะห์ตามเดิม (เอาตารางออกจากหน้าแอป 4 ธ.ค. 2026)
     stats_live()
     with st.expander("คุมความเสี่ยง: ทุน · หน่วย · เพดานขาดทุน · ไม้กระดาษ"):
         P0 = store.params
@@ -1454,7 +1321,7 @@ with tab3:
             st.markdown(html_table(["Rule", "ชื่อ", "ที่ใช้ฟันธง", "เบื้องหลัง (เงา)"],
                                    [[k, q.RULE_NAMES.get(k, ""), f"{a:.3f}", f"{b:.3f}"] for k, a, b in diffs]),
                         unsafe_allow_html=True)
-            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง ใช้แท็บ “ทดสอบย้อนหลัง” เทียบว่าการปรับน้ำหนักช่วยจริงไหมก่อนนำมาใช้")
+            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง")
             w1, w2 = st.columns(2)
             ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
             _lock_hint()
@@ -1490,7 +1357,7 @@ with tab3:
             q.delete_records(store, pick_ids)
             st.rerun()
 
-# ================================================================ TAB 4 (ทดสอบย้อนหลัง)
+# ================================================================ ห้องทดลอง
 with tab_lab:
     store = page_store()
     try:
@@ -1499,34 +1366,7 @@ with tab_lab:
     except Exception as _e:  # noqa
         st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
-with tab4:
-    store = page_store()
-    n_done = sum(1 for r in store.history if r["status"] == "settled" and r.get("features") and r.get("score"))
-    st.markdown('<div class="fq"><div class="fq-sec">ทดสอบย้อนหลัง <small>เทียบ “ไม่เรียนรู้” กับ “เรียนรู้ต่อเนื่อง” บนผลที่บันทึกไว้ · ไม่มองอนาคต (walk-forward)</small></div></div>',
-                unsafe_allow_html=True)
-    card("วิธีทดสอบ", '<div class="muted">เดินตามลำดับที่ใส่ผลทีละนัด · ให้ 3 แบบฟันธงด้วยสถานะ ณ ตอนนั้น: '
-         '<b>ไม่เรียนรู้</b> (Rule เดิมตลอด) · <b>เรียนรู้เฉพาะน้ำหนัก</b> · <b>เรียนรู้เต็มรูปแบบ</b> (น้ำหนัก + สร้าง Rule ใหม่) '
-         'แล้วตัดสินด้วยสกอร์จริงก่อนให้แบบที่เรียนรู้อัปเดตตัวเอง ทุกแบบเริ่มจากน้ำหนักเริ่มต้นเท่ากัน</div>')
-    if n_done < 2:
-        st.info(f"ตอนนี้มีรายการที่บันทึกผลแล้ว {n_done} นัด ต้องมีอย่างน้อย 2 นัด (และควรมี {bt.MIN_RELIABLE} นัดขึ้นไปจึงจะสรุปได้)")
-    else:
-        st.caption(f"ข้อมูลที่ใช้ได้: {n_done} นัด" + ("" if n_done >= bt.MIN_RELIABLE else f" · น้อยกว่า {bt.MIN_RELIABLE} นัด ผลที่ได้ใช้ตัดสินไม่ได้"))
-        b1, b2 = st.columns(2)
-        bt_min = b1.number_input("จำนวนนัดขั้นต่ำก่อนสร้าง Rule ใหม่", 3, 30, int(store.params["disc_min_n"]), key="bt_minn")
-        bt_mode = st.radio("วิธีรวมคะแนนสัญญาณ", ["sum", "grouped"], horizontal=True, key="bt_mode",
-                           format_func=lambda x: {"sum": "รวมทุก Rule (ปัจจุบัน)", "grouped": "นับกลุ่มข้อมูลละครั้ง (ไม่บวกซ้ำ)"}[x])
-        bt_perm = b2.number_input("จำนวนรอบสุ่มสลับสกอร์ (0 = ไม่รัน)", 0, 200, 0, step=5, key="bt_perm",
-                                  help="ยิ่งมากยิ่งแม่นแต่ช้าลงมาก ใช้คำนวณ p-value ว่ากำไรจากการเรียนรู้สูงกว่าความบังเอิญหรือไม่")
-        _bt_min = max(1, round(n_done / 1100 * (1 + int(bt_perm))))      # ราว 1 นาทีต่อรอบ ที่ 1,100 นัด
-        st.caption(f"ใช้เวลาประมาณ {_bt_min} นาที" + (" · รอบสุ่มสลับสกอร์ใช้เวลารอบละเท่ากับการรันหลัก ถ้าเกิน 10 นาทีแอปบนคลาวด์อาจหลุดก่อนเสร็จ"
-                                                     if int(bt_perm) else ""))
-        if st.button("▶ รัน Backtest", type="primary"):
-            with st.spinner(f"กำลังทดสอบย้อนหลัง... (ประมาณ {_bt_min} นาที)"):
-                ss["bt"] = bt.run_backtest(store.history, {"disc_min_n": int(bt_min), "score_mode": bt_mode}, permute=int(bt_perm))
-        if ss.get("bt"):
-            show(SP.backtest_story(ss["bt"]), key="bt")
-            st.download_button("ดาวน์โหลดรายงาน Backtest (HTML แบบเล่าเรื่อง)", SP.backtest_document(ss["bt"]),
-                               file_name=f"backtest_{q.now_th('%Y%m%d')}.html", mime="text/html", key="dl_bt")
+# แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
 # ================================================================ TAB 4
 with tab5:
