@@ -2482,6 +2482,27 @@ def side_record(history):
 
 
 
+def _side_items(history):
+    acc = {k: [] for k in SIDE_TH}
+    for r in history:
+        if r.get("status") != "settled" or not r.get("score"):
+            continue
+        mk = r["pick"].get("market", "")
+        sd = side_of(r["features"], mk)
+        if sd is None or mk[:2] not in ("HD", "OU"):
+            continue
+        wm, wo = _mk_waters(r["features"], mk)
+        if wm and wo:
+            acc[sd].append((r.get("id"), (settle_all(r, *r["score"])[mk][1], r["pick"]["price_win"], wo)))
+    return acc
+
+
+def side_record_live(history, side, exclude_id=None):
+    """ผลล่าสุดของไม้ฝั่ง side (เหมือน side_record แต่ใช้ประวัติปัจจุบัน) · ไม่นับคู่ exclude_id (คู่ของการ์ดเอง)"""
+    acc = _hist_memo("side_items", history, lambda: _side_items(history), None)
+    return _vs_noskill([it for rid, it in acc.get(side, []) if rid != exclude_id])
+
+
 # ---------------- ลายนิ้วมือ (แนวคิดของผู้ใช้ 30 พ.ย.) ----------------
 # ลายนิ้วมือ = ไม้ที่ระบบเลือก (ข้าม/ไม่ข้าม) + ฝั่ง + ไลน์/เรตตรงตัว + ส่วนผสมทุกตัว (ใช้ป้าย ไม่ใช้ตัวเลขที่เปลี่ยนทุกวัน)
 # คู่ที่ลายนิ้วมือเหมือนกันทุกตัว = พวกเดียวกัน · ถ้าพวกนี้เคยมี >= FP_MIN คู่ และผลออกเหมือนกันหมด -> ทายตามนั้น
