@@ -1373,6 +1373,37 @@ def _blend_chapter(history, n):
     return chapter("st-blend", n, f"บทที่ {n} · ระบบมิกซ์", "ผลชี้วัดและทิศทางกราฟ", lead, k + g1 + g2)
 
 
+def _clv_rel_chapter(history, n):
+    """บทราคาปิด × ระบบ: ไม้ที่ราคาปิด "ตรง/สวน" กับฝั่งที่แต่ละระบบเลือก ชนะกี่ % (ไม้ที่บันทึกตอนวิเคราะห์เท่านั้น)"""
+    import blend as _BL
+    res = _BL.clv_rel_stats(history)
+    lab_ = {"ตรง": "✅ ราคาปิดตรงกับฝั่งที่เลือก", "สวน": "⚠️ ราคาปิดสวนฝั่งที่เลือก", "ไม่ขยับ": "ราคาปิดแทบไม่ขยับ (< 0.5%)"}
+    cards, i = "", 0
+    for s_ in _BL.REL_SYS:
+        x_ = res[s_]
+        rows = ""
+        for k_ in _BL.REL_KEYS:
+            r_ = x_["rows"][k_]
+            if r_["n"]:
+                wr_ = r_["w"] / (r_["w"] + r_["l"]) if (r_["w"] + r_["l"]) else 0.0
+                c_ = "s-up" if r_["profit"] > 0 else "s-down" if r_["profit"] < 0 else "s-mut"
+                nums = (f'<span>{r_["n"]} ไม้</span><span>{r_["w"]}-{r_["d"]}-{r_["l"]}</span><span><b>ชนะ {wr_:.0%}</b></span>'
+                        f'<span class="{c_}">{r_["profit"]:+.2f}</span><span>z {r_["z"]:+.2f}</span>')
+            else:
+                nums = '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
+            rows += (f'<div class="s-cmprow s-rv" style="--dl:{min(.03 * i, .4):.2f}s"><div class="nm"><span>{e(lab_[k_])}</span>'
+                     f'{chip(str(min(r_["n"], 150)) + "/150", "ok" if r_["n"] >= 150 else "off")}</div>'
+                     f'<div class="nums">{nums}</div><div class="pg"><i style="width:{min(r_["n"] / 150, 1) * 100:.0f}%"></i></div></div>')
+            i += 1
+        cv = (f'CLV เฉลี่ยของไม้ {x_["clv"] * 100:+.1f}% ({x_["clv_n"]} ไม้)' if x_["clv"] is not None else "ยังไม่มี CLV")
+        cards += (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>{e(s_)}</span>'
+                  f'{chip("ตั้งแต่ " + (x_["since"] or "-"), "acc")}</div>{rows}<div class="s-note">{e(cv)}</div></div>')
+    lead = ('หลังกรอกราคาปิด ระบบบอกว่าราคาปิด "ตรง" หรือ "สวน" กับฝั่งที่แต่ละระบบเลือก · บทนี้นับว่าแต่ละกรณีชนะจริงกี่ % '
+            '(ชนะ-เสมอ-แพ้ · กำไรที่ราคาตอนวิเคราะห์ · z เทียบแทงสุ่ม) · ใช้เฉพาะไม้ที่บันทึกไว้ตอนวิเคราะห์ ไม่จำลองย้อนหลัง · '
+            'ไม่นับราคาปิดน่าสงสัยและไม้ที่อยู่คนละตลาดกับราคาปิดที่กรอก · ควรมีกรณีละ 150 ไม้และ |z| ≥ 2 จึงพอเชื่อได้')
+    return chapter("st-clvrel", n, f"บทที่ {n} · ราคาปิด × ระบบ", "ตัดสินใจสุดท้ายกับราคาปิด (CLV) ชนะกี่ %", lead, cards)
+
+
 def _lab_row(x, need, pass_z, i=0):
     if x["n"]:
         c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
@@ -1502,6 +1533,10 @@ def stats_story(state, history, params):
     chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
     try:
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-clvrel", "ราคาปิด × ระบบ", _clv_rel_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     try:
