@@ -803,7 +803,7 @@ def _dlg_close():
 
 
 def clv_lean_view(store_, rec, c=None):
-    """หลังใส่ราคาปิด: บอกว่าราคาปิดเข้าข้างฝั่งไหน และตรง/สวนกับระบบหลักและตัดสินใจสุดท้าย + ผลจริงของการตามฝั่งนั้น"""
+    """หลังใส่ราคาปิด: บอกว่าราคาปิดเข้าข้างฝั่งไหน และตรง/สวนกับระบบมิกซ์ ระบบหลัก และตัดสินใจสุดท้าย + ผลจริงของการตามฝั่งนั้น"""
     try:
         ln = q.clv_lean(rec, c)
     except Exception:  # noqa
@@ -820,6 +820,20 @@ def clv_lean_view(store_, rec, c=None):
         head = f"🧭 ราคาปิดแทบไม่ขยับ (CLV {v:+.1f}%) · ไม่เข้าข้างฝั่งไหนชัด"
     rel_ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง"}
     lines = [head]
+    mix_rel = None
+    try:                                               # ระบบมิกซ์ (ไม้บนการ์ด) ตรง/สวนกับราคาปิด
+        import blend as _BL
+        bm = (_BL.for_record(store_.history, rec) or {}).get("m")
+        opp_ = q._PAIR4.get(ln["sys"])
+        if not bm:
+            lines.append("- ระบบมิกซ์: ข้ามคู่นี้")
+        elif bm not in (ln["sys"], opp_):
+            lines.append(f"- ระบบมิกซ์ ({q._mk_name(rec['features'], bm)}): อยู่คนละตลาดกับราคาปิดที่กรอก จึงเทียบไม่ได้")
+        elif ln["market"]:
+            mix_rel = "ตรง" if bm == ln["market"] else "สวน"
+            lines.append(f"- ระบบมิกซ์ ({q._mk_name(rec['features'], bm)}): {rel_ic[mix_rel]}")
+    except Exception:  # noqa
+        pass
     if ln["market"]:
         lines.append(f"- ระบบหลัก ({ln['sys_name']}{' · ข้าม' if rec['pick'].get('skip') else ''}): {rel_ic[ln['sys_rel']]}")
     if ln["final"]:
@@ -829,7 +843,7 @@ def clv_lean_view(store_, rec, c=None):
             lines.append(f"- ตัดสินใจสุดท้าย ({ln['final_name']}): {rel_ic[ln['final_rel']]}")
     elif rec["pick"].get("final"):
         lines.append("- ตัดสินใจสุดท้าย: ข้ามคู่นี้")
-    rel = ln["final_rel"] if ln["final_rel"] in rel_ic else ln["sys_rel"]
+    rel = mix_rel or (ln["final_rel"] if ln["final_rel"] in rel_ic else ln["sys_rel"])
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
     try:
         tr = q.clv_lean_track(store_.history)
