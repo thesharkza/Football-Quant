@@ -553,6 +553,44 @@ def add_side_live(res, history, rid=None):
         pass
 
 
+def flow_lean_view(rec, mix_m=None):
+    """CLV อัตโนมัติจากรูปตอนวิเคราะห์: ราคาเปิด (แถวน้ำเงิน) -> ราคาปัจจุบัน (แถวส้ม) ไหลเข้าฝั่งไหน
+    และตรง/สวนกับระบบมิกซ์ ระบบหลัก และตัดสินใจสุดท้ายไหม (แต่ละระบบเทียบในตลาดของตัวเอง ไม่มีปัญหาคนละตลาด)"""
+    try:
+        fl = q.flow_lean(rec)
+    except Exception:  # noqa
+        return
+    if not any(fl.values()):
+        return
+    f, pk = rec["features"], rec["pick"]
+    head = []
+    for k_, nm_ in (("HDP", "แฮนดิแคป"), ("OU", "สูง/ต่ำ")):
+        x_ = fl.get(k_)
+        if not x_:
+            continue
+        head.append(f"{nm_}: ไหลเข้า **{q._mk_name(f, x_['market'])}** · {x_['strength']} ({x_['move'] * 100:.1f}%)"
+                    if x_["market"] else f"{nm_}: แทบไม่ขยับ ({x_['move'] * 100:.1f}%)")
+    rel_ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง", "ไม่ขยับ": "➖ ราคาแทบไม่ขยับ"}
+    lines = ["🧭 CLV อัตโนมัติ (ราคาเปิด → ราคาปัจจุบัน จากรูปตอนวิเคราะห์) · " + " · ".join(head)]
+    fv = q.final_apply(pk.get("final"), f) if pk.get("final") else None
+    sysm = pk.get("market") if not pk.get("skip") else None
+    rows = (("ระบบมิกซ์", mix_m), ("ระบบหลัก", pk.get("market")), ("ตัดสินใจสุดท้าย", (fv or {}).get("market")))
+    rels = {}
+    for nm_, m_ in rows:
+        if not m_:
+            lines.append(f"- {nm_}: ข้ามคู่นี้")
+            continue
+        r_ = q.flow_rel(rec, m_)
+        rels[nm_] = r_
+        sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
+        lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
+    rel = rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
+    (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    st.caption("คิดแบบเดียวกับ CLV: ถ้าแทงที่ราคาเปิด แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ได้เปรียบ/เสียเปรียบกี่ % "
+               "(ราคาไม่ขยับ = 0) · ระบบหลักใช้การไหลของราคาเป็นส่วนหนึ่งของคะแนนอยู่แล้ว จึง “ตรงกัน” บ่อยกว่าธรรมชาติ · "
+               "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
+
+
 def render_result(res, key="r"):
     f = res["f"]
     if res.get("saved"):
@@ -802,44 +840,6 @@ def _dlg_clear():
 
 def _dlg_close():
     _dlg_clear()
-
-
-def flow_lean_view(rec, mix_m=None):
-    """CLV อัตโนมัติจากรูปตอนวิเคราะห์: ราคาเปิด (แถวน้ำเงิน) -> ราคาปัจจุบัน (แถวส้ม) ไหลเข้าฝั่งไหน
-    และตรง/สวนกับระบบมิกซ์ ระบบหลัก และตัดสินใจสุดท้ายไหม (แต่ละระบบเทียบในตลาดของตัวเอง ไม่มีปัญหาคนละตลาด)"""
-    try:
-        fl = q.flow_lean(rec)
-    except Exception:  # noqa
-        return
-    if not any(fl.values()):
-        return
-    f, pk = rec["features"], rec["pick"]
-    head = []
-    for k_, nm_ in (("HDP", "แฮนดิแคป"), ("OU", "สูง/ต่ำ")):
-        x_ = fl.get(k_)
-        if not x_:
-            continue
-        head.append(f"{nm_}: ไหลเข้า **{q._mk_name(f, x_['market'])}** · {x_['strength']} ({x_['move'] * 100:.1f}%)"
-                    if x_["market"] else f"{nm_}: แทบไม่ขยับ ({x_['move'] * 100:.1f}%)")
-    rel_ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง", "ไม่ขยับ": "➖ ราคาแทบไม่ขยับ"}
-    lines = ["🧭 CLV อัตโนมัติ (ราคาเปิด → ราคาปัจจุบัน จากรูปตอนวิเคราะห์) · " + " · ".join(head)]
-    fv = q.final_apply(pk.get("final"), f) if pk.get("final") else None
-    sysm = pk.get("market") if not pk.get("skip") else None
-    rows = (("ระบบมิกซ์", mix_m), ("ระบบหลัก", pk.get("market")), ("ตัดสินใจสุดท้าย", (fv or {}).get("market")))
-    rels = {}
-    for nm_, m_ in rows:
-        if not m_:
-            lines.append(f"- {nm_}: ข้ามคู่นี้")
-            continue
-        r_ = q.flow_rel(rec, m_)
-        rels[nm_] = r_
-        sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
-        lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
-    rel = rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
-    (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
-    st.caption("คิดแบบเดียวกับ CLV: ถ้าแทงที่ราคาเปิด แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ได้เปรียบ/เสียเปรียบกี่ % "
-               "(ราคาไม่ขยับ = 0) · ระบบหลักใช้การไหลของราคาเป็นส่วนหนึ่งของคะแนนอยู่แล้ว จึง “ตรงกัน” บ่อยกว่าธรรมชาติ · "
-               "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
 
 
 def clv_lean_view(store_, rec, c=None):
