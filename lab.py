@@ -79,8 +79,8 @@ def _ou(f):
 class _Ctx:
     """ค่าที่คำนวณครั้งเดียวต่อคู่ (EV จากโมเดลสกอร์, ราคาดีสุด, โมเดลฟอร์มทีม)"""
 
-    def __init__(self, f, p, contribs, created=None):
-        self.f, self.p, self.c, self.created = f, p or {}, contribs or [], created
+    def __init__(self, f, p, contribs, created=None, match=None):
+        self.f, self.p, self.c, self.created, self.m = f, p or {}, contribs or [], created, match or {}
         self._ev = self._val = self._form = None
 
     def ev(self):
@@ -527,6 +527,35 @@ _add(F, "รอง น้ำ ≥ 0.95", lambda x: _dog(x.f) if _wat(x.f, _dog(x.
 _add(F, "ต่ำ น้ำ ≥ 0.95", lambda x: "OU_UNDER" if _ou(x.f) and _wat(x.f, "OU_UNDER") >= .95 else None)
 _add(F, "รอง/ต่ำ น้ำ ≥ 0.95 (ถ้าเข้าทั้งคู่ เลือกน้ำสูงกว่า)", lambda x: _dogu95(x.f))
 
+def _mixm(x):
+    b = x.p.get("blend")
+    m = b.get("m") if isinstance(b, dict) else None
+    return m if m in MK else None
+
+
+def _mix_flow_ok(x):
+    """ไม้มิกซ์ ถ้า CLV อัตโนมัติ (ราคาเปิด -> ราคาตอนวิเคราะห์) ไหลเข้าฝั่งมิกซ์"""
+    m = _mixm(x)
+    if not m or not x.m:
+        return None
+    return m if q.flow_rel({"id": None, "match": x.m, "features": x.f, "pick": x.p}, m) == "ตรง" else None
+
+
+# ---- ระบบมิกซ์ × CLV อัตโนมัติ (เพิ่ม 6 ธ.ค. 2026)
+F = "มิกซ์ × CLV อัตโนมัติ"
+_add(F, "มิกซ์ + CLV อัตโนมัติตรงกัน (ราคาเปิด → ตอนวิเคราะห์ ไหลเข้าฝั่งมิกซ์)", _mix_flow_ok)
+
+
+def _dogu95_away(x):
+    """รอง/ต่ำ น้ำ ≥ 0.95 ที่ราคาไหลออกจากฝั่งนั้น (CLV อัตโนมัติสวน)"""
+    m = _dogu95(x.f)
+    if not m or not x.m:
+        return None
+    return m if q.flow_rel({"id": None, "match": x.m, "features": x.f, "pick": x.p}, m) == "สวน" else None
+
+
+_add(F, "รอง/ต่ำ น้ำ ≥ 0.95 + ราคาไหลออกจากฝั่งนั้น (CLV อัตโนมัติสวน)", _dogu95_away)
+
 # ---- กฎที่ตัดสินตอนราคาปิด (แทงที่ราคาปิด) · fn(clv%, ฝั่งไม้ระบบ) -> "m" (ไม้ระบบ) / "o" (อีกฝั่ง) / None
 CLOSE = [
     ("C01", "รอปิด: แทงไม้ระบบที่ราคาปิด", lambda c, sd, *_: "m"),
@@ -544,9 +573,21 @@ CLOSE = [
     # ราคาปิด × ตัดสินใจสุดท้าย (เพิ่ม 4 ธ.ค. 2026) · fin = ฝั่งของตัดสินใจสุดท้ายเทียบไม้ระบบ "m"/"o"/None
     # ราคาไหลหนีไม้ระบบ (CLV <= -0.5%) แล้วแทงตามตัดสินใจสุดท้าย
     ("C11", "รอปิด: ราคาสวนระบบหลัก + ตัดสินใจสุดท้ายตรงราคา → ตามตัดสินใจสุดท้าย",
-     lambda c, sd, fin=None: "o" if c <= -q.CLV_LEAN_FLAT and fin == "o" else None),
+     lambda c, sd, fin=None, *_: "o" if c <= -q.CLV_LEAN_FLAT and fin == "o" else None),
     ("C12", "รอปิด: ราคาสวนทั้งระบบหลักและตัดสินใจสุดท้าย → ตามตัดสินใจสุดท้าย",
-     lambda c, sd, fin=None: "m" if c <= -q.CLV_LEAN_FLAT and fin == "m" else None),
+     lambda c, sd, fin=None, *_: "m" if c <= -q.CLV_LEAN_FLAT and fin == "m" else None),
+    # ราคาปิด × ระบบมิกซ์ (เพิ่ม 6 ธ.ค. 2026) · mix = ฝั่งมิกซ์เทียบไม้ระบบ "m"/"o"/None · ca = CLV ตัดฐานค่าต๋งแล้ว (ราคาไม่ขยับ = 0)
+    ("C13", "รอปิด: ราคาปิดไหลออกจากฝั่งมิกซ์ (ตัดค่าต๋งแล้ว) → ตามมิกซ์",
+     lambda c, sd, fin=None, mix=None, ca=None, *_: mix if mix and ca is not None and abs(ca) >= q.CLV_LEAN_FLAT
+     and ((ca > 0) != (mix == "m")) else None),
+    ("C14", "รอปิด: มิกซ์ที่ CLV อัตโนมัติตรง + ราคาปิดไหลออก (ตัดค่าต๋งแล้ว) → ตามมิกซ์",
+     lambda c, sd, fin=None, mix=None, ca=None, mf=None: mix if mix and mf == "ตรง" and ca is not None
+     and abs(ca) >= q.CLV_LEAN_FLAT and ((ca > 0) != (mix == "m")) else None),
+    ("C15", "รอปิด: สวนทางราคาปิด (ตัดค่าต๋งแล้ว) ทุกคู่",
+     lambda c, sd, fin=None, mix=None, ca=None, *_: ("o" if ca > 0 else "m") if ca is not None and abs(ca) >= q.CLV_LEAN_FLAT else None),
+    ("C16", "รอปิด: ราคาปิดไหลออกจากตัดสินใจสุดท้าย (ตัดค่าต๋งแล้ว) → ตามตัดสินใจสุดท้าย",
+     lambda c, sd, fin=None, mix=None, ca=None, *_: fin if fin and ca is not None and abs(ca) >= q.CLV_LEAN_FLAT
+     and ((ca > 0) != (fin == "m")) else None),
 ]
 SPLIT_FAMS = ("แบ่งย่อย: คะแนนระบบ × ฝั่ง", "แบ่งย่อย: อันดับตาราง → แทงรอง")
 SPLIT_IDS = {r[0]: r[2] for r in RULES if r[1] in SPLIT_FAMS}   # แสดงบนการ์ด (กฎแบ่งย่อยที่เข้าคู่นี้)
@@ -559,9 +600,9 @@ FAMS.append(FAM_CLOSE)
 
 
 # ---------------------------------------------------------------------------- บันทึก / ตัดสินผล
-def lab_picks(f, pick=None, contribs=None, created=None):
+def lab_picks(f, pick=None, contribs=None, created=None, match=None):
     """ไม้ของทุกกฎสำหรับนัดนี้ (เรียกตอนวิเคราะห์ · created = เวลาวิเคราะห์ ถ้าไม่ส่งใช้เวลาปัจจุบัน) -> {"v", "b": "L001:H,..."}"""
-    x = _Ctx(f, pick, contribs, created)
+    x = _Ctx(f, pick, contribs, created, match)
     out = []
     for rid, _, _, fn, _ in RULES:
         try:
@@ -638,9 +679,16 @@ def _calc(history):
         except Exception:  # noqa
             fm = None
         fin = "m" if fm == mk else ("o" if fm == OPP[mk] else None)
+        bm = _mixm(_Ctx(f, p, None))
+        mix = "m" if bm == mk else ("o" if bm == OPP[mk] else None)
+        try:
+            ca = (q.clv_lean(r) or {}).get("clv")
+        except Exception:  # noqa
+            ca = None
+        mf = q.flow_rel(r, bm) if bm else None
         for cid, _, fn in CLOSE:
             try:
-                k = fn(float(c["clv"]), sd, fin)
+                k = fn(float(c["clv"]), sd, fin, mix, ca, mf)
             except Exception:  # noqa
                 k = None
             if k == "m":
@@ -744,7 +792,9 @@ REF = {"C01": (361, 4.1, 0.67), "C02": (91, -5.2, -0.35), "C03": (269, 8.9, 0.95
        "L191": (131, -4.9, -0.09), "L192": (1, 0.7, 0.91), "L193": (60, 7.0, 1.19), "L194": (88, 4.3, 0.73)}
 # L195–L252 (แบ่งย่อย): ผลย้อนหลังจากข้อมูลจริง 1,304 คู่ (ถึง 3 ธ.ค. 2026) ชุดเดียวกับที่ใช้เลือกช่วง จึงดูดีเกินจริง
 REF.update({"L253": (682, 21.4, 1.58), "L254": (674, 19.5, 1.52), "L255": (1018, 50.9, 2.5)})   # 1,377 คู่ถึง 5 ธ.ค. (คิดหลังเห็นข้อมูล)
-REF.update({"C11": (86, 12.1, 1.56), "C12": (80, 15.4, 1.96)})   # จำลองโหวตย้อนหลังด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
+REF.update({"C11": (86, 12.1, 1.56), "C12": (80, 15.4, 1.96)})
+REF.update({"L256": (748, 13.8, 1.41), "C13": (156, 29.6, 2.7), "L257": (506, 32.2, 2.07),
+            "C14": (63, 15.1, 2.11), "C15": (403, 29.6, 1.96), "C16": (34, 6.4, 1.24)})   # มิกซ์จำลองเดินตามเวลา 1,388 คู่ถึง 6 ธ.ค. (คิดหลังเห็นข้อมูล)   # จำลองโหวตย้อนหลังด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
 REF.update({"L195": (36, -1.8, -0.13), "L196": (31, -0.3, 0.11), "L197": (32, -0.6, 0.07), "L198": (46, 8.9, 1.56),
             "L199": (50, -2.1, -0.08), "L200": (80, 10.0, 1.45), "L201": (64, -2.9, -0.13), "L202": (41, 2.0, 0.54),
             "L203": (77, 7.4, 1.16), "L204": (45, 8.9, 1.6), "L205": (33, 2.5, 0.65), "L206": (31, 0.7, 0.33),
