@@ -4664,14 +4664,14 @@ def analyze_match(m, store):
         pick["probe"] = probe_picks(f, pick)
     except Exception:  # noqa
         pass
-    try:                                               # ห้องทดลอง: ไม้ของกฎตายตัวทุกแบบ (เงา ไม่มีผลต่อการฟันธง)
-        import lab as _lab
-        pick["lab"] = _lab.lab_picks(f, pick, contribs)          # เวลาวิเคราะห์ = ตอนนี้
-    except Exception:  # noqa
-        pass
-    try:                                               # ระบบมิกซ์ (แสดงบนการ์ดแทนระบบหลัก · ระบบหลักยังทำงานเบื้องหลังตามเดิม)
+    try:                                               # ระบบมิกซ์ (แสดงบนการ์ดแทนระบบหลัก) · คิดก่อนห้องทดลอง เพราะกฎ L256 ใช้ไม้มิกซ์
         import blend as _blend
         pick["blend"] = _blend.blend_pick(f, pick, store.history)
+    except Exception:  # noqa
+        pass
+    try:                                               # ห้องทดลอง: ไม้ของกฎตายตัวทุกแบบ (เงา ไม่มีผลต่อการฟันธง)
+        import lab as _lab
+        pick["lab"] = _lab.lab_picks(f, pick, contribs, match=m)          # เวลาวิเคราะห์ = ตอนนี้
     except Exception:  # noqa
         pass
     try:
