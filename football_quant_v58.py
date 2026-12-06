@@ -1783,7 +1783,19 @@ def clv_lean(rec, c=None):
     if a and b:
         im, io = 1 / (1 + float(a)), 1 / (1 + float(b))
         p_mine = im / (im + io)
-    out = {"clv": v, "market": None, "name": None, "strength": "แทบไม่ขยับ", "p_mine": p_mine,
+    base = 0.0                                         # ฐานค่าต๋ง: CLV ของไม้ถ้าราคาไม่ขยับเลยจากตอนวิเคราะห์ (ปกติราว -3%) · ตัดออกก่อนดูทิศ
+    try:
+        blk = (rec.get("match") or {}).get("hdp" if mk.startswith("HDP") else "ou") or {}
+        cu = blk.get("current") or {}
+        ks = {"HDP_HOME": ("home_water", "away_water"), "HDP_AWAY": ("away_water", "home_water"),
+              "OU_OVER": ("over", "under"), "OU_UNDER": ("under", "over")}[mk]
+        if _num(cu.get(ks[0])) and _num(cu.get(ks[1])) and _num(pk.get("price_win")):
+            p_a = _devig_p(float(cu[ks[0]]), float(cu[ks[1]]))
+            base = p_a * float(pk["price_win"]) - (1 - p_a)
+    except Exception:  # noqa
+        base = 0.0
+    v_raw, v = v, v - base
+    out = {"clv": v, "clv_raw": v_raw, "base": base, "market": None, "name": None, "strength": "แทบไม่ขยับ", "p_mine": p_mine,
            "sys": mk, "sys_name": _mk_name(f, mk), "opp_name": _mk_name(f, opp), "sys_rel": None,
            "final": None, "final_name": None, "final_rel": None, "suspect": clv_suspect(rec, c)}
     if abs(v) >= CLV_LEAN_FLAT:
@@ -1886,7 +1898,11 @@ def _clv_lean_track_calc(history):
         mk = (r.get("pick") or {}).get("market", "")
         if r.get("status") != "settled" or not r.get("score") or c.get("clv") is None or mk not in _OPP_MK:
             continue
-        if clv_suspect(r) or abs(c["clv"]) < CLV_LEAN_FLAT:
+        if clv_suspect(r):
+            continue
+        ln_ = clv_lean(r)
+        cv = ln_["clv"] if ln_ else c["clv"]               # ตัดฐานค่าต๋งแล้ว (ราคาไม่ขยับ = 0)
+        if abs(cv) < CLV_LEAN_FLAT:
             continue
         try:
             hg, ag = r["score"]
@@ -1901,10 +1917,10 @@ def _clv_lean_track_calc(history):
         except Exception:  # noqa
             continue
         mine, other = (hm, wm, wo), (ho, wo, wm)
-        fol, fad = (mine, other) if c["clv"] > 0 else (other, mine)
+        fol, fad = (mine, other) if cv > 0 else (other, mine)
         acc["follow"].append(fol)
         acc["fade"].append(fad)
-        if abs(c["clv"]) >= CLV_LEAN_STRONG:
+        if abs(cv) >= CLV_LEAN_STRONG:
             acc["follow_strong"].append(fol)
             acc["fade_strong"].append(fad)
     return {k: _vs_noskill(v) for k, v in acc.items()}

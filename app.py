@@ -853,11 +853,12 @@ def clv_lean_view(store_, rec, c=None):
     if ln["suspect"]:
         st.caption(f"ยังสรุปฝั่งไม่ได้ เพราะราคาปิดน่าสงสัย ({ln['suspect']})")
         return
-    v = ln["clv"] * 100
+    v, vr = ln["clv"] * 100, ln.get("clv_raw", ln["clv"]) * 100
+    mv_ = f"ขยับ {v:+.1f}% จากราคาตอนวิเคราะห์ · CLV {vr:+.1f}% รวมค่าต๋ง"
     if ln["market"]:
-        head = f"🧭 ราคาปิดเข้าข้าง **{ln['name']}** · {ln['strength']} (CLV {v:+.1f}%)"
+        head = f"🧭 ราคาปิดเข้าข้าง **{ln['name']}** · {ln['strength']} ({mv_})"
     else:
-        head = f"🧭 ราคาปิดแทบไม่ขยับ (CLV {v:+.1f}%) · ไม่เข้าข้างฝั่งไหนชัด"
+        head = f"🧭 ราคาปิดแทบไม่ขยับจากตอนวิเคราะห์ ({mv_}) · ไม่เข้าข้างฝั่งไหนชัด"
     rel_ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง"}
     lines = [head]
     mix_rel = None
