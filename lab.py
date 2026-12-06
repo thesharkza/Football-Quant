@@ -589,6 +589,50 @@ CLOSE = [
      lambda c, sd, fin=None, mix=None, ca=None, *_: fin if fin and ca is not None and abs(ca) >= q.CLV_LEAN_FLAT
      and ((ca > 0) != (fin == "m")) else None),
 ]
+
+# ---- รูปแบบราคาไหล 2 ช่วง (เพิ่ม 6 ธ.ค. 2026): ช่วงแรก = CLV อัตโนมัติ (ราคาเปิด -> ตอนวิเคราะห์) · ช่วงหลัง = ราคาปิด (ตัดค่าต๋งแล้ว)
+# ครบทุกแบบ (แฮนดิแคป 9 + สูง/ต่ำ 9) ไม่ดูระบบไหนเลย · ฝั่งที่แทง = ฝั่งที่ดีกว่าในย้อนหลัง (ณ 6 ธ.ค.) · แทงที่ราคาปิด
+_OPPS = {"FAV": "DOG", "DOG": "FAV", "OVER": "UNDER", "UNDER": "OVER"}
+_SIDE_NM = {"FAV": "ต่อ", "DOG": "รอง", "OVER": "สูง", "UNDER": "ต่ำ", "flat": "ไม่ขยับ"}
+
+
+def _flow_pat(sd, fa, ca):
+    """(ฝั่งของไม้ระบบ, CLV อัตโนมัติของไม้ระบบ ตรง/สวน/ไม่ขยับ, CLV ราคาปิดตัดค่าต๋ง) -> (ช่วงแรก, ช่วงหลัง) เป็นฝั่งจริง หรือ None"""
+    if sd not in _OPPS or fa not in ("ตรง", "สวน", "ไม่ขยับ") or ca is None:
+        return None
+    a = sd if fa == "ตรง" else _OPPS[sd] if fa == "สวน" else "flat"
+    b = "flat" if abs(ca) < q.CLV_LEAN_FLAT else (sd if ca > 0 else _OPPS[sd])
+    return a, b
+
+
+def _pat_rule(a, b, tgt):
+    def fn(c, sd, fin=None, mix=None, ca=None, mf=None, fa=None, *_):
+        pt = _flow_pat(sd, fa, ca)
+        if not pt or pt != (a, b) or (sd in ("FAV", "DOG")) != (tgt in ("FAV", "DOG")):
+            return None
+        return "m" if sd == tgt else "o"
+    return fn
+
+
+_PATS = [   # (ช่วงแรก, ช่วงหลัง, ฝั่งที่แทง, ย้อนหลัง (ไม้, กำไร, z))
+    ("FAV", "FAV", "DOG", (73, 15.9, 2.07)), ("FAV", "DOG", "FAV", (75, 2.7, 0.52)), ("FAV", "flat", "DOG", (11, 5.4, 1.71)),
+    ("DOG", "FAV", "DOG", (45, 8.3, 1.41)), ("DOG", "DOG", "FAV", (58, 3.3, 0.61)), ("DOG", "flat", "DOG", (10, 0.3, 0.18)),
+    ("flat", "FAV", "DOG", (5, -0.1, 0.01)), ("flat", "DOG", "FAV", (8, 1.9, 0.76)), ("flat", "flat", "DOG", (3, 0.8, 0.53)),
+    ("UNDER", "UNDER", "UNDER", (46, 6.6, 1.15)), ("UNDER", "OVER", "UNDER", (35, 1.6, 0.40)), ("UNDER", "flat", "OVER", (19, 0.1, 0.12)),
+    ("OVER", "UNDER", "OVER", (18, -0.1, 0.10)), ("OVER", "OVER", "UNDER", (28, 3.7, 0.83)), ("OVER", "flat", "UNDER", (8, 3.3, 1.23)),
+    ("flat", "UNDER", "UNDER", (8, 1.1, 0.47)), ("flat", "OVER", "UNDER", (4, 2.4, 1.23)), ("flat", "flat", "UNDER", (3, 0.8, 0.53)),
+    ("UNDER", "OVER", "OVER", (35, -3.0, -0.38)),   # ตามที่ผู้ใช้สังเกต (ข้อ 6) ไว้เทียบกับแบบที่แทงต่ำ
+]
+_PAT_REF = {}
+PAT_FROM = "2026-12-06 00:00"   # นับผลเฉพาะคู่หลังข้อมูลที่ใช้คิดย้อนหลัง (ไปข้างหน้าจริง)
+for _i, (_a, _b, _t, _ref) in enumerate(_PATS):
+    _cid = f"C{17 + _i}"
+    _mt = "แฮนดิแคป" if _t in ("FAV", "DOG") else "สูง/ต่ำ"
+    _nm = (f"รอปิด: {_mt} · ช่วงแรก{'ไม่ขยับ' if _a == 'flat' else 'เข้า' + _SIDE_NM[_a]} + "
+           f"ราคาปิด{'ไม่ขยับ' if _b == 'flat' else 'เข้า' + _SIDE_NM[_b]} → แทง{_SIDE_NM[_t]}"
+           + (" (ตามที่ผู้ใช้สังเกต)" if _i == len(_PATS) - 1 else ""))
+    CLOSE.append((_cid, _nm, _pat_rule(_a, _b, _t)))
+    _PAT_REF[_cid] = _ref
 SPLIT_FAMS = ("แบ่งย่อย: คะแนนระบบ × ฝั่ง", "แบ่งย่อย: อันดับตาราง → แทงรอง")
 SPLIT_IDS = {r[0]: r[2] for r in RULES if r[1] in SPLIT_FAMS}   # แสดงบนการ์ด (กฎแบ่งย่อยที่เข้าคู่นี้)
 FAM_CLOSE = "รอราคาปิด (ตัดสินตอนปิด)"
@@ -686,9 +730,12 @@ def _calc(history):
         except Exception:  # noqa
             ca = None
         mf = q.flow_rel(r, bm) if bm else None
+        fa = q.flow_rel(r, mk)
         for cid, _, fn in CLOSE:
+            if cid in _PAT_REF and str(r.get("created", "")) < PAT_FROM:
+                continue
             try:
-                k = fn(float(c["clv"]), sd, fin, mix, ca, mf)
+                k = fn(float(c["clv"]), sd, fin, mix, ca, mf, fa)
             except Exception:  # noqa
                 k = None
             if k == "m":
@@ -794,7 +841,8 @@ REF = {"C01": (361, 4.1, 0.67), "C02": (91, -5.2, -0.35), "C03": (269, 8.9, 0.95
 REF.update({"L253": (682, 21.4, 1.58), "L254": (674, 19.5, 1.52), "L255": (1018, 50.9, 2.5)})   # 1,377 คู่ถึง 5 ธ.ค. (คิดหลังเห็นข้อมูล)
 REF.update({"C11": (86, 12.1, 1.56), "C12": (80, 15.4, 1.96)})
 REF.update({"L256": (748, 13.8, 1.41), "C13": (156, 29.6, 2.7), "L257": (506, 32.2, 2.07),
-            "C14": (63, 15.1, 2.11), "C15": (403, 29.6, 1.96), "C16": (34, 6.4, 1.24)})   # มิกซ์จำลองเดินตามเวลา 1,388 คู่ถึง 6 ธ.ค. (คิดหลังเห็นข้อมูล)   # จำลองโหวตย้อนหลังด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
+            "C14": (63, 15.1, 2.11), "C15": (403, 29.6, 1.96), "C16": (34, 6.4, 1.24)})
+REF.update(_PAT_REF)   # รูปแบบราคาไหล 2 ช่วง: 457 คู่ที่มีราคาปิด 21 พ.ย.–5 ธ.ค. แทงที่ราคาปิด (คิดหลังเห็นข้อมูล)   # มิกซ์จำลองเดินตามเวลา 1,388 คู่ถึง 6 ธ.ค. (คิดหลังเห็นข้อมูล)   # จำลองโหวตย้อนหลังด้วยสูตรปัจจุบัน (ดูดีเกินจริง)
 REF.update({"L195": (36, -1.8, -0.13), "L196": (31, -0.3, 0.11), "L197": (32, -0.6, 0.07), "L198": (46, 8.9, 1.56),
             "L199": (50, -2.1, -0.08), "L200": (80, 10.0, 1.45), "L201": (64, -2.9, -0.13), "L202": (41, 2.0, 0.54),
             "L203": (77, 7.4, 1.16), "L204": (45, 8.9, 1.6), "L205": (33, 2.5, 0.65), "L206": (31, 0.7, 0.33),
