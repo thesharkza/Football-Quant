@@ -244,50 +244,49 @@ def _stats_calc(history):
                      "walk": q._vs_noskill(wbest), "walk_main": q._vs_noskill(wbest_main)}}
 
 
-# ---------------------------------------------------------------- ราคาปิด (CLV) × ระบบ (เพิ่ม 5 ธ.ค. 2026)
-REL_SYS = ("ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบหลัก")
+# ---------------------------------------------------------------- ราคาไหล (CLV อัตโนมัติ) × ระบบ (เพิ่ม 5 ธ.ค. 2026 · เปลี่ยนเป็นอัตโนมัติ 6 ธ.ค. 2026)
+REL_SYS = ("ระบบมิกซ์", "ระบบมิกซ์ (เดินตามเวลา)", "ตัดสินใจสุดท้าย", "ระบบหลัก")
 REL_KEYS = ("ตรง", "สวน", "ไม่ขยับ")
 
 
 def clv_rel_stats(history):
-    return q._hist_memo("blend_clv_rel", history, lambda: _clv_rel_calc(history), BLEND_VER)
+    return q._hist_memo("blend_flow_rel", history, lambda: _clv_rel_calc(history), BLEND_VER)
 
 
 def _clv_rel_calc(history):
-    """ไม้ของแต่ละระบบ แยกตามราคาปิด "ตรง/สวน/แทบไม่ขยับ" กับฝั่งที่เลือก · ผลที่ราคาตอนวิเคราะห์
-    ใช้เฉพาะไม้ที่บันทึกไว้ตอนวิเคราะห์ (มิกซ์ตั้งแต่ BLEND_FROM · ตัดสินใจสุดท้ายตั้งแต่เริ่มบันทึก) · ไม่นับราคาปิดน่าสงสัย/คนละตลาด"""
+    """ไม้ของแต่ละระบบ แยกตามราคาไหล (ราคาเปิด -> ปัจจุบัน จากรูปตอนวิเคราะห์) "ตรง/สวน/แทบไม่ขยับ" กับฝั่งที่เลือก · ผลที่ราคาตอนวิเคราะห์
+    มิกซ์ = ไม้ที่บันทึกไว้ตั้งแต่ BLEND_FROM · มิกซ์ (เดินตามเวลา) = จำลองย้อนหลังแบบไม่รู้อนาคตทุกคู่ · แต่ละระบบเทียบในตลาดของตัวเอง"""
     acc = {s: {k: [] for k in REL_KEYS} for s in REL_SYS}
-    clv = {s: [] for s in REL_SYS}
+    mv = {s: [] for s in REL_SYS}
     since = {}
+    wk = {w["id"]: w["m"] for w in walk(history)["walk"] if w.get("m")}
     for r in sorted(history, key=lambda r: str(r.get("created", ""))):
         if r.get("status") != "settled" or not r.get("score"):
             continue
-        try:
-            ln = q.clv_lean(r)
-        except Exception:  # noqa
-            ln = None
-        if not ln or ln["suspect"]:
-            continue
-        p = r.get("pick") or {}
+        p, f = r.get("pick") or {}, r.get("features") or {}
         try:
             out = q.settle_all(r, *r["score"])
         except Exception:  # noqa
             continue
         b = p.get("blend")
-        mk = {"ระบบหลัก": ln["sys"], "ตัดสินใจสุดท้าย": ln["final"],
-              "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == BLEND_VER and str(r.get("created", "")) >= BLEND_FROM else None}
+        fv = q.final_apply(p.get("final"), f) if p.get("final") else None
+        mk = {"ระบบหลัก": p.get("market"), "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
+              "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == BLEND_VER and str(r.get("created", "")) >= BLEND_FROM else None,
+              "ระบบมิกซ์ (เดินตามเวลา)": wk.get(r.get("id"))}
         for s, m in mk.items():
-            if not m or m not in (ln["sys"], _OPP.get(ln["sys"])):
+            if not m or m not in _OPP:
+                continue
+            rel = q.flow_rel(r, m)
+            if not rel:
                 continue
             it = _item(r, m, out)
             if not it:
                 continue
-            rel = "ไม่ขยับ" if not ln["market"] else ("ตรง" if m == ln["market"] else "สวน")
             acc[s][rel].append(it)
             since.setdefault(s, str(r.get("created", ""))[:10])
-            c = _clv_of(r, m)
-            if c is not None:
-                clv[s].append(c)
+            v = q.flow_move(r, m)
+            if v is not None:
+                mv[s].append(v)
     res = {}
     for s in REL_SYS:
         rows = {}
@@ -296,5 +295,5 @@ def _clv_rel_calc(history):
             v = q._vs_noskill(its) if its else {"n": 0, "profit": 0.0, "z": 0.0}
             rows[k] = {"n": len(its), "w": sum(x > 0 for x in xs), "d": sum(x == 0 for x in xs), "l": sum(x < 0 for x in xs),
                        "profit": v["profit"], "z": v["z"]}
-        res[s] = {"rows": rows, "clv": (sum(clv[s]) / len(clv[s])) if clv[s] else None, "clv_n": len(clv[s]), "since": since.get(s)}
+        res[s] = {"rows": rows, "clv": (sum(mv[s]) / len(mv[s])) if mv[s] else None, "clv_n": len(mv[s]), "since": since.get(s)}
     return res
