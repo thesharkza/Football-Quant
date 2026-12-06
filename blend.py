@@ -59,6 +59,32 @@ def _item(rec, m, out=None):
     return (out[m][1], wm, wo) if m in out else None
 
 
+def best_of(f, m):
+    """ราคาดีที่สุดของตลาด m จากรูปตอนวิเคราะห์ (เฉพาะเจ้าที่อยู่เรตเดียวกับเรตรวม) -> dict หรือ None
+    {book, price, median, ev_med, ev_best, gain} · ev = ผลตอบแทนคาดหมายต่อหน่วย ถ้าราคากลาง (ตัดค่าต๋ง) คือราคายุติธรรม"""
+    if not m:
+        return None
+    wm, wo = q._mk_waters(f, m)
+    if not (wm and wo):
+        return None
+    b = (f.get("best_price") or {}).get(m)
+    if not isinstance(b, dict) or not b.get("price"):
+        return None
+    p = q._devig_p(wm, wo)
+    bp = max(float(b["price"]), wm)
+    return {"book": b.get("book", "?"), "price": bp, "median": wm, "gain": bp - wm,
+            "ev_med": p * wm - (1 - p), "ev_best": p * bp - (1 - p)}
+
+
+def _item_best(rec, m, out):
+    """เหมือน _item แต่ใช้ราคาดีที่สุด (ไม่มีข้อมูลราคาดีสุด = ใช้ราคากลาง)"""
+    it = _item(rec, m, out)
+    if not it:
+        return None
+    b = best_of(rec["features"], m)
+    return (it[0], b["price"], it[2]) if b else it
+
+
 def _new():
     return {"n": 0, "w": 0, "l": 0, "profit": 0.0, "excess": 0.0}
 
@@ -155,6 +181,7 @@ def stats(history):
 def _stats_calc(history):
     """fwd = ไม้ที่บันทึกตอนวิเคราะห์ (ตั้งแต่ BLEND_FROM) · walk = เดินตามเวลาทั้งหมด (ไม่รู้อนาคต) ใช้วาดกราฟ"""
     fwd, fwd_main, fwd_fin, clv = [], [], [], []
+    bfw, bfm, bff = [], [], []                        # เหมือนกัน แต่แทงที่ราคาดีที่สุด
     series = []                                       # (เวลา, กำไรมิกซ์, กำไรระบบหลัก, กำไรตัดสินใจสุดท้าย) ต่อคู่
     for r in sorted(history, key=lambda r: str(r.get("created", ""))):
         if r.get("status") != "settled" or not r.get("score") or str(r.get("created", "")) < BLEND_FROM:
@@ -170,6 +197,10 @@ def _stats_calc(history):
         im = _item(r, _sysm(r["features"], r["pick"]), out)
         fv = q.final_apply(r["pick"].get("final"), r["features"]) if r["pick"].get("final") else None
         ifn = _item(r, (fv or {}).get("market"), out)
+        for lst, m_ in ((bfw, b.get("m")), (bfm, _sysm(r["features"], r["pick"])), (bff, (fv or {}).get("market"))):
+            x_ = _item_best(r, m_, out)
+            if x_:
+                lst.append(x_)
         if it:
             fwd.append(it)
             c = _clv_of(r, b["m"])
@@ -183,6 +214,22 @@ def _stats_calc(history):
                        q.profit(it[0], it[1]) if it else 0.0, q.profit(im[0], im[1]) if im else 0.0,
                        q.profit(ifn[0], ifn[1]) if ifn else 0.0, bool(it)))
     wk = walk(history)["walk"]
+    rid = {r.get("id"): r for r in history}
+    wbest, wbest_main = [], []
+    for w in wk:
+        r = rid.get(w["id"])
+        if not r:
+            continue
+        try:
+            out = q.settle_all(r, *r["score"])
+        except Exception:  # noqa
+            continue
+        x_ = _item_best(r, w["m"], out) if w["m"] else None
+        y_ = _item_best(r, _sysm(r["features"], r["pick"]), out)
+        if x_:
+            wbest.append(x_)
+        if y_:
+            wbest_main.append(y_)
     wsys = {}
     for w in wk:
         wsys[w["sys"] or "ข้าม"] = wsys.get(w["sys"] or "ข้าม", 0) + 1
@@ -192,53 +239,54 @@ def _stats_calc(history):
                       q.profit(w["main"][0], w["main"][1]) if w["main"] else 0.0, bool(w["it"])) for w in wk],
             "walk_stat": q._vs_noskill([w["it"] for w in wk if w["it"]]),
             "walk_main": q._vs_noskill([w["main"] for w in wk if w["main"]]),
-            "walk_sys": wsys}
+            "walk_sys": wsys,
+            "best": {"fwd": q._vs_noskill(bfw), "fwd_main": q._vs_noskill(bfm), "fwd_fin": q._vs_noskill(bff),
+                     "walk": q._vs_noskill(wbest), "walk_main": q._vs_noskill(wbest_main)}}
 
 
-# ---------------------------------------------------------------- ราคาปิด (CLV) × ระบบ (เพิ่ม 5 ธ.ค. 2026)
-REL_SYS = ("ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบหลัก")
+# ---------------------------------------------------------------- ราคาไหล (CLV อัตโนมัติ) × ระบบ (เพิ่ม 5 ธ.ค. 2026 · เปลี่ยนเป็นอัตโนมัติ 6 ธ.ค. 2026)
+REL_SYS = ("ระบบมิกซ์", "ระบบมิกซ์ (เดินตามเวลา)", "ตัดสินใจสุดท้าย", "ระบบหลัก")
 REL_KEYS = ("ตรง", "สวน", "ไม่ขยับ")
 
 
 def clv_rel_stats(history):
-    return q._hist_memo("blend_clv_rel", history, lambda: _clv_rel_calc(history), BLEND_VER)
+    return q._hist_memo("blend_flow_rel", history, lambda: _clv_rel_calc(history), BLEND_VER)
 
 
 def _clv_rel_calc(history):
-    """ไม้ของแต่ละระบบ แยกตามราคาปิด "ตรง/สวน/แทบไม่ขยับ" กับฝั่งที่เลือก · ผลที่ราคาตอนวิเคราะห์
-    ใช้เฉพาะไม้ที่บันทึกไว้ตอนวิเคราะห์ (มิกซ์ตั้งแต่ BLEND_FROM · ตัดสินใจสุดท้ายตั้งแต่เริ่มบันทึก) · ไม่นับราคาปิดน่าสงสัย/คนละตลาด"""
+    """ไม้ของแต่ละระบบ แยกตามราคาไหล (ราคาเปิด -> ปัจจุบัน จากรูปตอนวิเคราะห์) "ตรง/สวน/แทบไม่ขยับ" กับฝั่งที่เลือก · ผลที่ราคาตอนวิเคราะห์
+    มิกซ์ = ไม้ที่บันทึกไว้ตั้งแต่ BLEND_FROM · มิกซ์ (เดินตามเวลา) = จำลองย้อนหลังแบบไม่รู้อนาคตทุกคู่ · แต่ละระบบเทียบในตลาดของตัวเอง"""
     acc = {s: {k: [] for k in REL_KEYS} for s in REL_SYS}
-    clv = {s: [] for s in REL_SYS}
+    mv = {s: [] for s in REL_SYS}
     since = {}
+    wk = {w["id"]: w["m"] for w in walk(history)["walk"] if w.get("m")}
     for r in sorted(history, key=lambda r: str(r.get("created", ""))):
         if r.get("status") != "settled" or not r.get("score"):
             continue
-        try:
-            ln = q.clv_lean(r)
-        except Exception:  # noqa
-            ln = None
-        if not ln or ln["suspect"]:
-            continue
-        p = r.get("pick") or {}
+        p, f = r.get("pick") or {}, r.get("features") or {}
         try:
             out = q.settle_all(r, *r["score"])
         except Exception:  # noqa
             continue
         b = p.get("blend")
-        mk = {"ระบบหลัก": ln["sys"], "ตัดสินใจสุดท้าย": ln["final"],
-              "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == BLEND_VER and str(r.get("created", "")) >= BLEND_FROM else None}
+        fv = q.final_apply(p.get("final"), f) if p.get("final") else None
+        mk = {"ระบบหลัก": p.get("market"), "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
+              "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == BLEND_VER and str(r.get("created", "")) >= BLEND_FROM else None,
+              "ระบบมิกซ์ (เดินตามเวลา)": wk.get(r.get("id"))}
         for s, m in mk.items():
-            if not m or m not in (ln["sys"], _OPP.get(ln["sys"])):
+            if not m or m not in _OPP:
+                continue
+            rel = q.flow_rel(r, m)
+            if not rel:
                 continue
             it = _item(r, m, out)
             if not it:
                 continue
-            rel = "ไม่ขยับ" if not ln["market"] else ("ตรง" if m == ln["market"] else "สวน")
             acc[s][rel].append(it)
             since.setdefault(s, str(r.get("created", ""))[:10])
-            c = _clv_of(r, m)
-            if c is not None:
-                clv[s].append(c)
+            v = q.flow_move(r, m)
+            if v is not None:
+                mv[s].append(v)
     res = {}
     for s in REL_SYS:
         rows = {}
@@ -247,5 +295,5 @@ def _clv_rel_calc(history):
             v = q._vs_noskill(its) if its else {"n": 0, "profit": 0.0, "z": 0.0}
             rows[k] = {"n": len(its), "w": sum(x > 0 for x in xs), "d": sum(x == 0 for x in xs), "l": sum(x < 0 for x in xs),
                        "profit": v["profit"], "z": v["z"]}
-        res[s] = {"rows": rows, "clv": (sum(clv[s]) / len(clv[s])) if clv[s] else None, "clv_n": len(clv[s]), "since": since.get(s)}
+        res[s] = {"rows": rows, "clv": (sum(mv[s]) / len(mv[s])) if mv[s] else None, "clv_n": len(mv[s]), "since": since.get(s)}
     return res

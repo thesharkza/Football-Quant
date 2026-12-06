@@ -1802,6 +1802,77 @@ def clv_lean(rec, c=None):
     return out
 
 
+_FLOW_CACHE = {}
+
+
+def flow_move(rec, mk):
+    """ราคาเปิด -> ราคาปัจจุบัน (จากรูปตอนวิเคราะห์) ไหลเข้าหาตลาด mk แค่ไหน · คิดเหมือน CLV: ถ้าแทงที่ราคาเปิด
+    แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ผลตอบแทนคาดหมายเปลี่ยนไปเท่าไรเทียบกับราคาเปิดเอง (หักค่าต๋งออกแล้ว ราคาไม่ขยับ = 0)
+    บวก = ตลาดไหลเข้าหา mk · คืน float หรือ None (ไม่มีข้อมูล/ตลาด 1X2)"""
+    key = (rec.get("id"), mk) if rec.get("id") else None
+    if key and key in _FLOW_CACHE:
+        return _FLOW_CACHE[key]
+    out = None
+    try:
+        m, f = rec.get("match") or {}, rec.get("features") or {}
+        hd = mk.startswith("HDP")
+        blk = m.get("hdp" if hd else "ou") or {}
+        o, c = blk.get("open") or {}, blk.get("current") or {}
+        if hd:
+            ks = ("home_water", "away_water") if mk == "HDP_HOME" else ("away_water", "home_water")
+        else:
+            ks = ("over", "under") if mk == "OU_OVER" else ("under", "over")
+        vals = [o.get("line"), c.get("line"), o.get(ks[0]), o.get(ks[1]), c.get(ks[0]), c.get(ks[1])]
+        if all(_num(v) for v in vals):
+            lo, lc, wo1, wo2, wc1, wc2 = (float(v) for v in vals)
+            p_o = _devig_p(wo1, wo2)
+            base = p_o * wo1 - (1 - p_o)
+            if abs(lo - lc) < 1e-9:
+                p_c = _devig_p(wc1, wc2)
+                now = p_c * wo1 - (1 - p_c)
+            else:                                      # เรตเปลี่ยน: ใช้แบบจำลองสกอร์ที่ปรับกับราคาปัจจุบันอยู่แล้ว คิด EV ที่เรต/ราคาเปิด
+                sm = f.get("score_model") or score_model(f)
+                M = _score_grid(sm["lh"], sm["la"])
+                if hd:
+                    side = "home" if mk == "HDP_HOME" else "away"
+                    now = _ev_line(M, "hdp", side, lo, wo1)[0]
+                else:
+                    now = _ev_line(M, "ou", "over" if mk == "OU_OVER" else "under", lo, wo1)[0]
+            out = round(now - base, 4) if now is not None else None
+    except Exception:  # noqa
+        out = None
+    if key:
+        _FLOW_CACHE[key] = out
+    return out
+
+
+def flow_lean(rec):
+    """ตลาดไหลเข้าข้างฝั่งไหน (ราคาเปิด -> ปัจจุบัน) แยกแฮนดิแคป / สูงต่ำ
+    -> {"HDP": {"market", "move", "strength"} | None, "OU": ...} · market None = แทบไม่ขยับ"""
+    res = {}
+    for k_, mk in (("HDP", "HDP_HOME"), ("OU", "OU_OVER")):
+        v = flow_move(rec, mk)
+        if v is None:
+            res[k_] = None
+            continue
+        lm = None if abs(v) < CLV_LEAN_FLAT else (mk if v > 0 else _OPP_MK[mk])
+        res[k_] = {"market": lm, "move": abs(v), "strength": "แทบไม่ขยับ" if lm is None else
+                   ("ไหลแรง" if abs(v) >= CLV_LEAN_STRONG else "ไหลเล็กน้อย")}
+    return res
+
+
+def flow_rel(rec, m):
+    """ตลาด m ตรง/สวนกับทางที่ราคาไหล (เปิด -> ปัจจุบัน) -> "ตรง" / "สวน" / "ไม่ขยับ" / None"""
+    if not m or m not in _OPP_MK:
+        return None
+    x = flow_lean(rec).get("HDP" if m.startswith("HDP") else "OU")
+    if not x:
+        return None
+    if not x["market"]:
+        return "ไม่ขยับ"
+    return "ตรง" if x["market"] == m else "สวน"
+
+
 def clv_lean_track(history):
     return _hist_memo("clv_lean_track", history, lambda: _clv_lean_track_calc(history), None)
 
