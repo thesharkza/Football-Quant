@@ -522,11 +522,11 @@ def _hero(m, f, pick, res=None):
                 stats = (f'<div class="s-statline"{tipattr("ผลของระบบหลักในกลุ่มเดียวกัน ใช้เทียบ")}>'
                          f'<div class="v {"s-up" if r2["profit"] > 0 else "s-down"}">{r2["profit"]:+.1f}</div>'
                          f'<div class="t">ระบบหลักในกลุ่มนี้ {r2["w"]}-{r2["l"]}</div></div>')
-            bp_ = (f.get("best_price") or {}).get(bm) if bm else None
-            if bm and bm != pick.get("market"):
-                best = (f'<div class="best">ราคาดีที่สุด <b>{e(bp_["book"])} @{float(bp_["price"]):.2f}</b></div>'
-                        if isinstance(bp_, dict) and bp_.get("price") else "")
-            elif not bm:
+            bp_ = _BL.best_of(f, bm) if bm else None
+            if bp_:
+                best = (f'<div class="best">แทงที่ <b>{e(bp_["book"])} @{bp_["price"]:.2f}</b> (ราคาดีที่สุด · ราคากลาง @{bp_["median"]:.2f}) · '
+                        f'ผลตอบแทนคาดหมาย <b>{bp_["ev_best"]:+.1%}</b> (ที่ราคากลาง {bp_["ev_med"]:+.1%})</div>')
+            else:
                 best = ""
         except Exception:  # noqa
             pass
@@ -1342,6 +1342,19 @@ def _blend_chapter(history, n):
                 f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
     clv_d = f' · CLV {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
     k = (f'<div class="s-kpis">{kp("ระบบมิกซ์", fw, clv_d)}{kp("ระบบหลัก (ช่วงเดียวกัน)", fm)}{kp("ตัดสินใจสุดท้าย (ช่วงเดียวกัน)", ff)}</div>')
+    bs = st.get("best") or {}
+    if bs:
+        def dl(a, b):
+            return f' · ที่ราคากลาง {b["profit"]:+.2f}' if b and b.get("n") else ""
+        wb, wbm = bs["walk"], bs["walk_main"]
+        k += (f'<div class="s-card s-rv" style="margin:12px 0"><div class="s-h"><span>ถ้าแทงที่ราคาดีที่สุด (คำนวณอัตโนมัติจากรูปตอนวิเคราะห์)</span>'
+              f'{chip("ไม่ต้องกรอก", "acc")}</div><div class="s-kpis">'
+              f'{kp("ระบบมิกซ์ @ราคาดีสุด", bs["fwd"], dl(None, fw))}{kp("ระบบหลัก @ราคาดีสุด", bs["fwd_main"], dl(None, fm))}'
+              f'{kp("ตัดสินใจสุดท้าย @ราคาดีสุด", bs["fwd_fin"], dl(None, ff))}</div>'
+              f'<div class="s-note">ใช้ราคาดีที่สุดในรูปที่ส่งตอนวิเคราะห์ (เฉพาะเจ้าที่อยู่เรตเดียวกับเรตรวม · ตัดราคาที่น่าจะอ่านผิด · '
+              f'คู่ที่ไม่มีข้อมูลใช้ราคากลาง) · ทดสอบย้อนหลังทั้งหมด: มิกซ์ {wb["n"]} ไม้ {wb["profit"]:+.1f} (z {wb["z"]:+.2f}) · '
+              f'ระบบหลัก {wbm["n"]} ไม้ {wbm["profit"]:+.1f} · '
+              'ต้องมีบัญชีกับเจ้านั้นจริง และเจ้าที่ราคาดีบ่อยอาจจำกัดวงเงิน</div></div>')
     ser = st["series"]
     if len(ser) >= 2:
         c1, _ = _cum([x[1] for x in ser])
@@ -1503,7 +1516,7 @@ def stats_story(state, history, params):
               f'<div class="d">ถ้าแทงที่เจ้าที่ให้ราคาดีที่สุด</div></div>'
               f'<div class="s-kpi"><div class="t">ไม้ที่ CLV เป็นบวก (ราคาที่แทง)</div><div class="v">{num(cs["pos"] * 100, 0, suf="%")}</div>'
               f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
-              f'<div class="s-note">{e(verdict)} · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
+              f'<div class="s-note">{e(verdict)} · <b>หมายเหตุ: CLV คิดเทียบราคาปิดที่ตัดค่าต๋งแล้ว ถ้าราคาไม่ขยับเลย CLV จะอยู่ราว −3% (เท่าค่าต๋ง) ไม่ใช่ 0 · ระดับ −2% ถึง −3% จึงเท่ากับแทงสุ่ม ไม่ได้แย่กว่า</b> · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
         cov = q.clv_coverage(history) if hasattr(q, "clv_coverage") else {}
         if cov.get("pct") is not None:
