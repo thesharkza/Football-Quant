@@ -1783,18 +1783,34 @@ def clv_lean(rec, c=None):
     if a and b:
         im, io = 1 / (1 + float(a)), 1 / (1 + float(b))
         p_mine = im / (im + io)
-    base = 0.0                                         # ฐานค่าต๋ง: CLV ของไม้ถ้าราคาไม่ขยับเลยจากตอนวิเคราะห์ (ปกติราว -3%) · ตัดออกก่อนดูทิศ
+    base, v_dir = 0.0, None                            # ฐานค่าต๋ง: CLV ของไม้ถ้าราคาไม่ขยับเลยจากตอนวิเคราะห์ (ปกติราว -3%) · ตัดออกก่อนดูทิศ
     try:
         blk = (rec.get("match") or {}).get("hdp" if mk.startswith("HDP") else "ou") or {}
         cu = blk.get("current") or {}
         ks = {"HDP_HOME": ("home_water", "away_water"), "HDP_AWAY": ("away_water", "home_water"),
               "OU_OVER": ("over", "under"), "OU_UNDER": ("under", "over")}[mk]
         if _num(cu.get(ks[0])) and _num(cu.get(ks[1])) and _num(pk.get("price_win")):
-            p_a = _devig_p(float(cu[ks[0]]), float(cu[ks[1]]))
-            base = p_a * float(pk["price_win"]) - (1 - p_a)
+            pw, wa, wb = float(pk["price_win"]), float(cu[ks[0]]), float(cu[ks[1]])
+            p_a = _devig_p(wa, wb)
+            base = p_a * pw - (1 - p_a)
+            # ทิศ = ราคาปิดเทียบราคาตอนวิเคราะห์ ด้วยวิธีเดียวกันทั้งสองฝั่ง (ราคาไม่ขยับ = 0 พอดี)
+            hd = mk.startswith("HDP")
+            Lt = f["line_c"] if hd else f.get("ou_c")
+            Lc = (float(c["line"]) if mk != "HDP_AWAY" else -float(c["line"])) if _num(c.get("line")) else None
+            if Lt is not None and Lc is not None and a and b:
+                if abs(Lc - float(Lt)) < 1e-9:
+                    p_c = _devig_p(float(a), float(b))
+                    v_dir = (p_c * pw - (1 - p_c)) - base
+                else:
+                    kind = "hdp" if hd else "ou"
+                    side = {"HDP_HOME": "home", "HDP_AWAY": "away", "OU_OVER": "over", "OU_UNDER": "under"}[mk]
+                    Ma, Mc = _fit_mkt(f, kind, side, float(Lt), wa, wb), _fit_mkt(f, kind, side, Lc, float(a), float(b))
+                    v_dir = (_ev_fast(Mc, kind, side, float(Lt), pw)[0] - _ev_fast(Ma, kind, side, float(Lt), pw)[0]) \
+                        if Ma is not None and Mc is not None else None
     except Exception:  # noqa
-        base = 0.0
-    v_raw, v = v, v - base
+        base, v_dir = 0.0, None
+    v_raw = v
+    v = v_dir if v_dir is not None else v - base
     out = {"clv": v, "clv_raw": v_raw, "base": base, "market": None, "name": None, "strength": "แทบไม่ขยับ", "p_mine": p_mine,
            "sys": mk, "sys_name": _mk_name(f, mk), "opp_name": _mk_name(f, opp), "sys_rel": None,
            "final": None, "final_name": None, "final_rel": None, "suspect": clv_suspect(rec, c)}
@@ -1815,6 +1831,73 @@ def clv_lean(rec, c=None):
 
 
 _FLOW_CACHE = {}
+_FIT_CACHE = {}
+
+
+_PAY_CACHE = {}
+
+
+def _ev_fast(M, kind, side, L, w):
+    """เหมือน _ev_line แต่ใช้เมทริกซ์ผลตอบแทนที่คำนวณไว้แล้ว (เร็วกว่ามาก) -> (ev, ev0, ev1)"""
+    import numpy as np
+    G = M.shape[0]
+    key = (kind, side, round(float(L), 4), G)
+    if key not in _PAY_CACHE:
+        p0, p1 = np.zeros((G, G)), np.zeros((G, G))
+        for h in range(G):
+            for a_ in range(G):
+                hv = halves_hdp(side, L, h, a_) if kind == "hdp" else halves_ou(side, L, h, a_)
+                p0[h, a_], p1[h, a_] = profit(hv, 0.0), profit(hv, 1.0)
+        _PAY_CACHE[key] = (p0, p1)
+    p0, p1 = _PAY_CACHE[key]
+    ev0, ev1 = float((M * p0).sum()), float((M * p1).sum())
+    return ev0 + (ev1 - ev0) * w, ev0, ev1
+
+
+def _fit_mkt(f, kind, side, L, w1, w2):
+    """เมทริกซ์สกอร์ที่ทำให้ราคายุติธรรม (ตัดค่าต๋ง) ของ side ที่เรต L (แฮนดิแคปมุมเจ้าบ้าน) ตรงกับค่าน้ำ w1/w2 พอดี
+    ปรับเฉพาะส่วนต่างประตู (แฮนดิแคป) หรือประตูรวม (สูง/ต่ำ) จากแบบจำลองสกอร์ของคู่ ด้วยการแบ่งครึ่ง · คืน M หรือ None"""
+    key = (f.get("home"), f.get("away"), f.get("line_c"), f.get("ou_c"), kind, side, round(L, 3), round(w1, 3), round(w2, 3))
+    if key in _FIT_CACHE:
+        return _FIT_CACHE[key]
+    M_out = None
+    try:
+        sm = f.get("score_model")                     # จุดตั้งต้นคร่าว ๆ พอ (ส่วนที่ไม่ได้ปรับ) ไม่ต้องคำนวณแบบจำลองเต็ม
+        if sm:
+            T0, S0 = sm["lh"] + sm["la"], sm["lh"] - sm["la"]
+        else:
+            T0 = float(f["ou_c"]) if _num(f.get("ou_c")) else 2.6
+            S0 = -float(f["line_c"]) if _num(f.get("line_c")) else 0.0
+            S0 = max(-0.8 * T0, min(0.8 * T0, S0))
+        target = _fair_dec(w1, w2) - 1.0
+        G = 14
+
+        def grid(x):
+            if kind == "hdp":
+                T = max(T0, abs(x) + 0.4)
+                return _score_grid((T + x) / 2, (T - x) / 2, G=G)
+            return _score_grid(x * (0.5 + S0 / (2 * T0)) if T0 > 0 else x / 2, x * (0.5 - S0 / (2 * T0)) if T0 > 0 else x / 2, G=G)
+
+        def g(x):
+            _, e0, e1 = _ev_fast(grid(x), kind, side, L, 0.0)
+            return None if e1 - e0 <= 1e-9 else (-e0 / (e1 - e0)) - target
+        lo_, hi_ = (S0 - 7, S0 + 7) if kind == "hdp" else (0.2, max(T0, L) + 6)
+        glo, ghi = g(lo_), g(hi_)
+        if glo is not None and ghi is not None and glo * ghi < 0:
+            for _ in range(30):
+                mid = (lo_ + hi_) / 2
+                gm = g(mid)
+                if gm is None:
+                    break
+                if gm * glo < 0:
+                    hi_ = mid
+                else:
+                    lo_, glo = mid, gm
+            M_out = grid((lo_ + hi_) / 2)
+    except Exception:  # noqa
+        M_out = None
+    _FIT_CACHE[key] = M_out
+    return M_out
 
 
 def flow_move(rec, mk):
@@ -1842,14 +1925,15 @@ def flow_move(rec, mk):
             if abs(lo - lc) < 1e-9:
                 p_c = _devig_p(wc1, wc2)
                 now = p_c * wo1 - (1 - p_c)
-            else:                                      # เรตเปลี่ยน: ใช้แบบจำลองสกอร์ที่ปรับกับราคาปัจจุบันอยู่แล้ว คิด EV ที่เรต/ราคาเปิด
-                sm = f.get("score_model") or score_model(f)
-                M = _score_grid(sm["lh"], sm["la"])
-                if hd:
-                    side = "home" if mk == "HDP_HOME" else "away"
-                    now = _ev_line(M, "hdp", side, lo, wo1)[0]
+            else:                                      # เรตเปลี่ยน: ปรับแบบจำลองสกอร์ให้ตรงราคาเปิด และราคาปัจจุบัน แล้วคิด EV ของไม้ที่เรต/ราคาเปิด
+                kind = "hdp" if hd else "ou"
+                side = {"HDP_HOME": "home", "HDP_AWAY": "away", "OU_OVER": "over", "OU_UNDER": "under"}[mk]
+                Mo, Mc = _fit_mkt(f, kind, side, lo, wo1, wo2), _fit_mkt(f, kind, side, lc, wc1, wc2)
+                if Mo is not None and Mc is not None:
+                    base = _ev_fast(Mo, kind, side, lo, wo1)[0]
+                    now = _ev_fast(Mc, kind, side, lo, wo1)[0]
                 else:
-                    now = _ev_line(M, "ou", "over" if mk == "OU_OVER" else "under", lo, wo1)[0]
+                    now = None
             out = round(now - base, 4) if now is not None else None
     except Exception:  # noqa
         out = None
