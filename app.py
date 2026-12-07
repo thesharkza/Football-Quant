@@ -600,6 +600,13 @@ def flow_lean_view(rec, mix_m=None):
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    try:
+        import pricestate as _PS
+        ps_ = _PS.now_state(rec)
+        if ps_:
+            st.caption("🗺️ สถานะราคา: " + " · ".join(ps_) + " · ผลของแต่ละสถานะดูที่แท็บห้องทดลอง “แผนที่สถานะราคา”")
+    except Exception:  # noqa
+        pass
     st.caption("คิดแบบเดียวกับ CLV: ถ้าแทงที่ราคาเปิด แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ได้เปรียบ/เสียเปรียบกี่ % "
                "(ราคาไม่ขยับ = 0) · ระบบหลักใช้การไหลของราคาเป็นส่วนหนึ่งของคะแนนอยู่แล้ว จึง “ตรงกัน” บ่อยกว่าธรรมชาติ · "
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
@@ -1436,6 +1443,11 @@ with tab_lab:
         show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
     except Exception as _e:  # noqa
         st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    try:
+        import pricestate as PS
+        show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
+    except Exception as _e:  # noqa
+        st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
