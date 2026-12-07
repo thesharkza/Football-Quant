@@ -958,14 +958,16 @@ def clv_panel(store_, rec, kp=""):
                     try:
                         with st.spinner("กำลังอ่านราคาจากรูป ..."):
                             rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
-                        c_ = q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"])
+                        c_ = q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"],
+                                       books=rd_.get("detail"))
                         sus_ = q.clv_suspect(rec, c_) if c_ else None
                         if sus_:
                             st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
                         if c_:
                             st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
                                        f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
-                            st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8]))
+                            st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8])
+                                       + f" · เก็บราคาปิดรายเจ้าไว้ {len(c_.get('books') or [])} เจ้า")
                             clv_lean_view(store_, rec, c_)
                             cloud_warn()
                         else:
@@ -973,6 +975,7 @@ def clv_panel(store_, rec, kp=""):
                     except (ValueError, SystemExit) as ex_:
                         st.error(str(ex_))
             if st.checkbox("แก้ตัวเลขเอง (กรณีอ่านรูปผิด)", key=f"{kp}clv_man_{rid}"):
+                st.caption("ถ้ามีรูป ส่งรูปดีกว่ากรอกเอง: ระบบเก็บราคาปิดของทุกเจ้าในรูปไว้วิเคราะห์ต่อ (กรอกเองเก็บได้แค่ราคาเดียว)")
                 if mk_.startswith("HDP"):
                     tm_ = fe["home"] if mk_ == "HDP_HOME" else fe["away"]
                     l0 = fe["line_c"] if mk_ == "HDP_HOME" else -fe["line_c"]
