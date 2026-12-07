@@ -1847,7 +1847,7 @@ def clv_lean(rec, c=None):
 
 
 _FLOW_CACHE = {}
-_FIT_CACHE = {}
+_MKT_FIT_CACHE = {}                                    # แยกจาก _FIT_CACHE ของ _fit_x12 (ชื่อซ้ำกันเดิม)
 
 
 _PAY_CACHE = {}
@@ -1874,8 +1874,8 @@ def _fit_mkt(f, kind, side, L, w1, w2):
     """เมทริกซ์สกอร์ที่ทำให้ราคายุติธรรม (ตัดค่าต๋ง) ของ side ที่เรต L (แฮนดิแคปมุมเจ้าบ้าน) ตรงกับค่าน้ำ w1/w2 พอดี
     ปรับเฉพาะส่วนต่างประตู (แฮนดิแคป) หรือประตูรวม (สูง/ต่ำ) จากแบบจำลองสกอร์ของคู่ ด้วยการแบ่งครึ่ง · คืน M หรือ None"""
     key = (f.get("home"), f.get("away"), f.get("line_c"), f.get("ou_c"), kind, side, round(L, 3), round(w1, 3), round(w2, 3))
-    if key in _FIT_CACHE:
-        return _FIT_CACHE[key]
+    if key in _MKT_FIT_CACHE:
+        return _MKT_FIT_CACHE[key]
     M_out = None
     try:
         sm = f.get("score_model")                     # จุดตั้งต้นคร่าว ๆ พอ (ส่วนที่ไม่ได้ปรับ) ไม่ต้องคำนวณแบบจำลองเต็ม
@@ -1912,7 +1912,9 @@ def _fit_mkt(f, kind, side, L, w1, w2):
             M_out = grid((lo_ + hi_) / 2)
     except Exception:  # noqa
         M_out = None
-    _FIT_CACHE[key] = M_out
+    if len(_MKT_FIT_CACHE) > 6000:
+        _MKT_FIT_CACHE.clear()
+    _MKT_FIT_CACHE[key] = M_out
     return M_out
 
 

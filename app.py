@@ -1503,9 +1503,16 @@ with tab5:
         st.code('GITHUB_TOKEN = "github_pat_..."\nGIST_ID = "รหัส gist ของคุณ"', language="toml")
         st.caption("ถ้าตั้งทั้ง Google Sheets และ Gist ระบบจะใช้ Google Sheets")
     card("ไฟล์สำรอง (ทางเลือก)", '<div class="muted">ดาวน์โหลดเก็บไว้เองอีกชั้นหนึ่ง หรือใช้กู้คืนข้อมูลจากเครื่องอื่น</div>')
-    blob = json.dumps({"state": store.state, "history": store.history}, ensure_ascii=False, indent=1)
-    st.download_button("ดาวน์โหลดไฟล์สำรอง", blob, file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
-                       mime="application/json")
+    def _backup_blob():                               # สร้างไฟล์เฉพาะตอนกดดาวน์โหลด (เดิมสร้างทุกครั้งที่รันหน้า ~20 MB ต่อเซสชัน -> หน่วยความจำเกินโควตา)
+        s_ = q.Store(DATA_DIR)
+        return json.dumps({"state": s_.state, "history": s_.history}, ensure_ascii=False, separators=(",", ":"))
+    try:
+        st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob, file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
+                           mime="application/json", on_click="ignore")
+    except Exception:  # noqa                          # Streamlit รุ่นที่ยังไม่รองรับการสร้างไฟล์ตอนกด
+        if st.button("เตรียมไฟล์สำรอง", key="bk_prep"):
+            st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob(), file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
+                               mime="application/json")
     up = st.file_uploader("กู้คืนจากไฟล์สำรอง (เขียนทับข้อมูลปัจจุบัน)", type=["json"], key="restore")
     if up is not None and st.button("กู้คืน", type="primary"):
         try:
