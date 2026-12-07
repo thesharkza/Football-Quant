@@ -1569,6 +1569,64 @@ def lab_story(res, lab_mod):
     return S.plain(body)
 
 
+def _ps_cell(x, best_col=False):
+    if not x or not x["n"]:
+        return '<td class="s-mut">-</td>'
+    c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+    strong = x["n"] >= 30 and abs(x["z"]) >= 2
+    v = f'{x["profit"]:+.1f}'
+    v = f"<b>{v}</b>" if strong else v
+    fw = f'<br><span class="s-mut" style="font-size:.78em">ใหม่ {x["fn"]} · {x["fp"]:+.1f}</span>' if x.get("fn") else ""
+    return (f'<td style="text-align:right;white-space:nowrap"><span class="{c_}">{v}</span>'
+            f'<br><span class="s-mut" style="font-size:.78em">{x["n"]} ไม้</span><br><span class="s-mut" style="font-size:.78em">z {x["z"]:+.1f}</span>{fw}</td>')
+
+
+def _ps_table(rows, k, cols, ps_mod):
+    keys = sorted([key for key in rows if key[0] == k], key=lambda key: ps_mod.sort_key(key[1]))
+    if not keys:
+        return '<div class="s-note">ยังไม่มีข้อมูล</div>'
+    th = "".join(f'<th style="text-align:right;padding:4px 6px">{e(nm)}</th>' for _, nm in cols)
+    body = ""
+    for key in keys:
+        r_ = rows[key]
+        n_ = max((v["n"] for v in r_.values()), default=0)
+        body += (f'<tr style="border-top:1px solid rgba(127,127,127,.18)"><td style="padding:5px 6px;white-space:nowrap;position:sticky;left:0;background:var(--bg)">{e(key[1])}'
+                 f'<br><span class="s-mut" style="font-size:.78em">{n_} คู่</span></td>'
+                 + "".join(_ps_cell(r_.get(c)) for c, _ in cols) + "</tr>")
+    return (f'<div style="overflow-x:auto"><table style="width:100%;min-width:600px;border-collapse:collapse;font-size:.86em">'
+            f'<tr><th style="text-align:left;padding:4px 6px;position:sticky;left:0;background:var(--bg)">สถานะ</th>{th}</tr>{body}</table></div>')
+
+
+def pstate_story(res, ps_mod):
+    """แผนที่สถานะราคา: ทุกคู่ถูกจัดเข้าสถานะอัตโนมัติ แล้วดูผลของแต่ละฝั่ง/ระบบในแต่ละสถานะ"""
+    T = res["tables"]
+    sys_cols = [("ระบบหลัก", "หลัก"), ("ระบบมิกซ์", "มิกซ์"), ("ตัดสินใจสุดท้าย", "สุดท้าย"), ("ระบบสวนต่อ", "สวนต่อ")]
+    head = (f'<div class="s-note">ทุกคู่ถูกจัดเข้า “สถานะราคา” อัตโนมัติจากการไหลของราคา (ชั้นแรกของสายพานราคา) แล้วนับผลจริงว่า '
+            f'แทงฝั่งไหน / ระบบไหน ได้ผลอย่างไรในสถานะนั้น · ไม่มีผลต่อการตัดสินใจของระบบใด<br>'
+            f'แต่ละช่อง: กำไร (หน่วย) · จำนวนไม้ · z เทียบแทงสุ่ม · <b>ตัวหนา</b> = ≥ 30 ไม้ และ |z| ≥ 2 · '
+            f'“ใหม่” = ผลไปข้างหน้าตั้งแต่ {e(ps_mod.PS_FROM[:10])} (สถานะกำหนดตายตัวแล้ว ส่วนนี้คือหลักฐานจริง)<br>'
+            f'ตารางนี้ดูหลายสถานะพร้อมกัน ดวงล้วน ๆ ก็ทำให้บางช่องได้ |z| ≈ 2 ได้ ใช้หาจุดที่น่าติดตาม แล้วรอผล “ใหม่” ยืนยัน · '
+            f'คู่ที่จบแล้ว {res["matches"]} คู่ · มีราคาปิด {res["late"]} คู่ · ใหม่ {res["fwd"]} คู่</div>')
+    body = f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>แผนที่สถานะราคา</span>{chip("ทดลอง", "acc")}</div>{head}</div>'
+    for k, A, B in (("HDP", "แทงต่อ", "แทงรอง"), ("OU", "แทงสูง", "แทงต่ำ")):
+        nm = ps_mod.MKT_NM[k]
+        cols = [("A", A), ("B", B)] + sys_cols
+        parts = (f'<div class="s-note">ช่วงแรก = ราคาเปิด → ราคาตอนวิเคราะห์ (CLV อัตโนมัติ) · แทงที่ราคาตอนวิเคราะห์ · '
+                 f'ความแรง: เล็กน้อย 0.5–3% · แรง 3–10% · แรงมาก ≥ 10%</div>'
+                 + _ps_table(T["early"], k, cols, ps_mod)
+                 + f'<details class="s-fold"><summary>แยกตามวิธีขยับ (ค่าน้ำ / เรต / เรตกับค่าน้ำสวนกัน)</summary>'
+                 f'{_ps_table(T["mtype"], k, cols, ps_mod)}</details>')
+        if k == "HDP":
+            parts += (f'<details class="s-fold"><summary>แยกตาม 1X2 เห็นด้วยไหม (ราคาทีมต่อชนะ 1X2 ขยับทางเดียวกันหรือไม่)</summary>'
+                      f'{_ps_table(T["x12"], k, cols, ps_mod)}</details>')
+        parts += (f'<details class="s-fold"><summary>ช่วงแรก → ช่วงท้าย (ต้องมีราคาปิด · แทงที่ราคาปิด)</summary>'
+                  f'<div class="s-note">ช่วงท้าย = ราคาตอนวิเคราะห์ → ราคาปิดที่กรอก (เฉพาะตลาดของระบบหลัก) · '
+                  f'“ไหลต่อ” = ช่วงท้ายไหลทางเดียวกับช่วงแรก · “กลับทิศ” = ไหลกลับ · ความแรงช่วงท้าย: แรง ≥ 3%</div>'
+                  f'{_ps_table(T["late"], k, [("A", A), ("B", B)], ps_mod)}</details>')
+        body += card(f"{nm} · สถานะราคา", parts, dl=.05)
+    return S.plain(body)
+
+
 def stats_story(state, history, params):
     be = params.get("breakeven_wr", 0.525)
     allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]

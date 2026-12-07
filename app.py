@@ -600,6 +600,13 @@ def flow_lean_view(rec, mix_m=None):
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    try:
+        import pricestate as _PS
+        ps_ = _PS.now_state(rec)
+        if ps_:
+            st.caption("🗺️ สถานะราคา: " + " · ".join(ps_) + " · ผลของแต่ละสถานะดูที่แท็บ “สถานะราคา”")
+    except Exception:  # noqa
+        pass
     st.caption("คิดแบบเดียวกับ CLV: ถ้าแทงที่ราคาเปิด แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ได้เปรียบ/เสียเปรียบกี่ % "
                "(ราคาไม่ขยับ = 0) · ระบบหลักใช้การไหลของราคาเป็นส่วนหนึ่งของคะแนนอยู่แล้ว จึง “ตรงกัน” บ่อยกว่าธรรมชาติ · "
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
@@ -666,10 +673,10 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
 if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สถานะราคา", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
     _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
-    tab1, tab2, tab3, tab_lab, tab5 = _T[:5]
-    tab6 = _T[5] if AUTH_ON else None
+    tab1, tab2, tab3, tab_lab, tab_ps, tab5 = _T[:6]
+    tab6 = _T[6] if AUTH_ON else None
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
 
@@ -1436,6 +1443,15 @@ with tab_lab:
         show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
     except Exception as _e:  # noqa
         st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+
+# ================================================================ สถานะราคา
+with tab_ps:
+    store = page_store()
+    try:
+        import pricestate as PS
+        show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
+    except Exception as _e:  # noqa
+        st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
