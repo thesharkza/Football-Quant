@@ -530,6 +530,54 @@ def _hero(m, f, pick, res=None):
                 best = ""
         except Exception:  # noqa
             pass
+    try:                                                # ระบบสวนต่อเป็นหัวการ์ด (7 ธ.ค. 2026) · มิกซ์/ระบบหลัก/ตัดสินใจสุดท้ายเป็นบรรทัดเทียบ
+        import fadefav as _FF
+        import blend as _BL
+        fx = _FF.for_record({"features": f, "pick": pick})
+        fd_m = fx.get("m")
+        head_k = "ระบบสวนต่อ (ทดสอบ)"
+        try:
+            head_lb = q.pick_label(None, f, fd_m)[1] if fd_m else "ข้ามคู่นี้"
+        except Exception:  # noqa
+            head_lb = fd_m or "ข้ามคู่นี้"
+        cls_ = "" if fd_m else "skip"
+        bl2 = (res or {}).get("blend") or pick.get("blend")
+        mx_m = bl2.get("m") if isinstance(bl2, dict) else None
+        fm2 = (fv or {}).get("market") if fin_ok else None
+
+        def _lb(m2):
+            try:
+                return q.pick_label(None, f, m2)[1]
+            except Exception:  # noqa
+                return m2
+        sys_line = ('<div class="s-sysline">'
+                    f'<span class="s-mut">{e(fx.get("why", ""))}</span><br>'
+                    f'ระบบหลักเลือก <b>{e(pick["label"])}</b>' + (" (ข้าม)" if skip else "")
+                    + f' · ระบบมิกซ์ {"<b>" + e(_lb(mx_m)) + "</b>" if mx_m else "ข้าม"}'
+                    + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
+                    + '</div>')
+        vote_html = ""
+        fst = (res or {}).get("fade_st")
+        if fst:
+            fw_, wk_ = fst["fwd"], fst["walk"]
+            if fw_["n"]:
+                side_stat = (f'<div class="s-statline"{tipattr("ผลจริงของระบบสวนต่อ (ไม้ที่บันทึกตอนวิเคราะห์ · ราคาดีที่สุด)")}>'
+                             f'<div class="v {"s-up" if fw_["profit"] > 0 else "s-down"}">{fw_["profit"]:+.1f}</div>'
+                             f'<div class="t">ผลจริง {fw_["n"]}/{_FF.FADE_NEED} ไม้ {fw_["w"]}-{fw_["l"]}</div></div>')
+            else:
+                side_stat = ('<div class="s-statline"><div class="v s-mut">0</div>'
+                             f'<div class="t">ผลจริง 0/{_FF.FADE_NEED} ไม้</div></div>')
+            stats = (f'<div class="s-statline"{tipattr("ทดสอบย้อนหลังทุกคู่ที่ระบบหลักเลือกทีมต่อ (ราคาดีที่สุด)")}>'
+                     f'<div class="v {"s-up" if wk_["profit"] > 0 else "s-down"}">{wk_["profit"]:+.1f}</div>'
+                     f'<div class="t">ย้อนหลัง {wk_["n"]} ไม้ {wk_["w"]}-{wk_["l"]}</div></div>')
+        bp2 = _BL.best_of(f, fd_m) if fd_m else None
+        if bp2:
+            best = (f'<div class="best">แทงที่ <b>{e(bp2["book"])} @{bp2["price"]:.2f}</b> (ราคาดีที่สุด · ราคากลาง @{bp2["median"]:.2f}) · '
+                    f'ผลตอบแทนคาดหมาย <b>{bp2["ev_best"]:+.1%}</b> (ที่ราคากลาง {bp2["ev_med"]:+.1%})</div>')
+        else:
+            best = ""
+    except Exception:  # noqa
+        pass
     pr_ = pick.get("probe")
     if pr_ is None and hasattr(q, "probe_picks"):
         try:
@@ -1386,6 +1434,51 @@ def _blend_chapter(history, n):
     return chapter("st-blend", n, f"บทที่ {n} · ระบบมิกซ์", "ผลชี้วัดและทิศทางกราฟ", lead, k + g1 + g2)
 
 
+def _fade_chapter(history, n):
+    """บทระบบสวนต่อ: ผลจริงไปข้างหน้า (เป้า 150 ไม้) เทียบระบบอื่นในคู่ชุดเดียวกัน + ย้อนหลังทุกคู่"""
+    import fadefav as _FF
+    st = _FF.stats(history)
+    fw = st["fwd"]
+
+    def kp(t, x, d=""):
+        if not x["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบ</div></div>'
+        c_ = "s-up" if x["profit"] >= 0 else "s-down"
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["d"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
+    clv_d = f' · CLV {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
+    med_d = f' · ที่ราคากลาง {st["fwd_med"]["profit"]:+.2f}' if st["fwd_med"]["n"] else ""
+    prog = min(fw["n"] / _FF.FADE_NEED, 1.0)
+    passed = fw["n"] >= _FF.FADE_NEED
+    verdict = ("ครบแล้ว · " + ("ผ่านเกณฑ์" if fw["profit"] > 0 and fw["z"] >= 2 and (st["clv"] or 0) >= 0
+                               else "ไม่ผ่าน (z < 1 = หยุด)" if fw["z"] < 1 else "ก้ำกึ่ง = ไม่ผ่าน")) if passed else f'{fw["n"]}/{_FF.FADE_NEED} ไม้'
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ความคืบหน้า (เกณฑ์: กำไรบวก · z ≥ 2 · CLV ไม่ติดลบ)</span>'
+         f'{chip(verdict, "ok" if passed and fw["z"] >= 2 else "acc")}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
+         f'<div class="s-kpis">{kp("ระบบสวนต่อ @ราคาดีสุด", fw, med_d + clv_d)}{kp("ระบบมิกซ์ (คู่ชุดเดียวกัน)", st["mix"])}'
+         f'{kp("ตัดสินใจสุดท้าย (คู่ชุดเดียวกัน)", st["fin"])}{kp("ระบบหลัก ไม่ข้าม (คู่ชุดเดียวกัน)", st["main"])}</div>')
+    ser = st["series"]
+    if len(ser) >= 2:
+        cs = [_cum([x[i] for x in ser])[0] for i in (1, 2, 3, 4)]
+        labs = [f"{x[0]} · สวนต่อ {a:+.2f} · มิกซ์ {b:+.2f} · สุดท้าย {c:+.2f} · หลัก {d:+.2f}" for x, a, b, c, d in zip(ser, *cs)]
+        g1 = card("กำไรสะสม · คู่ใหม่ (ส้ม = สวนต่อ · เขียว = มิกซ์ · ฟ้า = ตัดสินใจสุดท้าย · เทา = ระบบหลัก)",
+                  S.line_chart([("ระบบสวนต่อ", "#f59e0b", cs[0]), ("ระบบมิกซ์", "#3ddc97", cs[1]),
+                                ("ตัดสินใจสุดท้าย", "#60a5fa", cs[2]), ("ระบบหลัก", "#8b96a8", cs[3])],
+                               labs, ends=(ser[0][0][:10], ser[-1][0][:10])))
+    else:
+        g1 = card("กำไรสะสม · คู่ใหม่", '<div class="s-empty">รอคู่ใหม่ที่จบอย่างน้อย 2 คู่ จึงจะวาดกราฟ</div>')
+    wk, wm = st["walk"], st["walk_med"]
+    g2 = card("ทดสอบย้อนหลังทุกคู่ที่ระบบหลักเลือกทีมต่อ",
+              f'<div class="s-kpis">{kp("ราคาดีที่สุด", wk)}{kp("ราคากลาง", wm)}</div>'
+              f'<div class="s-note">แบ่งเวลาเป็น 5 ช่วงเท่า ๆ กัน (ราคาดีสุด): '
+              + " / ".join(f"{x:+.1f}" for x in st["walk_per"])
+              + ' · กติกานี้เลือกหลังเห็นข้อมูลชุดนี้ จึงต้องพิสูจน์ด้วยผลจริง 150 ไม้</div>', dl=.1)
+    lead = (f'กติกาเดียว: ระบบหลักเลือกทีมต่อ (แฮนดิแคป) → แทงทีมรองฝั่งตรงข้าม ที่ราคาดีที่สุด · ไม่ใช่ → ข้าม · '
+            f'เหตุผล: ตลาดเทเงินใส่ทีมต่อเกินจริง ระบบหลักเลือกต่อตามกระแส · ผลจริงนับตั้งแต่ {e(_FF.FADE_FROM[:10])} · '
+            'ระบบมิกซ์ ตัดสินใจสุดท้าย และระบบหลัก ยังเก็บผลเทียบในคู่ชุดเดียวกัน')
+    return chapter("st-fade", n, f"บทที่ {n} · ระบบสวนต่อ", "ระบบทดสอบหลัก (หัวการ์ด)", lead, k + g1 + g2)
+
+
 def _clv_rel_chapter(history, n):
     """บทราคาไหล × ระบบ: ไม้ที่ราคาไหล (เปิด -> ปัจจุบัน) "ตรง/สวน" กับฝั่งที่แต่ละระบบเลือก ชนะกี่ %"""
     import blend as _BL
@@ -1545,6 +1638,10 @@ def stats_story(state, history, params):
         k += (f'<details class="s-fold"><summary>ดูเพิ่มเติม · CLV แยกฝั่ง · กลุ่มลีก · Rule ป้องกัน · ป้ายช่วงคะแนน</summary>'
               f'<div style="margin-top:8px">{sub_}</div></details>')
     chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
+    try:
+        chs.append(("st-fade", "ระบบสวนต่อ", _fade_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
     try:
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
