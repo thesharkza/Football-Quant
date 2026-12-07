@@ -4664,6 +4664,11 @@ def analyze_match(m, store):
         pick["probe"] = probe_picks(f, pick)
     except Exception:  # noqa
         pass
+    try:                                               # ระบบสวนต่อ (หัวการ์ด ตั้งแต่ 7 ธ.ค. 2026): ระบบหลักเลือกทีมต่อ -> แทงรอง
+        import fadefav as _ff
+        pick["fade"] = _ff.fade_pick(f, pick)
+    except Exception:  # noqa
+        pass
     try:                                               # ระบบมิกซ์ (แสดงบนการ์ดแทนระบบหลัก) · คิดก่อนห้องทดลอง เพราะกฎ L256 ใช้ไม้มิกซ์
         import blend as _blend
         pick["blend"] = _blend.blend_pick(f, pick, store.history)

@@ -245,12 +245,20 @@ def _stats_calc(history):
 
 
 # ---------------------------------------------------------------- ราคาไหล (CLV อัตโนมัติ) × ระบบ (เพิ่ม 5 ธ.ค. 2026 · เปลี่ยนเป็นอัตโนมัติ 6 ธ.ค. 2026)
-REL_SYS = ("ระบบมิกซ์", "ระบบมิกซ์ (เดินตามเวลา)", "ตัดสินใจสุดท้าย", "ระบบหลัก")
+REL_SYS = ("ระบบสวนต่อ (ย้อนหลังทุกคู่)", "ระบบมิกซ์", "ระบบมิกซ์ (เดินตามเวลา)", "ตัดสินใจสุดท้าย", "ระบบหลัก")
 REL_KEYS = ("ตรง", "สวน", "ไม่ขยับ")
 
 
+def _fade_m(r):
+    try:
+        import fadefav as _FF
+        return _FF.for_record(r).get("m")
+    except Exception:  # noqa
+        return None
+
+
 def clv_rel_stats(history):
-    return q._hist_memo("blend_flow_rel", history, lambda: _clv_rel_calc(history), BLEND_VER)
+    return q._hist_memo("blend_flow_rel", history, lambda: _clv_rel_calc(history), (BLEND_VER, 2))
 
 
 def _clv_rel_calc(history):
@@ -272,7 +280,8 @@ def _clv_rel_calc(history):
         fv = q.final_apply(p.get("final"), f) if p.get("final") else None
         mk = {"ระบบหลัก": p.get("market"), "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
               "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == BLEND_VER and str(r.get("created", "")) >= BLEND_FROM else None,
-              "ระบบมิกซ์ (เดินตามเวลา)": wk.get(r.get("id"))}
+              "ระบบมิกซ์ (เดินตามเวลา)": wk.get(r.get("id")),
+              "ระบบสวนต่อ (ย้อนหลังทุกคู่)": _fade_m(r)}
         for s, m in mk.items():
             if not m or m not in _OPP:
                 continue
