@@ -1511,6 +1511,9 @@ def _clv_rel_chapter(history, n):
     return chapter("st-clvrel", n, f"บทที่ {n} · ราคาไหล × ระบบ", "CLV อัตโนมัติ (ราคาเปิด → ปัจจุบัน) ตรง/สวนกับแต่ละระบบ ชนะกี่ %", lead, cards)
 
 
+LAB_DEAD_N = 100      # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
+
+
 def _lab_row(x, need, pass_z, i=0):
     if x["n"]:
         c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
@@ -1546,6 +1549,9 @@ def lab_story(res, lab_mod):
           f'เกณฑ์ผ่านสูงกว่าปกติ (z ≥ {pz:g}) เพราะทดสอบ {len(rows)} กฎพร้อมกัน ดวงล้วน ๆ ก็ทำให้กฎที่ดีที่สุดได้ z ราว 2.5–3 · '
           f'"ย้อนหลัง" คือผลตอนทดสอบบนข้อมูลชุดที่ใช้คิดกฎ (ดูดีเกินจริง) ใช้ดูประกอบเท่านั้น</div>')
     body = f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ห้องทดลอง · กฎตายตัวทุกแบบ</span>{chip(lab_mod.LAB_FROM[:10], "acc")}</div>{kp}</div>'
+    dead = [x for x in rows if x["n"] >= LAB_DEAD_N and x["z"] < 0]
+    dead_ids = {x["id"] for x in dead}
+    rows = [x for x in rows if x["id"] not in dead_ids]
     ranked = sorted([x for x in rows if x["n"] >= 30], key=lambda x: -x["z"])
     if ranked:
         top = "".join(_lab_row(x, need, pz, i) for i, x in enumerate(ranked[:10]))
@@ -1565,7 +1571,12 @@ def lab_story(res, lab_mod):
         hint = f' · ดีสุด {e(best_["name"])} z {best_["z"]:+.2f}' if best_ else ""
         fams += (f'<details class="s-fold"><summary>{e(fam)} ({len(xs)} กฎ){hint}</summary>'
                  f'<div class="s-cmp" style="margin-top:8px">{"".join(_lab_row(x, need, pz) for x in xs)}</div></details>')
-    body += card("กฎทั้งหมดแยกหมวด (แตะเพื่อเปิด)", fams, dl=.15)
+    body += card("กฎที่ยังมีลุ้น แยกหมวด (แตะเพื่อเปิด)", fams, dl=.15)
+    if dead:
+        dead.sort(key=lambda x: x["z"])
+        body += card(f"ตกรอบ · {len(dead)} กฎ", f'<div class="s-note">ผลจริงครบ {LAB_DEAD_N} ไม้ขึ้นไปแต่ยังแย่กว่าแทงสุ่ม (z ติดลบ) · ยังนับผลต่อเบื้องหลัง '
+                     f'ถ้ากลับมา z บวกจะย้ายกลับขึ้นไปเอง</div><details class="s-fold"><summary>ดูรายชื่อ</summary>'
+                     f'<div class="s-cmp" style="margin-top:8px">{"".join(_lab_row(x, need, pz) for x in dead)}</div></details>', dl=.2)
     return S.plain(body)
 
 
@@ -1704,16 +1715,7 @@ def stats_story(state, history, params):
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
-    try:
-        chs.append(("st-clvrel", "ราคาไหล × ระบบ", _clv_rel_chapter(history, len(chs) + 1)))
-    except Exception:  # noqa
-        pass
-    try:
-        pc_ = _probe_chapter(history, len(chs) + 1)
-    except Exception:  # noqa
-        pc_ = None
-    if pc_:
-        chs.append(("st-probe", "เทียบระบบ", pc_))
+    # บทราคาไหล × ระบบ / เทียบระบบ: ซ่อนแล้ว (8 ธ.ค. 2026 · ซ้ำกับแท็บสถานะราคา / ไม่ได้ใช้ตัดสินแล้ว) · ฟังก์ชันยังอยู่
 
     # 2 เส้นทางกำไร
     if len(done) >= 2:
@@ -1778,15 +1780,7 @@ def stats_story(state, history, params):
         body += f'<div class="s-grid" style="margin-top:12px">{extra}</div>'
     chs.append(("st-kind", "ประเภทไม้", chapter("st-kind", len(chs) + 1, f"บทที่ {len(chs) + 1} · เล่นอะไรได้ผล", "แยกตามประเภทไม้", lead, body)))
 
-    # 4 คะแนนเชื่อได้แค่ไหน
-    if len(done) >= 10:
-        chs.append(("st-ladder", "คะแนน", _ladder_chapter(done, be, len(chs) + 1)))
-    chs.append(("st-gate", "ตัวกรอง", gate_chapter(history, params, len(chs) + 1)))
-    chs.append(("st-score", "สกอร์", score_accuracy_chapter(history, len(chs) + 1)))
-    # 5 Rule
-    chs.append(("st-life", "Rule", lifecycle_chapter(state, params, len(chs) + 1)))
-    # 6 น้ำหนัก
-    chs.append(("st-w", "น้ำหนัก", _weights_chapter(state, len(chs) + 1)))
+    # บทคะแนน / ตัวกรอง / สกอร์ / Rule / น้ำหนัก: ซ่อนแล้ว (8 ธ.ค. 2026 · ไม่ได้ใช้ตัดสินแล้ว) · ฟังก์ชันยังอยู่ เรียกใช้ได้ถ้าต้องการ
     # 7 ล่าสุด
     items = ""
     for r in list(reversed(history))[:12]:
