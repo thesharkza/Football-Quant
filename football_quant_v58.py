@@ -1648,6 +1648,9 @@ def _book_key(name):
     return base, idx
 
 
+CLV_BOOKS_MAX = 16          # เก็บราคาปิดรายเจ้าสูงสุดกี่เจ้าต่อคู่
+
+
 def read_closing_image(rec, image_bytes, mime, model, api_key):
     """อ่านราคาปิด (ราคาปัจจุบันตอนใกล้เตะ) จากรูปตารางราคา 1 รูปด้วย Gemini
     คืน {"line": เรตของฝั่งที่แทง (แฮนดิแคป) หรือเส้น (สูง/ต่ำ), "w_mine", "w_other", "books": n, "detail": [...]}"""
@@ -1713,13 +1716,26 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
             "detail": [{"book": r[3], "line": r[0], "a": r[1], "b": r[2]} for r in rows]}
 
 
-def set_clv(store, rid, line, w_mine, w_other, source=None):
+def set_clv(store, rid, line, w_mine, w_other, source=None, books=None):
+    """books = รายการราคาปิดทุกเจ้าที่อ่านได้จากรูป (detail ของ read_closing_image) -> เก็บใน clv["books"]
+    แบบย่อ [[เจ้า, เรต, ค่าน้ำ a, ค่าน้ำ b], ...] (แฮนดิแคป: เรตมุมเจ้าบ้าน a=เจ้าบ้าน b=เยือน · สูงต่ำ: เส้น a=สูง b=ต่ำ)
+    ไว้วิเคราะห์ภายหลังว่าเจ้าไหนขยับก่อน/เห็นต่าง · กรอกเองไม่มีรายเจ้า"""
     rec = next((r for r in store.history if r["id"] == rid), None)
     if not rec:
         return None
     c = clv_compute(rec, line, w_mine, w_other)
     if c and source:
         c["source"] = source
+    if c and books:
+        bl = []
+        for d in books[:CLV_BOOKS_MAX]:
+            try:
+                bl.append([str(d.get("book", ""))[:24], round(float(d["line"]), 3), round(float(d["a"]), 3), round(float(d["b"]), 3)])
+            except (KeyError, TypeError, ValueError):
+                continue
+        if bl:
+            c["books"] = bl
+            c["books_at"] = now_th("%Y-%m-%d %H:%M")
     if c:
         rec["clv"] = c
         clv_judge(store)                               # ราคาปิดใหม่อาจทำให้ Rule เงาครบเกณฑ์ CLV
