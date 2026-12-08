@@ -4402,14 +4402,27 @@ def pick_text(r):
 
 
 def result_text(r):
-    """ผลลัพธ์ของเกม: ไม้แฮนดิแคป -> เจ้าบ้านชนะ/ทีมเยือนชนะ/เสมอ · ไม้สูงต่ำ -> สูง/ต่ำ/เท่าเส้น · ยังไม่จบ = "" """
+    """ผลลัพธ์เทียบกับเรตของไม้ที่ระบบหลักเลือก (ไม่ใช่ผลสกอร์ล้วน)
+    แฮนดิแคป -> ฝั่งที่ชนะตามเรต: เจ้าบ้านชนะ / ทีมเยือนชนะ / เสมอ (เสมอเรต คืนทุน) · ชนะครึ่งนับเป็นฝั่งนั้นชนะ
+    สูงต่ำ -> สูง / ต่ำ / เท่าเส้น · ยังไม่จบ = "" """
     if r.get("status") != "settled" or not r.get("score"):
         return ""
     hg, ag = r["score"]
-    if str((r.get("pick") or {}).get("market", "")).startswith("OU"):
-        t, L = hg + ag, float((r.get("features") or {}).get("ou_c") or 0)
-        return "สูง" if t > L else "ต่ำ" if t < L else "เท่าเส้น"
-    return "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ" if ag > hg else "เสมอ"
+    mk = str((r.get("pick") or {}).get("market", ""))
+    if mk not in _PAIR4:
+        return "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ" if ag > hg else "เสมอ"
+    try:
+        hv = settle_all(r, hg, ag)[mk][1]
+    except Exception:  # noqa
+        return ""
+    v = sum(hv) / len(hv)                               # ผลของไม้ที่เลือก: บวก = ฝั่งที่เลือกชนะตามเรต
+    if mk.startswith("OU"):
+        if v == 0:
+            return "เท่าเส้น"
+        return "สูง" if (v > 0) == (mk == "OU_OVER") else "ต่ำ"
+    if v == 0:
+        return "เสมอ"
+    return "เจ้าบ้านชนะ" if (v > 0) == (mk == "HDP_HOME") else "ทีมเยือนชนะ"
 
 
 def auto_texts(r, ms):
