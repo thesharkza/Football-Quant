@@ -4344,9 +4344,8 @@ def _cell(v):
 
 
 SYS_COLS = (("fade", "ระบบสวนต่อ"), ("mix", "ระบบมิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
-CLV_COLS = (["ราคาที่ระบบหลักให้", "ราคาปิด (ตลาดระบบหลัก)", "สถานะราคา (แฮนดิแคป | สูง/ต่ำ)"]
-            + [f"ไม้{nm}" for _, nm in SYS_COLS[:2] + SYS_COLS[3:]]
-            + [f"CLV Auto {nm} (%)" for _, nm in SYS_COLS] + [f"CLV Close {nm} (%)" for _, nm in SYS_COLS])
+CLV_COLS = (["ราคาที่ระบบหลักให้", "ราคาปิด (ตลาดระบบหลัก)", "ไม้ที่ระบบเลือก", "แฮนดิแคป (ราคาเปิด→ตอนวิเคราะห์)", "สูงต่ำ (ราคาเปิด→ตอนวิเคราะห์)"]
+            + [f"CLV Auto {nm}" for _, nm in SYS_COLS] + [f"CLV Close {nm}" for _, nm in SYS_COLS] + ["ผลลัพธ์"])
 
 
 def sys_markets(r):
@@ -4367,52 +4366,92 @@ def sys_markets(r):
     return {"fade": fade, "mix": mix, "main": main, "final": fin if fin in _PAIR4 else None}
 
 
+def _side_word(f, mk):
+    sd = side_of(f, mk)
+    if sd:
+        return {"FAV": "ทีมต่อ", "DOG": "ทีมรอง", "OVER": "สูง", "UNDER": "ต่ำ"}[sd]
+    return "เจ้าบ้าน" if mk == "HDP_HOME" else "ทีมเยือน"
+
+
+def _rel_word(v):
+    if v is None:
+        return None
+    return "ราคาแทบไม่ขยับ" if abs(v) < CLV_LEAN_FLAT else ("ตรงกัน" if v > 0 else "สวนทาง")
+
+
 def _clv_cols(r):
-    """คอลัมน์ราคา + CLV ของทุกระบบ (ชีตประวัติ) · CLV เป็น % ผลตอบแทนคาดหมาย บวก = ราคาไหลเข้าหาไม้นั้น"""
-    import pricestate as _PS
+    """คอลัมน์รูปแบบราคา/CLV แบบข้อความ (ชีตประวัติ) ไว้กรองหารูปแบบซ้ำ
+    CLV Auto = ราคาเปิด→ตอนวิเคราะห์ · CLV Close = ตอนวิเคราะห์→ราคาปิด · "ตรงกัน" = ราคาไหลเข้าหาไม้ของระบบนั้น"""
     f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
     try:
         ms = sys_markets(r)
     except Exception:  # noqa
         ms = {}
-
-    def lab_(mk):
-        try:
-            return pick_label(None, f, mk)[1] if mk else "ข้าม"
-        except Exception:  # noqa
-            return ""
-
-    def pct(v):
-        return round(100 * v, 2) if isinstance(v, (int, float)) else ""
+    mk = p.get("market", "")
+    pick_txt = ""
     try:
-        ps = _PS.classify(r)
+        if mk.startswith("HDP"):
+            ln = f["line_c"] if mk == "HDP_HOME" else -f["line_c"]
+            pick_txt = f'{fmt_line(ln)}({"เจ้าบ้าน" if mk == "HDP_HOME" else "ทีมเยือน"})'
+        elif mk.startswith("OU"):
+            pick_txt = f'{"สูง" if mk == "OU_OVER" else "ต่ำ"} {f["ou_c"]:g}'
+        elif mk:
+            pick_txt = pick_label(None, f, mk)[1]
+        if pick_txt and p.get("skip"):
+            pick_txt += " (ข้าม)"
     except Exception:  # noqa
-        ps = {}
+        pass
+    try:
+        fl = flow_lean(r)
+    except Exception:  # noqa
+        fl = {}
 
-    def ps_txt(k):
-        e = ps.get(k)
-        if not e:
+    def flow_txt(k):
+        x = fl.get(k)
+        if not x:
             return ""
-        t = ("แฮนดิแคป " if k == "HDP" else "สูง/ต่ำ ") + e["early"] + "".join(f" ({x})" for x in (e.get("mtype"), e.get("x12")) if x)
-        return t + (f" → ท้าย {e['late']['tag']}" if e.get("late") else "")
+        if not x["market"]:
+            return "แทบไม่ขยับ"
+        return f'ไหลเข้า-{_side_word(f, x["market"])}-{x["strength"]}'
+
+    def sys_txt(k, fn, none_txt):
+        m = ms.get(k)
+        if not m:
+            return "ข้ามคู่นี้"
+        tag = _side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")
+        try:
+            w = _rel_word(fn(r, m))
+        except Exception:  # noqa
+            w = None
+        return f"({tag}) {w or none_txt}"
+    ln = None                                           # ทิศราคาช่วงท้าย (ตอนวิเคราะห์→ราคาปิด) ตัดค่าต๋งแล้ว · มีเฉพาะตลาดของระบบหลัก
+    if c.get("clv") is not None and mk in _PAIR4 and not clv_suspect(r):
+        try:
+            ln = clv_lean(r)
+        except Exception:  # noqa
+            ln = None
+
+    def close_dir(rec, m):
+        if not ln or m not in (mk, _PAIR4.get(mk)):
+            return None
+        if not ln["market"]:
+            return 0.0
+        return 1.0 if ln["market"] == m else -1.0
+    res = ""
+    if r.get("status") == "settled" and r.get("score"):
+        hg, ag = r["score"]
+        if mk.startswith("OU"):
+            t, L = hg + ag, float(f.get("ou_c") or 0)
+            res = "สูง" if t > L else "ต่ำ" if t < L else "เท่าเส้น"
+        else:
+            res = "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ" if ag > hg else "เสมอ"
     close = ""
     if c.get("clv") is not None:
-        close = f'{fmt_line(c["line"]) if str(p.get("market", "")).startswith("HDP") else c["line"]} @{float(c["w_mine"]):.2f}'
-    auto = []
-    for k, _ in SYS_COLS:
-        try:
-            auto.append(pct(flow_move(r, ms[k])) if ms.get(k) else "")
-        except Exception:  # noqa
-            auto.append("")
-    clo = []
-    for k, _ in SYS_COLS:
-        try:
-            clo.append(pct(clv_for_market(r, ms[k])) if ms.get(k) else "")
-        except Exception:  # noqa
-            clo.append("")
+        close = f'{fmt_line(c["line"]) if mk.startswith("HDP") else c["line"]} @{float(c["w_mine"]):.2f}'
     pr = p.get("price_win")
-    return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, " | ".join(x for x in (ps_txt("HDP"), ps_txt("OU")) if x)]
-                               + [lab_(ms.get(k)) for k in ("fade", "mix", "final")] + auto + clo)]
+    return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, pick_txt, flow_txt("HDP"), flow_txt("OU")]
+                               + [sys_txt(k, flow_move, "ไม่มีราคาเปิด") for k, _ in SYS_COLS]
+                               + [sys_txt(k, close_dir, "ไม่มีราคาปิด") for k, _ in SYS_COLS] + [res])]
 
 
 def sheet_views(state, history):
