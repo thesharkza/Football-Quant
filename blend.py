@@ -154,6 +154,18 @@ def blend_pick(f, pick, history):
             "rec": rnd(t.get(k)) if k else None, "main_rec": rnd(t.get(MAIN))}
 
 
+def mix_map(history):
+    """{id: ไม้มิกซ์} ของทุกรายการ: ที่บันทึกไว้ (รุ่นเดียวกัน) > จากการเดินตามเวลา · ไม่มี = ไม่อยู่ใน dict"""
+    def calc():
+        out = {w["id"]: w["m"] for w in walk(history)["walk"]}
+        for r in history:
+            p = r.get("pick") or {}
+            if isinstance(p.get("blend"), dict) and p["blend"].get("ver") == BLEND_VER:
+                out[r.get("id")] = p["blend"].get("m")
+        return out
+    return q._hist_memo("blend_mix_map", history, calc, BLEND_VER)
+
+
 def for_record(history, rec):
     """ไม้ของระบบมิกซ์สำหรับรายการเก่า: ที่บันทึกไว้ / จากการเดินตามเวลา / คำนวณสด (รายการรอผล)"""
     p = rec.get("pick") or {}

@@ -599,6 +599,15 @@ def flow_lean_view(rec, mix_m=None):
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
+    try:                                               # รูปแบบ CLV อัตโนมัติเดียวกันทุกเงื่อนไขในอดีต -> ผลลัพธ์
+        import clvgroup as _CG
+        _ms = {k_: (m_ if m_ in q._PAIR4 else None) for k_, m_ in
+               (("fade", fd_m), ("mix", mix_m), ("main", pk.get("market")), ("final", (fv or {}).get("market")))}
+        _sg, _info = _CG.lookup(_CG.stats(page_store().history), rec, _ms)
+        if _sg is not None:
+            lines += [""] + _CG.view_lines(_info)
+    except Exception:  # noqa
+        pass
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
     try:
         import pricestate as _PS

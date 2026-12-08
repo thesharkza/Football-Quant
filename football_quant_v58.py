@@ -4348,13 +4348,16 @@ CLV_COLS = (["ราคาที่ระบบหลักให้", "รา�
             + [f"CLV Auto {nm}" for _, nm in SYS_COLS] + [f"CLV Close {nm}" for _, nm in SYS_COLS] + ["ผลลัพธ์"])
 
 
-def sys_markets(r):
-    """ตลาดที่แต่ละระบบเลือกในนัดนี้ -> {"fade", "mix", "main", "final"} (None = ข้าม/ไม่มี)"""
+def sys_markets(r, mix=False):
+    """ตลาดที่แต่ละระบบเลือกในนัดนี้ -> {"fade", "mix", "main", "final"} (None = ข้าม/ไม่มี)
+    mix: ส่งไม้มิกซ์มาเอง (เช่นจาก blend.for_record / การวิเคราะห์สด) · False = ใช้ที่บันทึกไว้ในระเบียน"""
     import fadefav as _FF                               # import ตอนใช้ (fadefav import โมดูลนี้)
     f, p = r.get("features") or {}, r.get("pick") or {}
     main = p.get("market") if p.get("market") in _PAIR4 else None
-    b = p.get("blend")
-    mix = b.get("m") if isinstance(b, dict) and b.get("m") in _PAIR4 else None
+    if mix is False:
+        b = p.get("blend")
+        mix = b.get("m") if isinstance(b, dict) else None
+    mix = mix if mix in _PAIR4 else None
     try:
         fin = (final_apply(p["final"], f) or {}).get("market") if p.get("final") else None
     except Exception:  # noqa
@@ -4379,12 +4382,43 @@ def _rel_word(v):
     return "ราคาแทบไม่ขยับ" if abs(v) < CLV_LEAN_FLAT else ("ตรงกัน" if v > 0 else "สวนทาง")
 
 
-def _clv_cols(r):
+def auto_texts(r, ms):
+    """CLV อัตโนมัติแบบข้อความ (ราคาเปิด→ตอนวิเคราะห์) -> (แฮนดิแคป, สูงต่ำ, [สวนต่อ, มิกซ์, หลัก, ตัดสินใจสุดท้าย])
+    ใช้ทั้งชีตประวัติ และการจัดกลุ่ม "รูปแบบ CLV อัตโนมัติเดียวกัน" (clvgroup.py)"""
+    f, p = r.get("features") or {}, r.get("pick") or {}
+    try:
+        fl = flow_lean(r)
+    except Exception:  # noqa
+        fl = {}
+
+    def flow_txt(k):
+        x = fl.get(k)
+        if not x:
+            return ""
+        if not x["market"]:
+            return "แทบไม่ขยับ"
+        return f'ไหลเข้า-{_side_word(f, x["market"])}-{x["strength"]}'
+    out = []
+    for k, _ in SYS_COLS:
+        m = ms.get(k)
+        if not m:
+            out.append("ข้ามคู่นี้")
+            continue
+        tag = _side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")
+        try:
+            w = _rel_word(flow_move(r, m))
+        except Exception:  # noqa
+            w = None
+        out.append(f"({tag}) {w or 'ไม่มีราคาเปิด'}")
+    return flow_txt("HDP"), flow_txt("OU"), out
+
+
+def _clv_cols(r, mix=False):
     """คอลัมน์รูปแบบราคา/CLV แบบข้อความ (ชีตประวัติ) ไว้กรองหารูปแบบซ้ำ
     CLV Auto = ราคาเปิด→ตอนวิเคราะห์ · CLV Close = ตอนวิเคราะห์→ราคาปิด · "ตรงกัน" = ราคาไหลเข้าหาไม้ของระบบนั้น"""
     f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
     try:
-        ms = sys_markets(r)
+        ms = sys_markets(r, mix)
     except Exception:  # noqa
         ms = {}
     mk = p.get("market", "")
@@ -4401,18 +4435,7 @@ def _clv_cols(r):
             pick_txt += " (ข้าม)"
     except Exception:  # noqa
         pass
-    try:
-        fl = flow_lean(r)
-    except Exception:  # noqa
-        fl = {}
-
-    def flow_txt(k):
-        x = fl.get(k)
-        if not x:
-            return ""
-        if not x["market"]:
-            return "แทบไม่ขยับ"
-        return f'ไหลเข้า-{_side_word(f, x["market"])}-{x["strength"]}'
+    hd_txt, ou_txt, auto = auto_texts(r, ms)
 
     def sys_txt(k, fn, none_txt):
         m = ms.get(k)
@@ -4449,14 +4472,19 @@ def _clv_cols(r):
     if c.get("clv") is not None:
         close = f'{fmt_line(c["line"]) if mk.startswith("HDP") else c["line"]} @{float(c["w_mine"]):.2f}'
     pr = p.get("price_win")
-    return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, pick_txt, flow_txt("HDP"), flow_txt("OU")]
-                               + [sys_txt(k, flow_move, "ไม่มีราคาเปิด") for k, _ in SYS_COLS]
+    return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, pick_txt, hd_txt, ou_txt]
+                               + list(auto)
                                + [sys_txt(k, close_dir, "ไม่มีราคาปิด") for k, _ in SYS_COLS] + [res])]
 
 
 def sheet_views(state, history):
     """ตารางอ่านง่ายสำหรับแสดงใน Google Sheets · ชีตประวัติกว้างได้ไม่เกิน 26 คอลัมน์ (A–Z ตามตารางบนชีต)"""
     hist = [["id", "บันทึกเมื่อ", "เหย้า", "เยือน", "ลีก", "สัญญาณฟันธง", "ระดับสัญญาณ", "ราคาดีที่สุด", "สถานะ", "สกอร์", "ผล", "กำไร/ขาดทุน (หน่วย)"]]
+    try:
+        import blend as _BL                            # import ตอนใช้ (blend import โมดูลนี้)
+        mixmap = _BL.mix_map(history)
+    except Exception:  # noqa
+        mixmap = {}
     for r in reversed(history):
         fe, pk = r.get("features") or {}, r.get("pick") or {}
         done = r.get("status") == "settled"
@@ -4465,7 +4493,7 @@ def sheet_views(state, history):
             pk.get("label", ""), pk.get("tier", ""),
             (f'{pk["best"]["book"]} @{pk["best"]["price"]:.2f}' if pk.get("best") else ""),
             "บันทึกผลแล้ว" if done else "รอผล", "-".join(map(str, r.get("score") or [])),
-            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")] + _clv_cols(r))
+            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")] + _clv_cols(r, mixmap.get(r.get("id"), False)))
     hist[0] += CLV_COLS
     wt = [["Rule", "ชื่อ", "น้ำหนัก", "ใช้ (ครั้ง)"]]
     for k, v in sorted((state.get("weights") or {}).items()):
