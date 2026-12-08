@@ -93,8 +93,4 @@ def view_lines(info, sg=None):
         return [head + ": **ไม่มีข้อมูล**"]
     L = [head + f": **{info['n']} คู่**",
          "ผลลัพธ์ตามเรต: " + " · ".join(f"**{k} {v}**" for k, v in info["res"])]
-    for nm, s in info["sys"].items():
-        L.append(f"- {nm}: ชนะ {s['w']} เสมอ {s['d']} แพ้ {s['l']} · {s['profit']:+.2f} หน่วย")
-    if info["n"] < 20:
-        L.append(f"⚠️ มีแค่ {info['n']} คู่ ผลยังแกว่งตามดวงได้มาก ใช้ดูประกอบเท่านั้น")
     return L
