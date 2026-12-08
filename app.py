@@ -226,9 +226,9 @@ TYPE_TH = {"league": "ลีก", "cup": "ถ้วย", "playoff": "เพล�
 # ---------------------------------------------------------------- รหัสผ่าน + หมดเวลาเมื่อไม่ได้ใช้งาน
 _pw = secret("APP_PASSWORD")
 try:
-    IDLE_SEC = 60 * max(1, int(secret("SESSION_MINUTES") or 10))
+    IDLE_SEC = 60 * max(1, int(secret("SESSION_MINUTES") or 40))
 except ValueError:
-    IDLE_SEC = 600
+    IDLE_SEC = 2400
 
 
 def _clear_token_param():
