@@ -4343,8 +4343,80 @@ def _cell(v):
     return " " + v if v[:1] in ("=", "+", "-", "@") else v        # กัน Google Sheets ตีความเป็นสูตร
 
 
+SYS_COLS = (("fade", "ระบบสวนต่อ"), ("mix", "ระบบมิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
+CLV_COLS = (["ราคาที่ระบบหลักให้", "ราคาปิด (ตลาดระบบหลัก)", "สถานะราคา (แฮนดิแคป | สูง/ต่ำ)"]
+            + [f"ไม้{nm}" for _, nm in SYS_COLS[:2] + SYS_COLS[3:]]
+            + [f"CLV Auto {nm} (%)" for _, nm in SYS_COLS] + [f"CLV Close {nm} (%)" for _, nm in SYS_COLS])
+
+
+def sys_markets(r):
+    """ตลาดที่แต่ละระบบเลือกในนัดนี้ -> {"fade", "mix", "main", "final"} (None = ข้าม/ไม่มี)"""
+    import fadefav as _FF                               # import ตอนใช้ (fadefav import โมดูลนี้)
+    f, p = r.get("features") or {}, r.get("pick") or {}
+    main = p.get("market") if p.get("market") in _PAIR4 else None
+    b = p.get("blend")
+    mix = b.get("m") if isinstance(b, dict) and b.get("m") in _PAIR4 else None
+    try:
+        fin = (final_apply(p["final"], f) or {}).get("market") if p.get("final") else None
+    except Exception:  # noqa
+        fin = None
+    try:
+        fade = _FF.for_record(r).get("m")
+    except Exception:  # noqa
+        fade = None
+    return {"fade": fade, "mix": mix, "main": main, "final": fin if fin in _PAIR4 else None}
+
+
+def _clv_cols(r):
+    """คอลัมน์ราคา + CLV ของทุกระบบ (ชีตประวัติ) · CLV เป็น % ผลตอบแทนคาดหมาย บวก = ราคาไหลเข้าหาไม้นั้น"""
+    import pricestate as _PS
+    f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
+    try:
+        ms = sys_markets(r)
+    except Exception:  # noqa
+        ms = {}
+
+    def lab_(mk):
+        try:
+            return pick_label(None, f, mk)[1] if mk else "ข้าม"
+        except Exception:  # noqa
+            return ""
+
+    def pct(v):
+        return round(100 * v, 2) if isinstance(v, (int, float)) else ""
+    try:
+        ps = _PS.classify(r)
+    except Exception:  # noqa
+        ps = {}
+
+    def ps_txt(k):
+        e = ps.get(k)
+        if not e:
+            return ""
+        t = ("แฮนดิแคป " if k == "HDP" else "สูง/ต่ำ ") + e["early"] + "".join(f" ({x})" for x in (e.get("mtype"), e.get("x12")) if x)
+        return t + (f" → ท้าย {e['late']['tag']}" if e.get("late") else "")
+    close = ""
+    if c.get("clv") is not None:
+        close = f'{fmt_line(c["line"]) if str(p.get("market", "")).startswith("HDP") else c["line"]} @{float(c["w_mine"]):.2f}'
+    auto = []
+    for k, _ in SYS_COLS:
+        try:
+            auto.append(pct(flow_move(r, ms[k])) if ms.get(k) else "")
+        except Exception:  # noqa
+            auto.append("")
+    clo = []
+    for k, _ in SYS_COLS:
+        try:
+            clo.append(pct(clv_for_market(r, ms[k])) if ms.get(k) else "")
+        except Exception:  # noqa
+            clo.append("")
+    pr = p.get("price_win")
+    return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, " | ".join(x for x in (ps_txt("HDP"), ps_txt("OU")) if x)]
+                               + [lab_(ms.get(k)) for k in ("fade", "mix", "final")] + auto + clo)]
+
+
 def sheet_views(state, history):
-    """ตารางอ่านง่ายสำหรับแสดงใน Google Sheets"""
+    """ตารางอ่านง่ายสำหรับแสดงใน Google Sheets · ชีตประวัติกว้างได้ไม่เกิน 26 คอลัมน์ (A–Z ตามตารางบนชีต)"""
     hist = [["id", "บันทึกเมื่อ", "เหย้า", "เยือน", "ลีก", "สัญญาณฟันธง", "ระดับสัญญาณ", "ราคาดีที่สุด", "สถานะ", "สกอร์", "ผล", "กำไร/ขาดทุน (หน่วย)"]]
     for r in reversed(history):
         fe, pk = r.get("features") or {}, r.get("pick") or {}
@@ -4354,7 +4426,8 @@ def sheet_views(state, history):
             pk.get("label", ""), pk.get("tier", ""),
             (f'{pk["best"]["book"]} @{pk["best"]["price"]:.2f}' if pk.get("best") else ""),
             "บันทึกผลแล้ว" if done else "รอผล", "-".join(map(str, r.get("score") or [])),
-            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")])
+            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")] + _clv_cols(r))
+    hist[0] += CLV_COLS
     wt = [["Rule", "ชื่อ", "น้ำหนัก", "ใช้ (ครั้ง)"]]
     for k, v in sorted((state.get("weights") or {}).items()):
         wt.append([_cell(k), _cell(RULE_NAMES.get(k, "Rule ที่เรียนรู้เอง")), round(v, 4),
