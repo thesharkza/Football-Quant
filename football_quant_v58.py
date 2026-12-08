@@ -4382,6 +4382,36 @@ def _rel_word(v):
     return "ราคาแทบไม่ขยับ" if abs(v) < CLV_LEAN_FLAT else ("ตรงกัน" if v > 0 else "สวนทาง")
 
 
+def pick_text(r):
+    """ไม้ที่ระบบหลักเลือก เช่น "+1(ทีมเยือน)", "ต่ำ 3.5" · ต่อท้าย " (ข้าม)" ถ้าระบบหลักให้ข้าม"""
+    f, p = r.get("features") or {}, r.get("pick") or {}
+    mk = p.get("market", "")
+    try:
+        if mk.startswith("HDP"):
+            ln = f["line_c"] if mk == "HDP_HOME" else -f["line_c"]
+            t = f'{fmt_line(ln)}({"เจ้าบ้าน" if mk == "HDP_HOME" else "ทีมเยือน"})'
+        elif mk.startswith("OU"):
+            t = f'{"สูง" if mk == "OU_OVER" else "ต่ำ"} {f["ou_c"]:g}'
+        elif mk:
+            t = pick_label(None, f, mk)[1]
+        else:
+            return ""
+    except Exception:  # noqa
+        return ""
+    return t + (" (ข้าม)" if p.get("skip") else "")
+
+
+def result_text(r):
+    """ผลลัพธ์ของเกม: ไม้แฮนดิแคป -> เจ้าบ้านชนะ/ทีมเยือนชนะ/เสมอ · ไม้สูงต่ำ -> สูง/ต่ำ/เท่าเส้น · ยังไม่จบ = "" """
+    if r.get("status") != "settled" or not r.get("score"):
+        return ""
+    hg, ag = r["score"]
+    if str((r.get("pick") or {}).get("market", "")).startswith("OU"):
+        t, L = hg + ag, float((r.get("features") or {}).get("ou_c") or 0)
+        return "สูง" if t > L else "ต่ำ" if t < L else "เท่าเส้น"
+    return "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ" if ag > hg else "เสมอ"
+
+
 def auto_texts(r, ms):
     """CLV อัตโนมัติแบบข้อความ (ราคาเปิด→ตอนวิเคราะห์) -> (แฮนดิแคป, สูงต่ำ, [สวนต่อ, มิกซ์, หลัก, ตัดสินใจสุดท้าย])
     ใช้ทั้งชีตประวัติ และการจัดกลุ่ม "รูปแบบ CLV อัตโนมัติเดียวกัน" (clvgroup.py)"""
@@ -4422,19 +4452,7 @@ def _clv_cols(r, mix=False):
     except Exception:  # noqa
         ms = {}
     mk = p.get("market", "")
-    pick_txt = ""
-    try:
-        if mk.startswith("HDP"):
-            ln = f["line_c"] if mk == "HDP_HOME" else -f["line_c"]
-            pick_txt = f'{fmt_line(ln)}({"เจ้าบ้าน" if mk == "HDP_HOME" else "ทีมเยือน"})'
-        elif mk.startswith("OU"):
-            pick_txt = f'{"สูง" if mk == "OU_OVER" else "ต่ำ"} {f["ou_c"]:g}'
-        elif mk:
-            pick_txt = pick_label(None, f, mk)[1]
-        if pick_txt and p.get("skip"):
-            pick_txt += " (ข้าม)"
-    except Exception:  # noqa
-        pass
+    pick_txt = pick_text(r)
     hd_txt, ou_txt, auto = auto_texts(r, ms)
 
     def sys_txt(k, fn, none_txt):
@@ -4460,14 +4478,7 @@ def _clv_cols(r, mix=False):
         if not ln["market"]:
             return 0.0
         return 1.0 if ln["market"] == m else -1.0
-    res = ""
-    if r.get("status") == "settled" and r.get("score"):
-        hg, ag = r["score"]
-        if mk.startswith("OU"):
-            t, L = hg + ag, float(f.get("ou_c") or 0)
-            res = "สูง" if t > L else "ต่ำ" if t < L else "เท่าเส้น"
-        else:
-            res = "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ" if ag > hg else "เสมอ"
+    res = result_text(r)
     close = ""
     if c.get("clv") is not None:
         close = f'{fmt_line(c["line"]) if mk.startswith("HDP") else c["line"]} @{float(c["w_mine"]):.2f}'

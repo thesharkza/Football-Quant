@@ -605,7 +605,7 @@ def flow_lean_view(rec, mix_m=None):
                (("fade", fd_m), ("mix", mix_m), ("main", pk.get("market")), ("final", (fv or {}).get("market")))}
         _sg, _info = _CG.lookup(_CG.stats(page_store().history), rec, _ms)
         if _sg is not None:
-            lines += [""] + _CG.view_lines(_info)
+            lines += [""] + _CG.view_lines(_info, _sg)
     except Exception:  # noqa
         pass
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))

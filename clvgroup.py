@@ -1,40 +1,29 @@
 """รูปแบบ CLV อัตโนมัติเดียวกัน (เพิ่ม 8 ธ.ค. 2026)
-จัดกลุ่มคู่ที่จบแล้วตามข้อความ CLV อัตโนมัติที่ "เหมือนกันทุกเงื่อนไข" (6 ช่อง เหมือนคอลัมน์ P–U ในชีตประวัติ):
-การไหลแฮนดิแคป · การไหลสูงต่ำ · CLV Auto ของระบบสวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย (ฝั่ง + ตรงกัน/สวนทาง/แทบไม่ขยับ/ข้าม)
-แล้วนับผลลัพธ์ของกลุ่ม ไว้แสดงใต้ CLV อัตโนมัติของแต่ละคู่ · ไม่มีคู่ที่ตรงกัน = "ไม่มีข้อมูล"
+จัดกลุ่มคู่ที่จบแล้วที่ "เหมือนกันทุกเงื่อนไข" 7 ช่อง (คอลัมน์ O–U ในชีตประวัติ):
+ไม้ที่ระบบเลือก (เช่น "+1(ทีมเยือน)", "ต่ำ 3.5") · การไหลแฮนดิแคป · การไหลสูงต่ำ ·
+CLV Auto ของระบบสวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย (ฝั่ง + ตรงกัน/สวนทาง/แทบไม่ขยับ/ข้าม)
+แล้วนับผลลัพธ์ของกลุ่ม (คอลัมน์ Z: เจ้าบ้านชนะ/ทีมเยือนชนะ/เสมอ หรือ สูง/ต่ำ/เท่าเส้น) ไว้แสดงใต้ CLV อัตโนมัติของแต่ละคู่ · ไม่มีคู่ที่ตรงกัน = "ไม่มีข้อมูล"
 ใช้ดูประกอบเท่านั้น: กลุ่มเล็กมาก (ส่วนใหญ่ไม่กี่คู่) ผลจึงแกว่งตามดวงได้มาก"""
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 1
+GROUP_VER = 2
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
 def signature(rec, ms):
-    """-> tuple 6 ช่อง หรือ None (ไม่มีราคาเปิดทั้งสองตลาด)"""
+    """-> tuple 7 ช่อง หรือ None (ไม่มีไม้ หรือไม่มีราคาเปิดทั้งสองตลาด)"""
+    pt = q.pick_text(rec)
     hd, ou, auto = q.auto_texts(rec, ms)
-    if not hd and not ou:
+    if not pt or (not hd and not ou):
         return None
-    return (hd, ou) + tuple(auto)
+    return (pt, hd, ou) + tuple(auto)
 
 
 def _outcome(rec, ms):
     f = rec.get("features") or {}
-    hg, ag = rec["score"]
-    mk = (rec.get("pick") or {}).get("market", "")
-    if mk.startswith("OU"):
-        t, L = hg + ag, float(f.get("ou_c") or 0)
-        res = "สูง" if t > L else "ต่ำ" if t < L else "เท่าเส้น"
-    else:
-        fav = f.get("fav")
-        if hg == ag:
-            res = "เสมอ"
-        elif fav in ("home", "away"):
-            res = "ทีมต่อชนะ" if (hg > ag) == (fav == "home") else "ทีมรองชนะ"
-        else:
-            res = "เจ้าบ้านชนะ" if hg > ag else "ทีมเยือนชนะ"
     try:
-        out = q.settle_all(rec, hg, ag)
+        out = q.settle_all(rec, *rec["score"])
     except Exception:  # noqa
         out = {}
     sysr = {}
@@ -48,7 +37,7 @@ def _outcome(rec, ms):
         hv = out[m][1]
         r = sum(hv) / len(hv)
         sysr[k] = (1 if r > 0 else -1 if r < 0 else 0, q.profit(hv, w))
-    return res, sysr
+    return q.result_text(rec), sysr
 
 
 def stats(history):
@@ -95,12 +84,15 @@ def lookup(st, rec, ms):
     return sg, {"n": len(its), "res": res.most_common(), "sys": sysv}
 
 
-def view_lines(info):
-    """ข้อความสั้นสำหรับการ์ด CLV อัตโนมัติ"""
+def view_lines(info, sg=None):
+    """ข้อความสำหรับการ์ด CLV อัตโนมัติ"""
+    head = "📚 คู่ในอดีตที่เหมือนกันทุกเงื่อนไข"
+    if sg:
+        head += f" ({sg[0]} · แฮนดิแคป {sg[1] or '-'} · สูงต่ำ {sg[2] or '-'} · CLV Auto: สวนต่อ {sg[3]} / มิกซ์ {sg[4]} / หลัก {sg[5]} / ตัดสินใจ {sg[6]})"
     if not info:
-        return ["📚 รูปแบบ CLV อัตโนมัติเดียวกันในอดีต: **ไม่มีข้อมูล** (ยังไม่เคยมีคู่ที่จบแล้วตรงทุกเงื่อนไข)"]
-    L = [f"📚 รูปแบบ CLV อัตโนมัติเดียวกันในอดีต: **{info['n']} คู่** · ผลลัพธ์ "
-         + " · ".join(f"{k} {v}" for k, v in info["res"])]
+        return [head + ": **ไม่มีข้อมูล**"]
+    L = [head + f": **{info['n']} คู่**",
+         "ผลลัพธ์: " + " · ".join(f"**{k} {v}**" for k, v in info["res"])]
     for nm, s in info["sys"].items():
         L.append(f"- {nm}: ชนะ {s['w']} เสมอ {s['d']} แพ้ {s['l']} · {s['profit']:+.2f} หน่วย")
     if info["n"] < 20:
