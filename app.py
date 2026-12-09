@@ -927,6 +927,15 @@ def clv_lean_view(store_, rec, c=None):
         lines.append("- ตัดสินใจสุดท้าย: ข้ามคู่นี้")
     rel = fade_rel or mix_rel or (ln["final_rel"] if ln["final_rel"] in rel_ic else ln["sys_rel"])
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    try:                                               # ราคาปิด vs CLV อัตโนมัติ: ตรง = ผ่าน · เปลี่ยน = กรองคู่ในอดีตด้วยเงื่อนไขใหม่
+        import blend as _BL
+        import clvgroup as _CG
+        _ms = q.sys_markets(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
+        _cc = _CG.close_check(store_.history, rec, _ms, ln)
+        if _cc:
+            (st.success if _cc["same"] else st.info)("\n\n".join(_CG.close_lines(_cc)))
+    except Exception:  # noqa
+        pass
     try:
         tr = q.clv_lean_track(store_.history)
         fo, fa = tr["follow"], tr["fade"]

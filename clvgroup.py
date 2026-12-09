@@ -97,3 +97,65 @@ def view_lines(info, sg=None):
     if info.get("scores"):
         L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(k for k, _ in info["scores"]))
     return L
+
+
+# ---- ราคาปิดเปลี่ยนเงื่อนไข (เพิ่ม 9 ธ.ค. 2026)
+# หลังใส่ราคาปิด: เทียบทิศราคาปิด (ตอนวิเคราะห์→ราคาปิด) ของแต่ละระบบ กับ CLV อัตโนมัติ (ราคาเปิด→ตอนวิเคราะห์)
+#   ราคาปิดแทบไม่ขยับ -> ไม่ทำอะไร · ทุกระบบไปทางเดียวกัน -> ผ่าน
+#   ไม่ตรงกัน -> เอาไม้ที่ระบบเลือก + ทิศราคาปิดของ 4 ระบบ ไปกรองคู่ในอดีตที่ "ไม้ที่ระบบเลือก" และ "CLV Auto" 4 ระบบตรงกัน แล้วนับผลลัพธ์
+
+def pick_stats(history):
+    """{(ไม้ที่ระบบเลือก, CLV Auto สวนต่อ, มิกซ์, หลัก, ตัดสินใจ): [(id, ผลลัพธ์, สกอร์)]} ของคู่ที่จบแล้ว"""
+    def calc():
+        G = C.defaultdict(list)
+        for sg, its in stats(history).items():
+            for x in its:
+                G[(sg[0],) + sg[3:]].append((x[0], x[1], x[3]))
+        return dict(G)
+    return q._hist_memo("clvgroup_pick_stats", history, calc, GROUP_VER)
+
+
+def close_texts(rec, ms, ln):
+    """ทิศราคาปิดของแต่ละระบบในรูปเดียวกับ CLV Auto · ระบบที่อยู่อีกตลาด (ไม่มีราคาปิด) = None"""
+    f, p = rec.get("features") or {}, rec.get("pick") or {}
+    out = []
+    for k, _ in SYS:
+        m = ms.get(k)
+        if not m:
+            out.append("ข้ามคู่นี้")
+        elif m not in (ln["sys"], q._PAIR4.get(ln["sys"])):
+            out.append(None)
+        else:
+            tag = q._side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")
+            out.append(f"({tag}) {'ตรงกัน' if m == ln['market'] else 'สวนทาง'}")
+    return out
+
+
+def close_check(history, rec, ms, ln):
+    """-> None (ราคาปิดแทบไม่ขยับ/ไม่มีข้อมูล) หรือ {"same": bool, "key", "auto", "close", "info"}"""
+    if not ln or ln.get("suspect") or not ln.get("market"):
+        return None
+    _hd, _ou, auto = q.auto_texts(rec, ms)
+    close = close_texts(rec, ms, ln)
+    close = [a if c is None else c for a, c in zip(auto, close)]     # อีกตลาด: ใช้เงื่อนไขเดิม
+    same = close == list(auto)
+    key = (q.pick_text(rec),) + tuple(close)
+    info = None
+    if not same:
+        its = [x for x in pick_stats(history).get(key, []) if x[0] != rec.get("id")]
+        if its:
+            info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
+                    "scores": C.Counter(x[2] for x in its).most_common()}
+    return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info}
+
+
+def close_lines(cc):
+    if cc["same"]:
+        return ["✅ ราคาปิดไปทางเดียวกับ CLV อัตโนมัติทุกระบบ · ผ่าน (เงื่อนไขไม่เปลี่ยน)"]
+    k = cc["key"]
+    L = [f"🔄 ราคาปิดเปลี่ยนเงื่อนไข → ค้นคู่ในอดีตที่ ไม้ที่ระบบเลือก {k[0]} · CLV Auto: สวนต่อ {k[1]} / มิกซ์ {k[2]} / หลัก {k[3]} / ตัดสินใจ {k[4]}"]
+    info = cc["info"]
+    if not info:
+        return L + ["ผลลัพธ์: **ไม่มีข้อมูล**"]
+    return L + [f"พบ **{info['n']} คู่** · ผลลัพธ์ตามเรต: " + " · ".join(f"**{a} {b}**" for a, b in info["res"]),
+                "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])]
