@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 4
+GROUP_VER = 5
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -62,7 +62,7 @@ def _calc(history):
             res, sysr = _outcome(r, ms)
         except Exception:  # noqa
             continue
-        G[sg].append((r.get("id"), res, sysr))
+        G[sg].append((r.get("id"), res, sysr, "-".join(str(x) for x in r["score"])))
     return dict(G)
 
 
@@ -81,7 +81,8 @@ def lookup(st, rec, ms):
         if v:
             sysv[nm] = {"n": len(v), "w": sum(1 for a, _ in v if a > 0), "d": sum(1 for a, _ in v if a == 0),
                         "l": sum(1 for a, _ in v if a < 0), "profit": round(sum(b for _, b in v), 2)}
-    return sg, {"n": len(its), "res": res.most_common(), "sys": sysv}
+    sc = C.Counter(x[3] for x in its)                  # สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน) มากไปน้อย
+    return sg, {"n": len(its), "res": res.most_common(), "sys": sysv, "scores": sc.most_common()}
 
 
 def view_lines(info, sg=None):
@@ -93,4 +94,6 @@ def view_lines(info, sg=None):
         return [head + ": **ไม่มีข้อมูล**"]
     L = [head + f": **{info['n']} คู่**",
          "ผลลัพธ์ตามเรต: " + " · ".join(f"**{k} {v}**" for k, v in info["res"])]
+    if info.get("scores"):
+        L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(k for k, _ in info["scores"]))
     return L
