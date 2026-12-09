@@ -4457,10 +4457,32 @@ def auto_texts(r, ms):
     return flow_txt("HDP"), flow_txt("OU"), out
 
 
+def close_texts(r, ms, ln):
+    """CLV Close แบบข้อความ 4 ระบบ (สวนต่อ, มิกซ์, หลัก, ตัดสินใจสุดท้าย) จากราคาปิดที่บันทึกจริง (ln = clv_lean)
+    ยังไม่มีราคาปิด = "" ทั้งหมด · ระบบที่เลือกอีกตลาด (ไม่มีราคาปิดของตลาดนั้น) = "" · ข้าม = "ข้ามคู่นี้"
+    ใช้ทั้งชีตประวัติ (คอลัมน์ V–Y) และการค้นคู่ในอดีตตอนใส่ราคาปิด (clvgroup.close_check)"""
+    if not ln:
+        return [""] * len(SYS_COLS)
+    f, p = r.get("features") or {}, r.get("pick") or {}
+    sysm = ln.get("sys") or p.get("market")
+    out = []
+    for k, _ in SYS_COLS:
+        m = ms.get(k)
+        if not m:
+            out.append("ข้ามคู่นี้")
+            continue
+        if m not in (sysm, _PAIR4.get(sysm)):
+            out.append("")
+            continue
+        w = "ราคาแทบไม่ขยับ" if not ln["market"] else ("ตรงกัน" if ln["market"] == m else "สวนทาง")
+        out.append(f'({_side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")}) {w}')
+    return out
+
+
 def _clv_cols(r, mix=False):
     """คอลัมน์รูปแบบราคา/CLV แบบข้อความ (ชีตประวัติ) ไว้กรองหารูปแบบซ้ำ
     CLV Auto = ราคาเปิด→ตอนวิเคราะห์ · CLV Close = ตอนวิเคราะห์→ราคาปิด · "ตรงกัน" = ราคาไหลเข้าหาไม้ของระบบนั้น"""
-    f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
+    p, c = r.get("pick") or {}, r.get("clv") or {}
     try:
         ms = sys_markets(r, mix)
     except Exception:  # noqa
@@ -4469,30 +4491,12 @@ def _clv_cols(r, mix=False):
     pick_txt = pick_text(r)
     hd_txt, ou_txt, auto = auto_texts(r, ms)
 
-    def close_txt(k):
-        """CLV Close จากราคาปิดที่บันทึกจริงเท่านั้น · ยังไม่มีราคาปิด / ระบบนี้เลือกอีกตลาด (ไม่มีราคาปิดของตลาดนั้น) = เว้นว่าง"""
-        if not ln:
-            return ""
-        m = ms.get(k)
-        if not m:
-            return "ข้ามคู่นี้"
-        w = _rel_word(close_dir(r, m))
-        if not w:
-            return ""
-        return f'({_side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")}) {w}'
     ln = None                                           # ทิศราคาช่วงท้าย (ตอนวิเคราะห์→ราคาปิด) ตัดค่าต๋งแล้ว · มีเฉพาะตลาดของระบบหลัก
     if c.get("clv") is not None and mk in _PAIR4 and not clv_suspect(r):
         try:
             ln = clv_lean(r)
         except Exception:  # noqa
             ln = None
-
-    def close_dir(rec, m):
-        if not ln or m not in (mk, _PAIR4.get(mk)):
-            return None
-        if not ln["market"]:
-            return 0.0
-        return 1.0 if ln["market"] == m else -1.0
     res = result_text(r)
     close = ""
     if c.get("clv") is not None:
@@ -4500,7 +4504,7 @@ def _clv_cols(r, mix=False):
     pr = p.get("price_win")
     return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, pick_txt, hd_txt, ou_txt]
                                + list(auto)
-                               + [close_txt(k) for k, _ in SYS_COLS] + [res])]
+                               + close_texts(r, ms, ln) + [res])]
 
 
 def sheet_views(state, history):

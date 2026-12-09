@@ -99,36 +99,38 @@ def view_lines(info, sg=None):
     return L
 
 
-# ---- ราคาปิดเปลี่ยนเงื่อนไข (เพิ่ม 9 ธ.ค. 2026)
+# ---- ราคาปิดเปลี่ยนเงื่อนไข (เพิ่ม 9 ธ.ค. 2026 · ปรับ 9 ธ.ค.: กรอง CLV Close ด้วย)
 # หลังใส่ราคาปิด: เทียบทิศราคาปิด (ตอนวิเคราะห์→ราคาปิด) ของแต่ละระบบ กับ CLV อัตโนมัติ (ราคาเปิด→ตอนวิเคราะห์)
 #   ราคาปิดแทบไม่ขยับ -> ไม่ทำอะไร · ทุกระบบไปทางเดียวกัน -> ผ่าน
-#   ไม่ตรงกัน -> เอาไม้ที่ระบบเลือก + ทิศราคาปิดของ 4 ระบบ ไปกรองคู่ในอดีตที่ "ไม้ที่ระบบเลือก" และ "CLV Auto" 4 ระบบตรงกัน แล้วนับผลลัพธ์
+#   ไม่ตรงกัน -> กรองคู่ในอดีตที่ 9 ช่องตรงกัน (คอลัมน์ในชีตประวัติ):
+#     ไม้ที่ระบบเลือก (O) + CLV Auto 4 ระบบ (R–U) + CLV Close 4 ระบบ (V–Y) แล้วนับผลลัพธ์
 
-def pick_stats(history):
-    """{(ไม้ที่ระบบเลือก, CLV Auto สวนต่อ, มิกซ์, หลัก, ตัดสินใจ): [(id, ผลลัพธ์, สกอร์)]} ของคู่ที่จบแล้ว"""
+def close_stats(history):
+    """{(ไม้ที่ระบบเลือก, CLV Auto ×4, CLV Close ×4): [(id, ผลลัพธ์, สกอร์)]} · เฉพาะคู่ที่จบแล้วและมีราคาปิด"""
     def calc():
+        import blend as B
+        try:
+            mm = B.mix_map(history)
+        except Exception:  # noqa
+            mm = {}
         G = C.defaultdict(list)
-        for sg, its in stats(history).items():
-            for x in its:
-                G[(sg[0],) + sg[3:]].append((x[0], x[1], x[3]))
+        for r in history:
+            c, p = r.get("clv") or {}, r.get("pick") or {}
+            if (r.get("status") != "settled" or not r.get("score") or c.get("clv") is None
+                    or p.get("market") not in q._PAIR4 or q.clv_suspect(r)):
+                continue
+            try:
+                ln = q.clv_lean(r)
+                if not ln:
+                    continue
+                ms = q.sys_markets(r, mm.get(r.get("id"), False))
+                _hd, _ou, auto = q.auto_texts(r, ms)
+                key = (q.pick_text(r),) + tuple(auto) + tuple(q.close_texts(r, ms, ln))
+                G[key].append((r.get("id"), q.result_text(r), "-".join(str(x) for x in r["score"])))
+            except Exception:  # noqa
+                continue
         return dict(G)
-    return q._hist_memo("clvgroup_pick_stats", history, calc, GROUP_VER)
-
-
-def close_texts(rec, ms, ln):
-    """ทิศราคาปิดของแต่ละระบบในรูปเดียวกับ CLV Auto · ระบบที่อยู่อีกตลาด (ไม่มีราคาปิด) = None"""
-    f, p = rec.get("features") or {}, rec.get("pick") or {}
-    out = []
-    for k, _ in SYS:
-        m = ms.get(k)
-        if not m:
-            out.append("ข้ามคู่นี้")
-        elif m not in (ln["sys"], q._PAIR4.get(ln["sys"])):
-            out.append(None)
-        else:
-            tag = q._side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")
-            out.append(f"({tag}) {'ตรงกัน' if m == ln['market'] else 'สวนทาง'}")
-    return out
+    return q._hist_memo("clvgroup_close_stats", history, calc, GROUP_VER)
 
 
 def close_check(history, rec, ms, ln):
@@ -136,13 +138,12 @@ def close_check(history, rec, ms, ln):
     if not ln or ln.get("suspect") or not ln.get("market"):
         return None
     _hd, _ou, auto = q.auto_texts(rec, ms)
-    close = close_texts(rec, ms, ln)
-    close = [a if c is None else c for a, c in zip(auto, close)]     # อีกตลาด: ใช้เงื่อนไขเดิม
-    same = close == list(auto)
-    key = (q.pick_text(rec),) + tuple(close)
+    close = q.close_texts(rec, ms, ln)
+    same = all(c in ("", a) for a, c in zip(auto, close))          # "" = ระบบอยู่อีกตลาด ไม่มีราคาปิดให้เทียบ
+    key = (q.pick_text(rec),) + tuple(auto) + tuple(close)
     info = None
     if not same:
-        its = [x for x in pick_stats(history).get(key, []) if x[0] != rec.get("id")]
+        its = [x for x in close_stats(history).get(key, []) if x[0] != rec.get("id")]
         if its:
             info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
                     "scores": C.Counter(x[2] for x in its).most_common()}
@@ -153,7 +154,11 @@ def close_lines(cc):
     if cc["same"]:
         return ["✅ ราคาปิดไปทางเดียวกับ CLV อัตโนมัติทุกระบบ · ผ่าน (เงื่อนไขไม่เปลี่ยน)"]
     k = cc["key"]
-    L = [f"🔄 ราคาปิดเปลี่ยนเงื่อนไข → ค้นคู่ในอดีตที่ ไม้ที่ระบบเลือก {k[0]} · CLV Auto: สวนต่อ {k[1]} / มิกซ์ {k[2]} / หลัก {k[3]} / ตัดสินใจ {k[4]}"]
+    nm = [n for _, n in SYS]
+    L = ["🔄 ราคาปิดเปลี่ยนเงื่อนไข → ค้นคู่ในอดีตที่ตรงกันทั้ง 9 ช่อง",
+         f"ไม้ที่ระบบเลือก {k[0]}",
+         "CLV Auto: " + " / ".join(f"{n} {v}" for n, v in zip(nm, k[1:5])),
+         "CLV Close: " + " / ".join(f"{n} {v or '(อีกตลาด ไม่มีราคาปิด)'}" for n, v in zip(nm, k[5:9]))]
     info = cc["info"]
     if not info:
         return L + ["ผลลัพธ์: **ไม่มีข้อมูล**"]
