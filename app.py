@@ -594,7 +594,11 @@ def flow_lean_view(rec, mix_m=None):
         if not m_:
             lines.append(f"- {nm_}: ข้ามคู่นี้")
             continue
-        r_ = q.flow_rel(rec, m_)
+        try:                                           # วัดจากฝั่งของระบบนั้นเอง (เหมือนชีตประวัติและการจัดกลุ่ม) กันตัดสินต่างกันตรงขอบ 0.5%
+            v_ = q.flow_move(rec, m_) if m_ in q._PAIR4 else None
+        except Exception:  # noqa
+            v_ = None
+        r_ = None if v_ is None else "ไม่ขยับ" if abs(v_) < q.CLV_LEAN_FLAT else "ตรง" if v_ > 0 else "สวน"
         rels[nm_] = r_
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
