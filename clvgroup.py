@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 3
+GROUP_VER = 4
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
