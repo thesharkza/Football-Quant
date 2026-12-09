@@ -4468,16 +4468,17 @@ def _clv_cols(r, mix=False):
     pick_txt = pick_text(r)
     hd_txt, ou_txt, auto = auto_texts(r, ms)
 
-    def sys_txt(k, fn, none_txt):
+    def close_txt(k):
+        """CLV Close จากราคาปิดที่บันทึกจริงเท่านั้น · ยังไม่มีราคาปิด / ระบบนี้เลือกอีกตลาด (ไม่มีราคาปิดของตลาดนั้น) = เว้นว่าง"""
+        if not ln:
+            return ""
         m = ms.get(k)
         if not m:
             return "ข้ามคู่นี้"
-        tag = _side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")
-        try:
-            w = _rel_word(fn(r, m))
-        except Exception:  # noqa
-            w = None
-        return f"({tag}) {w or none_txt}"
+        w = _rel_word(close_dir(r, m))
+        if not w:
+            return ""
+        return f'({_side_word(f, m) + ("-ข้าม" if k == "main" and p.get("skip") else "")}) {w}'
     ln = None                                           # ทิศราคาช่วงท้าย (ตอนวิเคราะห์→ราคาปิด) ตัดค่าต๋งแล้ว · มีเฉพาะตลาดของระบบหลัก
     if c.get("clv") is not None and mk in _PAIR4 and not clv_suspect(r):
         try:
@@ -4498,7 +4499,7 @@ def _clv_cols(r, mix=False):
     pr = p.get("price_win")
     return [_cell(x) for x in ([round(float(pr), 2) if _num(pr) else "", close, pick_txt, hd_txt, ou_txt]
                                + list(auto)
-                               + [sys_txt(k, close_dir, "ไม่มีราคาปิด") for k, _ in SYS_COLS] + [res])]
+                               + [close_txt(k) for k, _ in SYS_COLS] + [res])]
 
 
 def sheet_views(state, history):
