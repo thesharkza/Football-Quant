@@ -95,5 +95,5 @@ def view_lines(info, sg=None):
     L = [head + f": **{info['n']} คู่**",
          "ผลลัพธ์ตามเรต: " + " · ".join(f"**{k} {v}**" for k, v in info["res"])]
     if info.get("scores"):
-        L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(f"{k}" + (f" ({v} ครั้ง)" if v > 1 else "") for k, v in info["scores"]))
+        L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(k for k, _ in info["scores"]))
     return L
