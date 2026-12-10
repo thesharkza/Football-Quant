@@ -180,35 +180,54 @@ def close_lines(cc):
 
 
 
-# ---- แท่งสีผลเทียบไม้ที่ระบบเลือก (เพิ่ม 10 ธ.ค. 2026) ใต้การ์ด CLV อัตโนมัติ และใต้การ์ดราคาปิด
-RES_CATS = ((1.0, "ชนะเต็ม", "#3ddc97"), (0.5, "ชนะครึ่ง", "#23845c"), (0.0, "เสมอ (คืนทุน)", "#8b96a8"),
-            (-0.5, "แพ้ครึ่ง", "#a5474a"), (-1.0, "แพ้เต็ม", "#ff6b6b"))
+# ---- แท่งสีผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026 · ปรับ 10 ธ.ค.: ใช้ชื่อฝั่งแบบเดียวกับข้อความ "ผลลัพธ์ตามเรต")
+# ใต้การ์ด CLV อัตโนมัติ และใต้การ์ดราคาปิด · นับจากข้อความผลลัพธ์ตรง ๆ ไม่เทียบไม้ที่ระบบเลือก · ฝั่งที่ชนะบ่อยกว่าอยู่ซ้าย (เขียว) อีกฝั่งอยู่ขวา (ส้ม) คืนทุนอยู่กลาง (เทา)
+BAR_COL = ("#3ddc97", "#23845c", "#8b96a8", "#a8701a", "#f59e0b")
 
 
-def _cat(v):
-    return min((c[0] for c in RES_CATS), key=lambda k: abs(k - v))
+_PAIR_SIDE = {"เจ้าบ้าน": "ทีมเยือน", "ทีมเยือน": "เจ้าบ้าน", "สูง": "ต่ำ", "ต่ำ": "สูง"}
 
 
-def bar_html(dist, pick):
-    """แท่งสี ชนะเต็ม → แพ้เต็ม (จำนวนครั้ง + %) · dist = Counter ของ pick_value · ว่าง = "" """
-    import html as _h
-    d = C.Counter()
-    for v, k in (dist or {}).items():
-        d[_cat(float(v))] += k
-    n = sum(d.values())
+def bar_html(res):
+    """แท่งสีจาก "ผลลัพธ์ตามเรต" ตรง ๆ (ข้อความเดียวกับบนการ์ด) · res = [(ข้อความผล, จำนวน)] · ไม่ได้เทียบกับไม้ที่ระบบเลือก"""
+    cnt, push, n = C.Counter(), 0, 0
+    push_lab = None
+    for t, k in res or []:
+        n += k
+        if "คืนทุน" in t:
+            push += k
+            push_lab = t
+            continue
+        for sd in ("เจ้าบ้าน", "ทีมเยือน", "สูง", "ต่ำ"):
+            if t.startswith(sd + "ชนะ"):
+                cnt[(sd, "ครึ่ง" if t.endswith("ครึ่ง") else "เต็ม")] += k
+                break
     if not n:
         return ""
-    seg = "".join(f'<i style="flex:{d[k]};background:{c}" title="{l} {d[k]} ({d[k] / n:.0%})">{f"{d[k] / n:.0%}" if d[k] / n >= .12 else ""}</i>'
-                  for k, l, c in RES_CATS if d[k])
-    leg = "".join(f'<span style="display:inline-flex;align-items:center;gap:5px;{"color:#5d6878" if not d[k] else ""}">'
-                  f'<em style="width:10px;height:10px;border-radius:3px;display:inline-block;background:{c};{"opacity:.35" if not d[k] else ""}"></em>'
-                  f'{l} <b>{d[k]}</b> ({d[k] / n:.0%})</span>' for k, l, c in RES_CATS)
+    wins = C.Counter()
+    for (sd, _), k in cnt.items():
+        wins[sd] += k
+    if wins:
+        lead = wins.most_common(1)[0][0]
+    else:                                              # มีแต่คืนทุน
+        lead = "สูง" if push_lab and push_lab.startswith("เท่าเส้น") else "เจ้าบ้าน"
+    tail = _PAIR_SIDE[lead]
+    push_lab = push_lab or ("เท่าเส้น (คืนทุน)" if lead in ("สูง", "ต่ำ") else "เสมอ (คืนทุน)")
+    cnt[(None, "")] = push
+    cats = [((lead, "เต็ม"), f"{lead}ชนะเต็ม"), ((lead, "ครึ่ง"), f"{lead}ชนะครึ่ง"), ((None, ""), push_lab),
+            ((tail, "ครึ่ง"), f"{tail}ชนะครึ่ง"), ((tail, "เต็ม"), f"{tail}ชนะเต็ม")]
+    cs = "display:flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:600;color:#0b0f15;min-width:4px;"
+    seg = "".join(f'<i style="{cs}flex:{cnt[k]};background:{c}" title="{l} {cnt[k]} ({cnt[k] / n:.0%})">'
+                  f'{f"{cnt[k] / n:.0%}" if cnt[k] / n >= .12 else ""}</i>' for (k, l), c in zip(cats, BAR_COL) if cnt[k])
+    leg = "".join(f'<span style="display:inline-flex;align-items:center;gap:5px;{"color:#5d6878" if not cnt[k] else ""}">'
+                  f'<em style="width:10px;height:10px;border-radius:3px;display:inline-block;background:{c};{"opacity:.35" if not cnt[k] else ""}"></em>'
+                  f'{l} <b>{cnt[k]}</b> ({cnt[k] / n:.0%})</span>' for (k, l), c in zip(cats, BAR_COL))
+    head = (f"ผลลัพธ์ตามเรต · {n} คู่ · ฝั่งที่ชนะบ่อยกว่า: {lead}" if wins[lead] > wins[tail]
+            else f"ผลลัพธ์ตามเรต · {n} คู่ · สองฝั่งชนะเท่ากัน")
     return (f'<div style="margin:4px 0 14px;padding:10px 12px;border:1px solid rgba(255,255,255,.09);border-radius:10px">'
-            f'<div style="font-size:12px;opacity:.7;margin-bottom:6px">ผลเทียบไม้ที่ระบบเลือก {_h.escape(pick or "")} · {n} คู่</div>'
-            f'<div style="display:flex;gap:2px;height:22px;border-radius:6px;overflow:hidden">'
-            + seg.replace('<i style="', '<i style="display:flex;align-items:center;justify-content:center;font-style:normal;'
-                          'font-size:11px;font-weight:600;color:#0b0f15;min-width:4px;') +
-            f'</div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12px">{leg}</div></div>')
+            f'<div style="font-size:12px;opacity:.7;margin-bottom:6px">{head}</div>'
+            f'<div style="display:flex;gap:2px;height:22px;border-radius:6px;overflow:hidden">{seg}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12px">{leg}</div></div>')
 
 
 # ---- ตามผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026)
