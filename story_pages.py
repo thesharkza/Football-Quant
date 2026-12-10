@@ -1511,7 +1511,54 @@ def _clv_rel_chapter(history, n):
     return chapter("st-clvrel", n, f"บทที่ {n} · ราคาไหล × ระบบ", "CLV อัตโนมัติ (ราคาเปิด → ปัจจุบัน) ตรง/สวนกับแต่ละระบบ ชนะกี่ %", lead, cards)
 
 
-LAB_DEAD_N = 100      # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
+def _clv_follow_chapter(history, n):
+    """กำไรสะสมของการแทงตาม "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน (ราคาปิดก่อน ไม่มีใช้ CLV อัตโนมัติ ไม่มีทั้งคู่ = ข้าม)"""
+    import clvgroup as _CG
+    its = _CG.follow_curve(history)
+
+    def agg(xs):
+        return {"n": len(xs), "w": sum(x["res"] > 0 for x in xs), "d": sum(x["res"] == 0 for x in xs),
+                "l": sum(x["res"] < 0 for x in xs), "profit": sum(x["profit"] for x in xs)}
+
+    def kp(t, a):
+        if not a["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้</div></div>'
+        c_ = "s-up" if a["profit"] > 0 else "s-down" if a["profit"] < 0 else ""
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(a["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{a["n"]} ไม้ · {a["w"]}-{a["d"]}-{a["l"]} · ROI {a["profit"] / a["n"]:+.1%}</div></div>')
+    au = [x for x in its if x["src"] == "auto"]
+    cl = [x for x in its if x["src"] == "close"]
+    k = f'<div class="s-kpis">{kp("รวม", agg(its))}{kp("ใช้ผลราคาปิด", agg(cl))}{kp("ใช้ผล CLV อัตโนมัติ", agg(au))}</div>'
+    if len(its) >= 2:
+        ra = rc = rt = 0.0
+        s1, s2, s3, labs = [], [], [], []
+        for x in its:
+            rt += x["profit"]
+            if x["src"] == "close":
+                rc += x["profit"]
+            else:
+                ra += x["profit"]
+            s1.append(rt)
+            s2.append(rc)
+            s3.append(ra)
+            labs.append(f'{x["t"][:10]} {x["name"]} · แทง{x["side"]} ({"ราคาปิด" if x["src"] == "close" else "อัตโนมัติ"} '
+                        f'{x["pct"]:.0%} จาก {x["n"]} คู่) {x["profit"]:+.2f}')
+        g = card("กำไรสะสม (ฟ้า = รวม · ส้ม = ใช้ผลราคาปิด · เขียว = ใช้ผล CLV อัตโนมัติ)",
+                 S.line_chart([("รวม", "#60a5fa", s1), ("ใช้ผลราคาปิด", "#f59e0b", s2), ("ใช้ผล CLV อัตโนมัติ", "#3ddc97", s3)],
+                              labs, ends=(its[0]["t"][:10], its[-1]["t"][:10])))
+    else:
+        g = card("กำไรสะสม", '<div class="s-empty">ข้อมูลยังไม่พอวาดกราฟ</div>')
+    bk = [("1 คู่", lambda x: x["n"] == 1), ("2–4 คู่", lambda x: 2 <= x["n"] <= 4), ("5 คู่ขึ้นไป", lambda x: x["n"] >= 5)]
+    g2 = card("แยกตามจำนวนคู่ในอดีตที่ใช้ตัดสิน", '<div class="s-kpis">' + "".join(kp(t, agg([x for x in its if fn(x)])) for t, fn in bk)
+              + '</div><div class="s-note">กลุ่มที่มีคู่ในอดีตแค่ 1 คู่ คือแทงตามผลของคู่เดียว แกว่งตามดวงได้มาก</div>', dl=.1)
+    lead = ('แทงตาม “ผลลัพธ์ตามเรต” ของคู่ในอดีตที่เหมือนกันทุกเงื่อนไข: เลือกฝั่งที่ชนะบ่อยกว่า (นับทั้งชนะเต็มและชนะครึ่ง ไม่นับคืนทุน) · '
+            'ถ้าราคาปิดเปลี่ยนเงื่อนไขและพบคู่ที่ตรงกันทั้ง 9 ช่อง ใช้ผลของราคาปิด · ไม่มีใช้ผลของ CLV อัตโนมัติ (7 ช่อง) · '
+            'ไม่มีทั้งคู่ หรือสองฝั่งชนะเท่ากัน = ข้าม · นับเฉพาะคู่ในอดีตที่จบก่อนเวลาตัดสินใจ (ไม่รู้อนาคต) · '
+            'แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก · แตะ/ชี้เส้นเพื่อดูแต่ละคู่')
+    return chapter("st-clvfollow", n, f"บทที่ {n} · ตามผลลัพธ์ตามเรต", "กำไรสะสมถ้าแทงตามผลของคู่ในอดีตที่เหมือนกัน", lead, k + g + g2)
+
+
+LAB_DEAD_N = 100     # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
 
 
 def _lab_row(x, need, pass_z, i=0):
@@ -1713,6 +1760,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-clvfollow", "ตามผลลัพธ์ตามเรต", _clv_follow_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     # บทราคาไหล × ระบบ / เทียบระบบ: ซ่อนแล้ว (8 ธ.ค. 2026 · ซ้ำกับแท็บสถานะราคา / ไม่ได้ใช้ตัดสินแล้ว) · ฟังก์ชันยังอยู่
