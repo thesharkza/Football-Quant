@@ -164,3 +164,58 @@ def close_lines(cc):
         return L + ["ผลลัพธ์: **ไม่มีข้อมูล**"]
     return L + [f"พบ **{info['n']} คู่** · ผลลัพธ์ตามเรต: " + " · ".join(f"**{a} {b}**" for a, b in info["res"]),
                 "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])]
+
+
+# ---- กำไรสะสมตามผล CLV (เพิ่ม 10 ธ.ค. 2026)
+# แต่ละระบบ (สวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย) แยกไม้ตามคำในชีตประวัติ: ตรงกัน / สวนทาง / ราคาแทบไม่ขยับ
+#   CLV Auto (คอลัมน์ R–U) = ราคาเปิด→ตอนวิเคราะห์ · ทุกคู่ที่จบแล้วและมีราคาเปิด
+#   CLV Close (คอลัมน์ V–Y) = ตอนวิเคราะห์→ราคาปิด · เฉพาะคู่ที่ใส่ราคาปิดแล้ว (ไม่นับราคาปิดน่าสงสัย) และระบบอยู่ตลาดเดียวกับราคาปิด
+# กำไรคิดที่ราคาตอนวิเคราะห์ (ราคากลาง) 1 หน่วยต่อไม้ · ระบบหลักนับเฉพาะไม้ที่ไม่ข้าม
+REL_WORDS = ("ตรงกัน", "สวนทาง", "ราคาแทบไม่ขยับ")
+
+
+def curves(history):
+    """{"auto"|"close": {sys_key: [(เวลา, ชื่อคู่, คำ, กำไร)] เรียงตามเวลา}}"""
+    def calc():
+        import blend as B
+        try:
+            mm = B.mix_map(history)
+        except Exception:  # noqa
+            mm = {}
+        out = {k: {s: [] for s, _ in SYS} for k in ("auto", "close")}
+        for r in sorted(history, key=lambda r: str(r.get("created", ""))):
+            if r.get("status") != "settled" or not r.get("score"):
+                continue
+            f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
+            try:
+                ms = q.sys_markets(r, mm.get(r.get("id"), False))
+                st_ = q.settle_all(r, *r["score"])
+            except Exception:  # noqa
+                continue
+            ln = None
+            if c.get("clv") is not None and p.get("market") in q._PAIR4 and not q.clv_suspect(r):
+                try:
+                    ln = q.clv_lean(r)
+                except Exception:  # noqa
+                    ln = None
+            nm = f'{f.get("home", "")} vs {f.get("away", "")}'
+            t = str(r.get("created", ""))[:16]
+            for s, _ in SYS:
+                m = ms.get(s)
+                if not m or m not in st_ or (s == "main" and p.get("skip")):
+                    continue
+                wm, _wo = q._mk_waters(f, m)
+                if not wm:
+                    continue
+                pr = q.profit(st_[m][1], wm)
+                try:
+                    w = q._rel_word(q.flow_move(r, m))
+                except Exception:  # noqa
+                    w = None
+                if w:
+                    out["auto"][s].append((t, nm, w, pr))
+                if ln and m in (ln["sys"], q._PAIR4.get(ln["sys"])):
+                    w2 = "ราคาแทบไม่ขยับ" if not ln["market"] else ("ตรงกัน" if ln["market"] == m else "สวนทาง")
+                    out["close"][s].append((t, nm, w2, pr))
+        return out
+    return q._hist_memo("clvgroup_curves", history, calc, GROUP_VER)

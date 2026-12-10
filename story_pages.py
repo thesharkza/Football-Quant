@@ -1511,7 +1511,51 @@ def _clv_rel_chapter(history, n):
     return chapter("st-clvrel", n, f"บทที่ {n} · ราคาไหล × ระบบ", "CLV อัตโนมัติ (ราคาเปิด → ปัจจุบัน) ตรง/สวนกับแต่ละระบบ ชนะกี่ %", lead, cards)
 
 
-LAB_DEAD_N = 100      # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
+_REL_COL = {"ตรงกัน": "#3ddc97", "สวนทาง": "#f59e0b", "ราคาแทบไม่ขยับ": "#8b96a8"}
+
+
+def _rel_curve(items, title, dl=0.0):
+    """กราฟกำไรสะสม 3 เส้น (ตรงกัน / สวนทาง / ราคาแทบไม่ขยับ) ของระบบหนึ่ง · items = [(เวลา, คู่, คำ, กำไร)] เรียงตามเวลา"""
+    import clvgroup as _CG
+    if len(items) < 2:
+        return card(title, '<div class="s-empty">ข้อมูลยังไม่พอวาดกราฟ</div>', dl=dl)
+    run = {w: 0.0 for w in _CG.REL_WORDS}
+    cnt = {w: [0, 0, 0] for w in _CG.REL_WORDS}            # ชนะ-เสมอ-แพ้
+    ser = {w: [] for w in _CG.REL_WORDS}
+    labs = []
+    for t, nm, w, pr in items:
+        run[w] += pr
+        cnt[w][0 if pr > 0 else 1 if pr == 0 else 2] += 1
+        for k in _CG.REL_WORDS:
+            ser[k].append(run[k])
+        labs.append(f"{t[:10]} {nm} · {w} {pr:+.2f}")
+    used = [w for w in _CG.REL_WORDS if sum(cnt[w])]
+    kp = "".join(
+        f'<div class="s-kpi"><div class="t">{e(w)}</div><div class="v {"s-up" if run[w] > 0 else "s-down" if run[w] < 0 else ""}">'
+        f'{num(run[w], 2, sign=True)}</div><div class="d">{sum(cnt[w])} ไม้ · {cnt[w][0]}-{cnt[w][1]}-{cnt[w][2]}'
+        f' · ROI {run[w] / sum(cnt[w]):+.1%}</div></div>' for w in used)
+    ch = S.line_chart([(w, _REL_COL[w], ser[w]) for w in used], labs, ends=(items[0][0][:10], items[-1][0][:10]))
+    return card(title, f'<div class="s-kpis">{kp}</div>{ch}', dl=dl)
+
+
+def _clv_curve_chapter(history, n):
+    """กำไรสะสมแยกตามผล CLV (คำเดียวกับคอลัมน์ CLV Auto / CLV Close ในชีตประวัติ) ของ 4 ระบบ"""
+    import clvgroup as _CG
+    cv = _CG.curves(history)
+    body = ""
+    for i, (s, nm) in enumerate(_CG.SYS):
+        a, c = cv["auto"][s], cv["close"][s]
+        sn = "ระบบ" + nm if s in ("fade", "mix") else nm
+        body += (_rel_curve(a, f"{sn} · CLV Auto (ราคาเปิด → ตอนวิเคราะห์)", dl=.05 * i)
+                 + _rel_curve(c, f"{sn} · CLV Close (ตอนวิเคราะห์ → ราคาปิด)", dl=.05 * i))
+    lead = ('กำไรสะสมของแต่ละระบบ แยกเส้นตามผล CLV แบบเดียวกับชีตประวัติ: เขียว = ตรงกัน (ราคาไหลเข้าฝั่งที่ระบบเลือก) · '
+            'ส้ม = สวนทาง · เทา = ราคาแทบไม่ขยับ (< 0.5%) · กำไรคิดที่ราคาตอนวิเคราะห์ 1 หน่วยต่อไม้ · ระบบหลักนับเฉพาะไม้ที่ไม่ข้าม · '
+            'CLV Close นับเฉพาะคู่ที่ใส่ราคาปิดแล้ว ไม่นับราคาปิดน่าสงสัย และระบบที่อยู่อีกตลาด · แตะ/ชี้เส้นเพื่อดูแต่ละคู่ · '
+            'ใช้ดูประกอบ: กลุ่มที่ไม้น้อยแกว่งตามดวงได้มาก')
+    return chapter("st-clvcurve", n, f"บทที่ {n} · กำไรสะสมตามผล CLV", "ตรงกัน / สวนทาง / แทบไม่ขยับ ของแต่ละระบบ", lead, body)
+
+
+LAB_DEAD_N = 100     # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
 
 
 def _lab_row(x, need, pass_z, i=0):
@@ -1713,6 +1757,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-clvcurve", "กำไรตาม CLV", _clv_curve_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     # บทราคาไหล × ระบบ / เทียบระบบ: ซ่อนแล้ว (8 ธ.ค. 2026 · ซ้ำกับแท็บสถานะราคา / ไม่ได้ใช้ตัดสินแล้ว) · ฟังก์ชันยังอยู่
