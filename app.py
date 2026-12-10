@@ -612,7 +612,7 @@ def flow_lean_view(rec, mix_m=None):
         if _sg is not None:
             lines += [""] + _CG.view_lines(_info, _sg)
             if _info:
-                _bar = _CG.bar_html(_info.get("dist"), rec)
+                _bar = _CG.bar_html(_info.get("res"))
     except Exception:  # noqa
         pass
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
@@ -944,7 +944,7 @@ def clv_lean_view(store_, rec, c=None):
         if _cc:
             (st.success if _cc["same"] else st.info)("\n\n".join(_CG.close_lines(_cc)))
             if _cc.get("info"):
-                st.markdown(_CG.bar_html(_cc["info"].get("dist"), rec), unsafe_allow_html=True)
+                st.markdown(_CG.bar_html(_cc["info"].get("res")), unsafe_allow_html=True)
     except Exception:  # noqa
         pass
     try:
