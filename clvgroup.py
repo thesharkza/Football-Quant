@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 5
+GROUP_VER = 6
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -40,6 +40,16 @@ def _outcome(rec, ms):
     return q.result_text(rec), sysr
 
 
+def pick_value(rec):
+    """ผลของไม้ที่ระบบเลือกตามเรต: 1 ชนะเต็ม · 0.5 ชนะครึ่ง · 0 เสมอ/คืนทุน · -0.5 แพ้ครึ่ง · -1 แพ้เต็ม · None = ไม่มี"""
+    mk = (rec.get("pick") or {}).get("market")
+    try:
+        hv = q.settle_all(rec, *rec["score"])[mk][1]
+    except Exception:  # noqa
+        return None
+    return sum(hv) / len(hv)
+
+
 def stats(history):
     return q._hist_memo("clvgroup_stats", history, lambda: _calc(history), GROUP_VER)
 
@@ -62,7 +72,7 @@ def _calc(history):
             res, sysr = _outcome(r, ms)
         except Exception:  # noqa
             continue
-        G[sg].append((r.get("id"), res, sysr, "-".join(str(x) for x in r["score"])))
+        G[sg].append((r.get("id"), res, sysr, "-".join(str(x) for x in r["score"]), pick_value(r)))
     return dict(G)
 
 
@@ -82,7 +92,8 @@ def lookup(st, rec, ms):
             sysv[nm] = {"n": len(v), "w": sum(1 for a, _ in v if a > 0), "d": sum(1 for a, _ in v if a == 0),
                         "l": sum(1 for a, _ in v if a < 0), "profit": round(sum(b for _, b in v), 2)}
     sc = C.Counter(x[3] for x in its)                  # สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน) มากไปน้อย
-    return sg, {"n": len(its), "res": res.most_common(), "sys": sysv, "scores": sc.most_common()}
+    return sg, {"n": len(its), "res": res.most_common(), "sys": sysv, "scores": sc.most_common(),
+                "dist": C.Counter(x[4] for x in its if x[4] is not None)}
 
 
 def view_lines(info, sg=None):
@@ -126,7 +137,7 @@ def close_stats(history):
                 ms = q.sys_markets(r, mm.get(r.get("id"), False))
                 _hd, _ou, auto = q.auto_texts(r, ms)
                 key = (q.pick_text(r),) + tuple(auto) + tuple(q.close_texts(r, ms, ln))
-                G[key].append((r.get("id"), q.result_text(r), "-".join(str(x) for x in r["score"])))
+                G[key].append((r.get("id"), q.result_text(r), "-".join(str(x) for x in r["score"]), pick_value(r)))
             except Exception:  # noqa
                 continue
         return dict(G)
@@ -146,8 +157,9 @@ def close_check(history, rec, ms, ln):
         its = [x for x in close_stats(history).get(key, []) if x[0] != rec.get("id")]
         if its:
             info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
-                    "scores": C.Counter(x[2] for x in its).most_common()}
-    return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info}
+                    "scores": C.Counter(x[2] for x in its).most_common(),
+                    "dist": C.Counter(x[3] for x in its if x[3] is not None)}
+    return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info, "pick": q.pick_text(rec)}
 
 
 def close_lines(cc):
@@ -165,6 +177,38 @@ def close_lines(cc):
     return L + [f"พบ **{info['n']} คู่** · ผลลัพธ์ตามเรต: " + " · ".join(f"**{a} {b}**" for a, b in info["res"]),
                 "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])]
 
+
+
+
+# ---- แท่งสีผลเทียบไม้ที่ระบบเลือก (เพิ่ม 10 ธ.ค. 2026) ใต้การ์ด CLV อัตโนมัติ และใต้การ์ดราคาปิด
+RES_CATS = ((1.0, "ชนะเต็ม", "#3ddc97"), (0.5, "ชนะครึ่ง", "#23845c"), (0.0, "เสมอ (คืนทุน)", "#8b96a8"),
+            (-0.5, "แพ้ครึ่ง", "#a5474a"), (-1.0, "แพ้เต็ม", "#ff6b6b"))
+
+
+def _cat(v):
+    return min((c[0] for c in RES_CATS), key=lambda k: abs(k - v))
+
+
+def bar_html(dist, pick):
+    """แท่งสี ชนะเต็ม → แพ้เต็ม (จำนวนครั้ง + %) · dist = Counter ของ pick_value · ว่าง = "" """
+    import html as _h
+    d = C.Counter()
+    for v, k in (dist or {}).items():
+        d[_cat(float(v))] += k
+    n = sum(d.values())
+    if not n:
+        return ""
+    seg = "".join(f'<i style="flex:{d[k]};background:{c}" title="{l} {d[k]} ({d[k] / n:.0%})">{f"{d[k] / n:.0%}" if d[k] / n >= .12 else ""}</i>'
+                  for k, l, c in RES_CATS if d[k])
+    leg = "".join(f'<span style="display:inline-flex;align-items:center;gap:5px;{"color:#5d6878" if not d[k] else ""}">'
+                  f'<em style="width:10px;height:10px;border-radius:3px;display:inline-block;background:{c};{"opacity:.35" if not d[k] else ""}"></em>'
+                  f'{l} <b>{d[k]}</b> ({d[k] / n:.0%})</span>' for k, l, c in RES_CATS)
+    return (f'<div style="margin:4px 0 14px;padding:10px 12px;border:1px solid rgba(255,255,255,.09);border-radius:10px">'
+            f'<div style="font-size:12px;opacity:.7;margin-bottom:6px">ผลเทียบไม้ที่ระบบเลือก {_h.escape(pick or "")} · {n} คู่</div>'
+            f'<div style="display:flex;gap:2px;height:22px;border-radius:6px;overflow:hidden">'
+            + seg.replace('<i style="', '<i style="display:flex;align-items:center;justify-content:center;font-style:normal;'
+                          'font-size:11px;font-weight:600;color:#0b0f15;min-width:4px;') +
+            f'</div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12px">{leg}</div></div>')
 
 
 # ---- ตามผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026)

@@ -603,6 +603,7 @@ def flow_lean_view(rec, mix_m=None):
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
+    _bar = ""
     try:                                               # รูปแบบ CLV อัตโนมัติเดียวกันทุกเงื่อนไขในอดีต -> ผลลัพธ์
         import clvgroup as _CG
         _ms = {k_: (m_ if m_ in q._PAIR4 else None) for k_, m_ in
@@ -610,9 +611,13 @@ def flow_lean_view(rec, mix_m=None):
         _sg, _info = _CG.lookup(_CG.stats(page_store().history), rec, _ms)
         if _sg is not None:
             lines += [""] + _CG.view_lines(_info, _sg)
+            if _info:
+                _bar = _CG.bar_html(_info.get("dist"), q.pick_text(rec))
     except Exception:  # noqa
         pass
     (st.success if rel == "ตรง" else st.warning if rel == "สวน" else st.info)("\n".join(lines))
+    if _bar:                                           # แท่งสี ชนะเต็ม → แพ้เต็ม ของคู่ในอดีตที่เหมือนกัน
+        st.markdown(_bar, unsafe_allow_html=True)
     try:
         import pricestate as _PS
         ps_ = _PS.now_state(rec)
@@ -938,6 +943,8 @@ def clv_lean_view(store_, rec, c=None):
         _cc = _CG.close_check(store_.history, rec, _ms, ln)
         if _cc:
             (st.success if _cc["same"] else st.info)("\n\n".join(_CG.close_lines(_cc)))
+            if _cc.get("info"):
+                st.markdown(_CG.bar_html(_cc["info"].get("dist"), _cc.get("pick")), unsafe_allow_html=True)
     except Exception:  # noqa
         pass
     try:
