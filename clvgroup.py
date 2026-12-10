@@ -166,56 +166,96 @@ def close_lines(cc):
                 "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])]
 
 
-# ---- กำไรสะสมตามผล CLV (เพิ่ม 10 ธ.ค. 2026)
-# แต่ละระบบ (สวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย) แยกไม้ตามคำในชีตประวัติ: ตรงกัน / สวนทาง / ราคาแทบไม่ขยับ
-#   CLV Auto (คอลัมน์ R–U) = ราคาเปิด→ตอนวิเคราะห์ · ทุกคู่ที่จบแล้วและมีราคาเปิด
-#   CLV Close (คอลัมน์ V–Y) = ตอนวิเคราะห์→ราคาปิด · เฉพาะคู่ที่ใส่ราคาปิดแล้ว (ไม่นับราคาปิดน่าสงสัย) และระบบอยู่ตลาดเดียวกับราคาปิด
-# กำไรคิดที่ราคาตอนวิเคราะห์ (ราคากลาง) 1 หน่วยต่อไม้ · ระบบหลักนับเฉพาะไม้ที่ไม่ข้าม
-REL_WORDS = ("ตรงกัน", "สวนทาง", "ราคาแทบไม่ขยับ")
+
+# ---- ตามผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026)
+# ทุกคู่ที่จบแล้ว: ดู "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน แล้วแทงฝั่งที่ชนะบ่อยกว่า (นับชนะเต็มและชนะครึ่ง ไม่นับคืนทุน)
+#   มีผลของราคาปิด (ราคาปิดเปลี่ยนเงื่อนไข และพบคู่ที่ตรงกันทั้ง 9 ช่อง) -> ใช้ผลราคาปิด
+#   ไม่มี -> ใช้ผลของ CLV อัตโนมัติ (ตรงกันทั้ง 7 ช่อง) · ไม่มีทั้งคู่ หรือสองฝั่งเท่ากัน -> ข้าม
+# ไม่รู้อนาคต: นับเฉพาะคู่ในอดีตที่จบแล้วก่อนเวลาตัดสินใจ (ผลอัตโนมัติ = ตอนวิเคราะห์ · ผลราคาปิด = ตอนใส่ราคาปิด)
+# แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก
+
+def _t(x):
+    return str(x or "")[:16]
 
 
-def curves(history):
-    """{"auto"|"close": {sys_key: [(เวลา, ชื่อคู่, คำ, กำไร)] เรียงตามเวลา}}"""
+def follow_curve(history):
+    """-> [{"t", "name", "src": "auto"|"close", "m", "pct", "n", "profit", "res"}] เรียงตามเวลาตัดสินใจ"""
     def calc():
         import blend as B
         try:
             mm = B.mix_map(history)
         except Exception:  # noqa
             mm = {}
-        out = {k: {s: [] for s, _ in SYS} for k in ("auto", "close")}
-        for r in sorted(history, key=lambda r: str(r.get("created", ""))):
-            if r.get("status") != "settled" or not r.get("score"):
+        rows = []                                      # ข้อมูลต่อคู่ที่จบแล้ว
+        for r in history:
+            p, c, f = r.get("pick") or {}, r.get("clv") or {}, r.get("features") or {}
+            mk = p.get("market")
+            if r.get("status") != "settled" or not r.get("score") or mk not in q._PAIR4:
                 continue
-            f, p, c = r.get("features") or {}, r.get("pick") or {}, r.get("clv") or {}
             try:
                 ms = q.sys_markets(r, mm.get(r.get("id"), False))
-                st_ = q.settle_all(r, *r["score"])
+                sg = signature(r, ms)
+                hv = q.settle_all(r, *r["score"])
             except Exception:  # noqa
                 continue
+            if sg is None or mk not in hv:
+                continue
+            v = sum(hv[mk][1]) / len(hv[mk][1])
+            win = mk if v > 0 else q._PAIR4[mk] if v < 0 else None      # ฝั่งที่ชนะตามเรต (None = คืนทุน)
+            ck = None
             ln = None
-            if c.get("clv") is not None and p.get("market") in q._PAIR4 and not q.clv_suspect(r):
+            if c.get("clv") is not None and not q.clv_suspect(r):
                 try:
                     ln = q.clv_lean(r)
                 except Exception:  # noqa
                     ln = None
-            nm = f'{f.get("home", "")} vs {f.get("away", "")}'
-            t = str(r.get("created", ""))[:16]
-            for s, _ in SYS:
-                m = ms.get(s)
-                if not m or m not in st_ or (s == "main" and p.get("skip")):
-                    continue
-                wm, _wo = q._mk_waters(f, m)
-                if not wm:
-                    continue
-                pr = q.profit(st_[m][1], wm)
-                try:
-                    w = q._rel_word(q.flow_move(r, m))
-                except Exception:  # noqa
-                    w = None
-                if w:
-                    out["auto"][s].append((t, nm, w, pr))
-                if ln and m in (ln["sys"], q._PAIR4.get(ln["sys"])):
-                    w2 = "ราคาแทบไม่ขยับ" if not ln["market"] else ("ตรงกัน" if ln["market"] == m else "สวนทาง")
-                    out["close"][s].append((t, nm, w2, pr))
+            if ln:
+                _hd, _ou, auto = q.auto_texts(r, ms)
+                ck = (q.pick_text(r),) + tuple(auto) + tuple(q.close_texts(r, ms, ln))
+            same = None
+            if ln and ln.get("market"):
+                same = all(x in ("", a) for a, x in zip(ck[1:5], ck[5:9]))
+            done = _t(r.get("settled_at")) or _t(r.get("created"))
+            rows.append({"r": r, "sg": sg, "ck": ck, "same": same, "win": win, "done": done,
+                         "t": _t(r.get("created")), "tc": _t(c.get("at")) or _t(r.get("created")), "hv": hv})
+        A, Cc = C.defaultdict(list), C.defaultdict(list)
+        for x in rows:
+            A[x["sg"]].append((x["done"], x["win"], x["r"].get("id")))
+            if x["ck"]:
+                Cc[x["ck"]].append((x["done"], x["win"], x["r"].get("id")))
+
+        def pick_side(its):
+            cnt = C.Counter(w for _, w, _ in its if w)
+            if not cnt:
+                return None
+            (m1, a1), *rest = cnt.most_common()
+            if rest and rest[0][1] == a1:
+                return None
+            return m1, a1 / sum(cnt.values()), len(its)
+        out = []
+        for x in rows:
+            r, rid = x["r"], x["r"].get("id")
+            got, src, t = None, None, x["t"]
+            if x["same"] is False:                     # ราคาปิดเปลี่ยนเงื่อนไข -> ผลของ 9 ช่อง (ก่อนตอนใส่ราคาปิด)
+                its = [y for y in Cc.get(x["ck"], []) if y[2] != rid and y[0] < x["tc"]]
+                got = pick_side(its) if its else None
+                src, t = "close", x["tc"]
+            if not got:
+                its = [y for y in A.get(x["sg"], []) if y[2] != rid and y[0] < x["t"]]
+                got = pick_side(its) if its else None
+                src, t = "auto", x["t"]
+            if not got:
+                continue
+            m, pct, n = got
+            f = r.get("features") or {}
+            wm, _wo = q._mk_waters(f, m)
+            if not wm or m not in x["hv"]:
+                continue
+            hv = x["hv"][m][1]
+            pr = q.profit(hv, wm)
+            out.append({"t": t, "name": f'{f.get("home", "")} vs {f.get("away", "")}', "src": src, "m": m,
+                        "side": q._side_word(f, m), "pct": pct, "n": n, "profit": pr,
+                        "res": 1 if pr > 0 else -1 if pr < 0 else 0})
+        out.sort(key=lambda y: y["t"])
         return out
-    return q._hist_memo("clvgroup_curves", history, calc, GROUP_VER)
+    return q._hist_memo("clvgroup_follow", history, calc, GROUP_VER)
