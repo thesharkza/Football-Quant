@@ -1004,7 +1004,7 @@ def clv_panel(store_, rec, kp=""):
                         with st.spinner("กำลังอ่านราคาจากรูป ..."):
                             rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
                         prob_ = q.clv_check(rec, rd_["line"], rd_["w_mine"], rd_["w_other"])
-                        if prob_ or "แก้ที่อ่านสลับฝั่ง" in rd_["source"]:
+                        if prob_ or "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in rd_["source"]:
                             ss[f"{kp}clv_pend_{rid}"] = dict(rd_, problem=prob_)     # หยุดไว้ก่อนบันทึก ให้ตรวจ (เหมือนหน้าวิเคราะห์)
                         else:
                             clv_saved_view(store_, rec, rd_, q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"],
@@ -1015,8 +1015,8 @@ def clv_panel(store_, rec, kp=""):
             pend_ = ss.get(f"{kp}clv_pend_{rid}")
             if pend_:                                  # ราคาปิดที่อ่านได้ดูผิดปกติ -> ยังไม่บันทึก ให้ผู้ใช้ตรวจ/ยืนยัน/กรอกเอง
                 why_ = [x for x in (pend_.get("problem"),) if x]
-                if "แก้ที่อ่านสลับฝั่ง" in pend_["source"]:
-                    why_.append("ระบบแก้ค่าน้ำที่น่าจะอ่านสลับฝั่ง: " + pend_["source"].split("แก้ที่อ่านสลับฝั่ง:")[-1].strip())
+                if "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in pend_["source"]:
+                    why_.append("มีเจ้าที่ค่าน้ำดูสลับฝั่ง ระบบไม่ได้สลับให้ แต่ตัดเจ้านั้นออก: " + pend_["source"].split("ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง:")[-1].strip())
                 rows_ = "".join(f"<li>{esc(d['book'])} {d['line']:+.2f} · {d['a']:.2f} / {d['b']:.2f}</li>" for d in pend_["detail"][:10])
                 st.markdown(f'<div class="res lose">ราคาปิดที่อ่านได้ดูผิดปกติ ระบบหยุดไว้ก่อน ยังไม่บันทึก'
                             f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{"".join(f"<li>{esc(w)}</li>" for w in why_)}</ul>'

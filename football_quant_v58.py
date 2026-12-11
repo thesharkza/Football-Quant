@@ -1693,15 +1693,19 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         rows.append((L, hw, aw, b.get("book", "")))
     if not rows:
         raise ValueError("อ่านราคาจากรูปไม่ได้ ลองแคปให้เห็นตารางชัด ๆ หรือกรอกเอง")
-    # เจ้าเดียวที่ค่าน้ำสลับฝั่งเทียบกับเจ้าอื่นที่เรตเดียวกัน (อย่างน้อย 2 เจ้า) -> สลับกลับ
+    # ระบบไม่สลับฝั่งเอง (11 ธ.ค. 2026): เจ้าเดียวที่ค่าน้ำดูสลับฝั่งเทียบกับเจ้าอื่นที่เรตเดียวกัน (อย่างน้อย 2 เจ้า)
+    # -> ตัดเจ้านั้นออกจากการคำนวณ และหยุดให้ผู้ใช้ตรวจก่อนบันทึก
+    bad = set()
     for i, (L, hw, aw, nm) in enumerate(rows):
         oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9]
         if len(oth) >= 2:
             m1, m2 = _st.median([r[1] for r in oth]), _st.median([r[2] for r in oth])
             d0, ds = abs(hw - m1) + abs(aw - m2), abs(aw - m1) + abs(hw - m2)
             if d0 >= 0.25 and ds <= d0 - 0.15:
-                rows[i] = (L, aw, hw, nm)
-                fixed.append(f"{nm} (ค่าน้ำสลับฝั่ง เทียบเจ้าอื่นในรูป)")
+                bad.add(i)
+                fixed.append(f"{nm} {L:+.2f} {hw:.2f}/{aw:.2f}")
+    if bad and len(bad) < len(rows):
+        rows = [r for i, r in enumerate(rows) if i not in bad]
     # 1) ใช้เจ้ามือเดียวกับที่ให้ราคาดีที่สุดตอนวิเคราะห์ (ราคาที่แทงจริง) 2) ไม่พบ -> ค่ากลางของเจ้าส่วนใหญ่
     want = (rec["pick"].get("best") or {}).get("book")
     hit = None
@@ -1725,7 +1729,7 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         out_line = line
         w_mine, w_other = (hw, aw) if mk == "OU_OVER" else (aw, hw)
     if fixed:
-        source += " · แก้ที่อ่านสลับฝั่ง: " + ", ".join(fixed)
+        source += " · ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง: " + ", ".join(fixed)
     agree = sum(1 for r in rows if abs(r[0] - line) < 1e-9)      # จำนวนเจ้าในรูปที่อยู่เรตเดียวกับที่ใช้ (ยืนยันว่าเรตนี้อ่านถูก)
     return {"line": out_line, "w_mine": round(w_mine, 3), "w_other": round(w_other, 3), "books": len(same), "source": source,
             "consensus": agree,
