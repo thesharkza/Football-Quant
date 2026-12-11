@@ -1868,6 +1868,15 @@ def close_swap(rec, c=None):
     return None
 
 
+def clv_check(rec, line, w_mine, w_other):
+    """ตรวจราคาปิดก่อนบันทึก (ทั้งอ่านจากรูปและกรอกเอง) โดยไม่เชื่อใจอะไรล่วงหน้า -> เหตุผลที่ควรตรวจ หรือ None
+    ผิดรูป/ค่าต๋งแปลก · เรตสลับเครื่องหมาย/กระโดด · เรตหรือค่าน้ำขัดกับราคา 1X2/สูงต่ำตอนวิเคราะห์ (น่าจะสลับฝั่ง)"""
+    try:
+        return clv_suspect(rec, {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other), "clv": 0.0})
+    except Exception:  # noqa
+        return None
+
+
 def clv_suspect(rec, c=None):
     """ตรวจว่าราคาปิดน่าจะอ่านผิด: เรตสลับเครื่องหมาย, เรตกระโดดเกิน 0.5 ลูก, หรือค่าน้ำผิดรูป (นอก 0.60-1.35 / ค่าต๋งผิดปกติ)
     คืนเหตุผล (ข้อความ) หรือ None"""
