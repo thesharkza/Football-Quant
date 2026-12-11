@@ -988,10 +988,15 @@ def clv_panel(store_, rec, kp=""):
                         with st.spinner("กำลังอ่านราคาจากรูป ..."):
                             rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
                         c_ = q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"],
-                                       books=rd_.get("detail"))
+                                       books=rd_.get("detail"), consensus=rd_.get("consensus"))
                         sus_ = q.clv_suspect(rec, c_) if c_ else None
                         if sus_:
                             st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
+                        elif c_:                               # เจ้าในรูปเห็นตรงกัน จึงเชื่อรูป แต่ต่างจากตอนวิเคราะห์มาก -> ให้ตรวจด้วยตา
+                            chg_ = q.clv_suspect(rec, {**c_, "consensus": 0, "confirmed": False, "source": ""})
+                            if chg_:
+                                st.info(f"ราคาปิดต่างจากตอนวิเคราะห์มาก ({chg_}) · เจ้าในรูป {rd_.get('consensus')} เจ้าเห็นเรตเดียวกัน "
+                                        "จึงใช้ตามรูป (ทีมต่อสลับข้าง/ราคาขยับแรงได้จริง) · ถ้าระบบอ่านผิด ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง")
                         if c_:
                             st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
                                        f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
@@ -1019,7 +1024,7 @@ def clv_panel(store_, rec, kp=""):
                 cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"{kp}clv_m_{rid}")
                 cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"{kp}clv_o_{rid}")
                 if st.button("บันทึกราคาปิด", key=f"{kp}clv_go_{rid}"):
-                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
+                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง", confirmed=True)
                     if c_:
                         st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
                         clv_lean_view(store_, rec, c_)
