@@ -1674,7 +1674,7 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     js = parse_json_reply("".join(pt.get("text", "") for pt in cands[0].get("content", {}).get("parts", []) if not pt.get("thought")))
     if not js.get("ok", True):
         raise ValueError("รูปไม่ตรง: " + str(js.get("reason") or "ไม่ใช่ตลาดที่แทงไป"))
-    rows = []
+    rows, fixed = [], []
     for b in js.get("books") or []:
         try:
             if is_hdp:
@@ -1688,11 +1688,24 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         ov = 1 / (1 + hw) + 1 / (1 + aw)
         if not (0.99 <= ov <= 1.12):
             continue
-        if is_hdp and f["line_c"] * L < 0 and abs(f["line_c"]) >= 0.5:
-            L = -L                                                 # อ่านเครื่องหมายเรตกลับด้าน (ทีมต่อไม่สลับข้างก่อนเตะ) -> แก้เครื่องหมาย
+        # ไม่แก้เครื่องหมายเรตตามราคาตอนวิเคราะห์อีกต่อไป (11 ธ.ค. 2026): ทีมต่อสลับข้างก่อนเตะได้จริง
+        # (เช่น Tarun Sangha vs Shastri: ตอนวิเคราะห์เจ้าบ้าน -0.5 → ปิด +0.5 ทุกเจ้า) · ใช้เรตที่เจ้าส่วนใหญ่ในรูปเห็นตรงกันแทน
         rows.append((L, hw, aw, b.get("book", "")))
     if not rows:
         raise ValueError("อ่านราคาจากรูปไม่ได้ ลองแคปให้เห็นตารางชัด ๆ หรือกรอกเอง")
+    # ระบบไม่สลับฝั่งเอง (11 ธ.ค. 2026): เจ้าเดียวที่ค่าน้ำดูสลับฝั่งเทียบกับเจ้าอื่นที่เรตเดียวกัน (อย่างน้อย 2 เจ้า)
+    # -> ตัดเจ้านั้นออกจากการคำนวณ และหยุดให้ผู้ใช้ตรวจก่อนบันทึก
+    bad = set()
+    for i, (L, hw, aw, nm) in enumerate(rows):
+        oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9]
+        if len(oth) >= 2:
+            m1, m2 = _st.median([r[1] for r in oth]), _st.median([r[2] for r in oth])
+            d0, ds = abs(hw - m1) + abs(aw - m2), abs(aw - m1) + abs(hw - m2)
+            if d0 >= 0.25 and ds <= d0 - 0.15:
+                bad.add(i)
+                fixed.append(f"{nm} {L:+.2f} {hw:.2f}/{aw:.2f}")
+    if bad and len(bad) < len(rows):
+        rows = [r for i, r in enumerate(rows) if i not in bad]
     # 1) ใช้เจ้ามือเดียวกับที่ให้ราคาดีที่สุดตอนวิเคราะห์ (ราคาที่แทงจริง) 2) ไม่พบ -> ค่ากลางของเจ้าส่วนใหญ่
     want = (rec["pick"].get("best") or {}).get("book")
     hit = None
@@ -1715,11 +1728,15 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     else:
         out_line = line
         w_mine, w_other = (hw, aw) if mk == "OU_OVER" else (aw, hw)
+    if fixed:
+        source += " · ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง: " + ", ".join(fixed)
+    agree = sum(1 for r in rows if abs(r[0] - line) < 1e-9)      # จำนวนเจ้าในรูปที่อยู่เรตเดียวกับที่ใช้ (ยืนยันว่าเรตนี้อ่านถูก)
     return {"line": out_line, "w_mine": round(w_mine, 3), "w_other": round(w_other, 3), "books": len(same), "source": source,
+            "consensus": agree,
             "detail": [{"book": r[3], "line": r[0], "a": r[1], "b": r[2]} for r in rows]}
 
 
-def set_clv(store, rid, line, w_mine, w_other, source=None, books=None):
+def set_clv(store, rid, line, w_mine, w_other, source=None, books=None, consensus=None, confirmed=False):
     """books = รายการราคาปิดทุกเจ้าที่อ่านได้จากรูป (detail ของ read_closing_image) -> เก็บใน clv["books"]
     แบบย่อ [[เจ้า, เรต, ค่าน้ำ a, ค่าน้ำ b], ...] (แฮนดิแคป: เรตมุมเจ้าบ้าน a=เจ้าบ้าน b=เยือน · สูงต่ำ: เส้น a=สูง b=ต่ำ)
     ไว้วิเคราะห์ภายหลังว่าเจ้าไหนขยับก่อน/เห็นต่าง · กรอกเองไม่มีรายเจ้า"""
@@ -1729,6 +1746,10 @@ def set_clv(store, rid, line, w_mine, w_other, source=None, books=None):
     c = clv_compute(rec, line, w_mine, w_other)
     if c and source:
         c["source"] = source
+    if c and consensus:
+        c["consensus"] = int(consensus)                # เจ้าในรูปที่เห็นเรตเดียวกัน
+    if c and confirmed:
+        c["confirmed"] = True                          # ผู้ใช้กรอก/ยืนยันเอง
     if c and books:
         bl = []
         for d in books[:CLV_BOOKS_MAX]:
@@ -1753,6 +1774,113 @@ def _taken_line(rec):
     return f.get("ou_c")
 
 
+SWAP_ERR = 0.10        # ราคาห่างจากที่ 1X2/ราคาอ้างอิงบอกเกินนี้ (โอกาส 10 จุด) ...
+SWAP_GAIN = 0.06       # ... และถ้าสลับฝั่งแล้วเข้ากันดีขึ้นอย่างน้อยเท่านี้ = น่าจะอ่านสลับฝั่ง
+OU_SWAP_ERR, OU_SWAP_FIT = 0.06, 0.035
+_SWAP_CACHE = {}
+
+
+def _p_equiv(M, kind, side, L):
+    """โอกาส "เทียบเท่า" ของฝั่ง side ที่เส้น L ใต้เมทริกซ์สกอร์ M (ราคายุติธรรม -> 1/(1+น้ำ)) · None = คำนวณไม่ได้"""
+    _, e0, e1 = _ev_fast(M, kind, side, L, 0.0)
+    if e1 - e0 <= 1e-9:
+        return None
+    w = -e0 / (e1 - e0)
+    return 1 / (1 + w) if w > 0 else None
+
+
+def hdp_swap_check(x12, L, hw, aw):
+    """แฮนดิแคป (เรตมุมเจ้าบ้าน L, ค่าน้ำเจ้าบ้าน/เยือน) ขัดกับราคา 1X2 [เหย้า, เสมอ, เยือน] ของชุดเดียวกันไหม
+    -> None (ปกติ/ตรวจไม่ได้) หรือ ("sign" = เครื่องหมายเรตน่าจะกลับด้าน | "swap" = ค่าน้ำน่าจะสลับฝั่ง, ห่าง, ห่างถ้าแก้แล้ว)
+    เทียบด้วยแบบจำลองสกอร์ที่ปรับให้ตรง 1X2 (คลาดเคลื่อนปกติราว 1-2 จุด) · ใช้ทั้งตอนอ่านรูปวิเคราะห์และราคาปิด"""
+    try:
+        x = [float(v) for v in x12]
+        L, hw, aw = float(L), float(hw), float(aw)
+    except (TypeError, ValueError):
+        return None
+    if len(x) != 3 or min(x) <= 1 or not (0.3 <= hw <= 2.5 and 0.3 <= aw <= 2.5):
+        return None
+    key = (tuple(round(v, 3) for v in x), round(L, 2), round(hw, 3), round(aw, 3))
+    if key in _SWAP_CACHE:
+        return _SWAP_CACHE[key]
+    out = None
+    try:
+        fit = _fit_x12({"x12_cur": x})
+        if fit:
+            M = _score_grid(*fit)
+            pm, po = _p_equiv(M, "hdp", "home", L), _devig_p(hw, aw)
+            if pm is not None:
+                e0 = abs(pm - po)
+                alts = {"swap": abs(pm - _devig_p(aw, hw))}
+                if abs(L) > 1e-9:
+                    ps = _p_equiv(M, "hdp", "home", -L)
+                    if ps is not None:
+                        alts["sign"] = abs(ps - po)
+                k = min(alts, key=alts.get)
+                if e0 >= SWAP_ERR and alts[k] <= e0 - SWAP_GAIN:
+                    out = (k, round(e0, 3), round(alts[k], 3))
+    except Exception:  # noqa
+        out = None
+    if len(_SWAP_CACHE) > 5000:
+        _SWAP_CACHE.clear()
+    _SWAP_CACHE[key] = out
+    return out
+
+
+def ou_swap_check(f, ref, L, ov, un):
+    """สูง/ต่ำ (เส้น L, ค่าน้ำสูง/ต่ำ) ขัดกับราคาอ้างอิง ref = {"line", "over", "under"} (เช่นราคาตอนวิเคราะห์) ไหม
+    -> None หรือ ("swap", ห่าง, ห่างถ้าสลับ) · ไม่มี 1X2 บอกประตูรวม จึงเทียบกับราคาสูง/ต่ำชุดก่อนหน้า"""
+    try:
+        Lr, a0, b0 = float(ref["line"]), float(ref["over"]), float(ref["under"])
+        L, ov, un = float(L), float(ov), float(un)
+        M = _fit_mkt(f, "ou", "over", Lr, a0, b0)
+        if M is None:
+            return None
+        pm, po = _p_equiv(M, "ou", "over", L), _devig_p(ov, un)
+        if pm is None:
+            return None
+        e0, e1 = abs(pm - po), abs(pm - _devig_p(un, ov))
+        # อ้างอิงเป็นตลาดเดียวกันไม่กี่นาที/ชั่วโมงก่อน จึงแม่นกว่าการเทียบ 1X2: ห่าง ≥ 6 จุด และถ้าสลับแล้วเหลือ ≤ 3.5 จุด
+        # (มักเกิดตอนเรตขยับ: เรตขึ้นแต่น้ำสูงกลับถูกลง หรือกลับกัน = อ่านค่าน้ำของอีกฝั่งมา)
+        return ("swap", round(e0, 3), round(e1, 3)) if e0 >= OU_SWAP_ERR and e1 <= min(OU_SWAP_FIT, e0 - 0.04) else None
+    except Exception:  # noqa
+        return None
+
+
+def close_swap(rec, c=None):
+    """ราคาปิดที่บันทึกไว้น่าจะอ่านสลับฝั่งไหม -> ข้อความเหตุผล หรือ None
+    แฮนดิแคป: เทียบราคา 1X2 ตอนวิเคราะห์ · สูง/ต่ำ: เทียบราคาสูง/ต่ำตอนวิเคราะห์"""
+    c = c or rec.get("clv") or {}
+    f, mk = rec.get("features") or {}, (rec.get("pick") or {}).get("market", "")
+    try:
+        L, a, b = float(c["line"]), float(c["w_mine"]), float(c["w_other"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if mk.startswith("HDP"):
+        Lh = L if mk == "HDP_HOME" else -L
+        hw, aw = (a, b) if mk == "HDP_HOME" else (b, a)
+        r = hdp_swap_check(f.get("x12_cur") or [], Lh, hw, aw)
+        if r and r[0] == "sign":
+            return f"เครื่องหมายเรตน่าจะกลับด้าน (อ่านได้เจ้าบ้าน {fmt_line(Lh)} แต่ราคา 1X2 ชี้ว่าควรเป็น {fmt_line(-Lh)})"
+        if r:
+            return f"ค่าน้ำน่าจะสลับฝั่ง (เจ้าบ้าน {hw:.2f} / ทีมเยือน {aw:.2f} ขัดกับราคา 1X2)"
+    elif mk.startswith("OU"):
+        ref = ((rec.get("match") or {}).get("ou") or {}).get("current") or {}
+        ov, un = (a, b) if mk == "OU_OVER" else (b, a)
+        if ou_swap_check(f, ref, L, ov, un):
+            return f"ค่าน้ำน่าจะสลับฝั่ง (สูง {ov:.2f} / ต่ำ {un:.2f} ขัดกับราคาตอนวิเคราะห์)"
+    return None
+
+
+def clv_check(rec, line, w_mine, w_other):
+    """ตรวจราคาปิดก่อนบันทึก (ทั้งอ่านจากรูปและกรอกเอง) โดยไม่เชื่อใจอะไรล่วงหน้า -> เหตุผลที่ควรตรวจ หรือ None
+    ผิดรูป/ค่าต๋งแปลก · เรตสลับเครื่องหมาย/กระโดด · เรตหรือค่าน้ำขัดกับราคา 1X2/สูงต่ำตอนวิเคราะห์ (น่าจะสลับฝั่ง)"""
+    try:
+        return clv_suspect(rec, {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other), "clv": 0.0})
+    except Exception:  # noqa
+        return None
+
+
 def clv_suspect(rec, c=None):
     """ตรวจว่าราคาปิดน่าจะอ่านผิด: เรตสลับเครื่องหมาย, เรตกระโดดเกิน 0.5 ลูก, หรือค่าน้ำผิดรูป (นอก 0.60-1.35 / ค่าต๋งผิดปกติ)
     คืนเหตุผล (ข้อความ) หรือ None"""
@@ -1763,16 +1891,19 @@ def clv_suspect(rec, c=None):
     L, a, b = c.get("line"), c.get("w_mine"), c.get("w_other")
     if tl is None or L is None or a is None or b is None:
         return "ข้อมูลไม่ครบ"
-    if rec["pick"]["market"].startswith("HDP") and tl * L < 0 and abs(tl) >= 0.5:
-        return f"เรตสลับเครื่องหมาย ({tl:+.2f} -> {L:+.2f})"
-    if abs(L - tl) > 0.5:
-        return f"เรตกระโดด {abs(L - tl):.2f} ลูก"
     if not (0.6 <= a <= 1.35 and 0.6 <= b <= 1.35):
         return f"ค่าน้ำผิดรูป ({a:.2f}/{b:.2f})"
     ov = 1 / (1 + a) + 1 / (1 + b)
     if not (0.99 <= ov <= 1.12):
         return f"ค่าต๋งผิดปกติ ({ov - 1:+.1%})"
-    return None
+    # ผู้ใช้กรอกเอง หรือเจ้าในรูป ≥ 3 เจ้าเห็นเรตเดียวกัน = เชื่อว่าราคาเปลี่ยนจริง (ทีมต่อสลับข้าง/ขยับแรงได้) ไม่ตัดเพราะต่างจากตอนวิเคราะห์
+    if c.get("confirmed") or c.get("source") == "กรอกเอง" or int(c.get("consensus") or 0) >= 3:
+        return None
+    if rec["pick"]["market"].startswith("HDP") and tl * L < 0 and abs(tl) >= 0.5:
+        return f"เรตสลับเครื่องหมาย ({tl:+.2f} -> {L:+.2f})"
+    if abs(L - tl) > 0.5:
+        return f"เรตกระโดด {abs(L - tl):.2f} ลูก"
+    return close_swap(rec, c)
 
 
 CLV_LEAN_FLAT = 0.005      # |CLV| < 0.5% = ราคาแทบไม่ขยับ ไม่นับว่าเข้าข้างฝั่งไหน
@@ -1939,6 +2070,9 @@ def flow_move(rec, mk):
         else:
             ks = ("over", "under") if mk == "OU_OVER" else ("under", "over")
         vals = [o.get("line"), c.get("line"), o.get(ks[0]), o.get(ks[1]), c.get(ks[0]), c.get(ks[1])]
+        if hd and any(hdp_swap_check((m.get("x12") or {}).get(t) or [], r_.get("line"), r_.get("home_water"), r_.get("away_water"))
+                      for t, r_ in (("open", o), ("current", c))):
+            vals = [None]                              # ราคาแฮนดิแคปน่าจะอ่านสลับฝั่ง (ขัดกับ 1X2) -> ไม่คิดการไหล (เพิ่ม 10 ธ.ค. 2026)
         if all(_num(v) for v in vals):
             lo, lc, wo1, wo2, wc1, wc2 = (float(v) for v in vals)
             p_o = _devig_p(wo1, wo2)
@@ -6233,6 +6367,12 @@ def _row_problem(b, key, t):
         sm = (hw - 1 if hw > 1.5 else hw) + (aw - 1 if aw > 1.5 else aw)
         if sm < 1.6 or sm > 2.2:
             return f"{nm} แฮนดิแคป {tn}: ค่าน้ำรวม {sm:.2f} ผิดปกติ (ปกติ ~1.80-2.05)"
+        x = (b.get("x12") or {}).get(t) if isinstance(b.get("x12"), dict) else None
+        if isinstance(x, list) and len(x) == 3 and all(_num(v) and v > 1 for v in x):
+            sw = hdp_swap_check(x, r["line"], hw, aw)          # เจ้าเดียวอ่านสลับฝั่ง -> ตัดแถวทิ้งถ้าเจ้าอื่นปกติพอ
+            if sw:
+                return (f"{nm} แฮนดิแคป {tn}: " + ("เครื่องหมายเรตน่าจะกลับด้าน" if sw[0] == "sign" else "ค่าน้ำน่าจะสลับฝั่ง")
+                        + " (ขัดกับราคา 1X2)")
     if key == "ou" and isinstance(r, dict) and all(_num(r.get(k)) for k in ("line", "over", "under")):
         ov, un = r["over"], r["under"]
         sm = (ov - 1 if ov > 1.5 else ov) + (un - 1 if un > 1.5 else un)
@@ -6301,6 +6441,16 @@ def sanity_checks(m):
                     fav_h = "home" if h["line"] < 0 else "away"
                     if fav_x != fav_h and abs(x[0] - x[2]) > 0.3:
                         flips.append(f"{nm} ({tn})")
+                if isinstance(x, list) and len(x) == 3 and all(_num(v) and v > 1 for v in x):
+                    sw_ = hdp_swap_check(x, h["line"], h["home_water"], h["away_water"])   # เรต ±0.25/0 และค่าน้ำสลับฝั่ง (เพิ่ม 10 ธ.ค. 2026)
+                    if sw_ and sw_[0] == "sign" and abs(h["line"]) >= 0.5:
+                        pass                                   # เรต ±0.5 ขึ้นไป ตรวจด้วยกฎทีมต่อคนละฝั่งด้านบนแล้ว
+                    elif sw_ and sw_[0] == "sign":
+                        crit.append(f"{nm} แฮนดิแคป {tn}: เครื่องหมายเรตน่าจะกลับด้าน (อ่านได้เจ้าบ้าน {fmt_line(h['line'])} "
+                                    f"แต่ราคา 1X2 ชี้ว่าควรเป็น {fmt_line(-h['line'])})")
+                    elif sw_:
+                        crit.append(f"{nm} แฮนดิแคป {tn}: ค่าน้ำเจ้าบ้าน/ทีมเยือนน่าจะสลับกัน "
+                                    f"({h['home_water']:.2f}/{h['away_water']:.2f} ขัดกับราคา 1X2)")
             o = (b.get("ou") or {}).get(t)
             if isinstance(o, dict) and all(_num(o.get(k)) for k in ("line", "over", "under")):
                 ov, un = o["over"], o["under"]

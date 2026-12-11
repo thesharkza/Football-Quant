@@ -959,6 +959,22 @@ def clv_lean_view(store_, rec, c=None):
         pass
 
 
+def clv_saved_view(store_, rec, rd_, c_):
+    """แสดงผลหลังบันทึกราคาปิดที่อ่านจากรูป"""
+    if not c_:
+        st.error("คำนวณ CLV ไม่ได้")
+        return
+    sus_ = q.clv_suspect(rec, c_)
+    if sus_:
+        st.warning(f"ราคาปิดที่บันทึกน่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
+    st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
+               f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
+    st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8])
+               + f" · เก็บราคาปิดรายเจ้าไว้ {len(c_.get('books') or [])} เจ้า")
+    clv_lean_view(store_, rec, c_)
+    cloud_warn()
+
+
 def clv_panel(store_, rec, kp=""):
     """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)"""
     rid, fe = rec["id"], rec["features"]
@@ -987,22 +1003,37 @@ def clv_panel(store_, rec, kp=""):
                     try:
                         with st.spinner("กำลังอ่านราคาจากรูป ..."):
                             rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
-                        c_ = q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"], source=rd_["source"],
-                                       books=rd_.get("detail"))
-                        sus_ = q.clv_suspect(rec, c_) if c_ else None
-                        if sus_:
-                            st.warning(f"ราคาปิดที่อ่านได้น่าสงสัย: {sus_} · ไม่นับในสรุป CLV จนกว่าจะแก้ (ติ๊ก “แก้ตัวเลขเอง” ด้านล่าง)")
-                        if c_:
-                            st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%) · "
-                                       f"ราคาปิด {rd_['line']:+.2f} @{rd_['w_mine']:.2f}/{rd_['w_other']:.2f} · {rd_['source']}")
-                            st.caption("อ่านได้: " + " · ".join(f"{d['book']} {d['line']:+.2f} {d['a']:.2f}/{d['b']:.2f}" for d in rd_["detail"][:8])
-                                       + f" · เก็บราคาปิดรายเจ้าไว้ {len(c_.get('books') or [])} เจ้า")
-                            clv_lean_view(store_, rec, c_)
-                            cloud_warn()
+                        prob_ = q.clv_check(rec, rd_["line"], rd_["w_mine"], rd_["w_other"])
+                        if prob_ or "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in rd_["source"]:
+                            ss[f"{kp}clv_pend_{rid}"] = dict(rd_, problem=prob_)     # หยุดไว้ก่อนบันทึก ให้ตรวจ (เหมือนหน้าวิเคราะห์)
                         else:
-                            st.error("คำนวณ CLV ไม่ได้")
+                            clv_saved_view(store_, rec, rd_, q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"],
+                                                                       source=rd_["source"], books=rd_.get("detail"),
+                                                                       consensus=rd_.get("consensus")))
                     except (ValueError, SystemExit) as ex_:
                         st.error(str(ex_))
+            pend_ = ss.get(f"{kp}clv_pend_{rid}")
+            if pend_:                                  # ราคาปิดที่อ่านได้ดูผิดปกติ -> ยังไม่บันทึก ให้ผู้ใช้ตรวจ/ยืนยัน/กรอกเอง
+                why_ = [x for x in (pend_.get("problem"),) if x]
+                if "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in pend_["source"]:
+                    why_.append("มีเจ้าที่ค่าน้ำดูสลับฝั่ง ระบบไม่ได้สลับให้ แต่ตัดเจ้านั้นออก: " + pend_["source"].split("ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง:")[-1].strip())
+                rows_ = "".join(f"<li>{esc(d['book'])} {d['line']:+.2f} · {d['a']:.2f} / {d['b']:.2f}</li>" for d in pend_["detail"][:10])
+                st.markdown(f'<div class="res lose">ราคาปิดที่อ่านได้ดูผิดปกติ ระบบหยุดไว้ก่อน ยังไม่บันทึก'
+                            f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{"".join(f"<li>{esc(w)}</li>" for w in why_)}</ul>'
+                            f'<div style="font-weight:400;margin-top:8px">จะบันทึก: เรตฝั่งที่แทง {pend_["line"]:+.2f} @{pend_["w_mine"]:.2f} / '
+                            f'อีกฝั่ง {pend_["w_other"]:.2f} · {esc(pend_["source"])} · เจ้าในรูปเห็นเรตนี้ {pend_.get("consensus") or 0} เจ้า</div>'
+                            f'<div style="font-weight:400;margin-top:6px">ที่อ่านได้ (เรตมุม{"เจ้าบ้าน · เจ้าบ้าน/เยือน" if mk_.startswith("HDP") else "เส้น · สูง/ต่ำ"}):</div>'
+                            f'<ul style="margin:4px 0 0;padding-left:18px;font-weight:400">{rows_}</ul></div>', unsafe_allow_html=True)
+                st.caption("เทียบกับรูปทีละเจ้า: ถ้าถูกต้อง (เช่นทีมต่อสลับข้างจริง/ราคาขยับแรงจริง) กดยืนยัน · ถ้าผิด กดไม่บันทึก แล้วติ๊ก “แก้ตัวเลขเอง”")
+                p1_, p2_ = st.columns(2)
+                if p1_.button("✔ ถูกต้องตามรูป บันทึก", key=f"{kp}clv_pend_ok_{rid}", type="primary"):
+                    ss.pop(f"{kp}clv_pend_{rid}", None)
+                    clv_saved_view(store_, rec, pend_, q.set_clv(store_, rid, pend_["line"], pend_["w_mine"], pend_["w_other"],
+                                                                 source=pend_["source"] + " · ผู้ใช้ยืนยัน", books=pend_.get("detail"),
+                                                                 consensus=pend_.get("consensus"), confirmed=True))
+                if p2_.button("✕ ไม่บันทึก", key=f"{kp}clv_pend_no_{rid}"):
+                    ss.pop(f"{kp}clv_pend_{rid}", None)
+                    st.rerun()
             if st.checkbox("แก้ตัวเลขเอง (กรณีอ่านรูปผิด)", key=f"{kp}clv_man_{rid}"):
                 st.caption("ถ้ามีรูป ส่งรูปดีกว่ากรอกเอง: ระบบเก็บราคาปิดของทุกเจ้าในรูปไว้วิเคราะห์ต่อ (กรอกเองเก็บได้แค่ราคาเดียว)")
                 if mk_.startswith("HDP"):
@@ -1018,8 +1049,14 @@ def clv_panel(store_, rec, kp=""):
                 cl_line = k1.number_input(l_lab, -10.0, 10.0, float(old_c.get("line", l0)), 0.25, format="%.2f", key=f"{kp}clv_l_{rid}")
                 cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"{kp}clv_m_{rid}")
                 cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"{kp}clv_o_{rid}")
-                if st.button("บันทึกราคาปิด", key=f"{kp}clv_go_{rid}"):
-                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง")
+                prob_m = q.clv_check(rec, cl_line, cl_m, cl_o)      # ตรวจตัวเลขที่กรอกทันที กันกรอกผิดฝั่ง
+                ok_m = True
+                if prob_m:
+                    st.warning(f"ตัวเลขนี้ดูผิดปกติ: {prob_m} · ตรวจกับรูปอีกครั้ง (เรตเป็นของ{('ทีมที่แทง' if mk_.startswith('HDP') else 'เส้นสูง/ต่ำ')} "
+                               "· ค่าน้ำฝั่งที่แทงต้องเป็นของฝั่งที่แทงจริง)")
+                    ok_m = st.checkbox("ตรวจแล้ว ตัวเลขถูกต้อง (เช่นทีมต่อสลับข้างจริง)", key=f"{kp}clv_mok_{rid}")
+                if st.button("บันทึกราคาปิด", key=f"{kp}clv_go_{rid}", disabled=not ok_m):
+                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง", confirmed=True)
                     if c_:
                         st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
                         clv_lean_view(store_, rec, c_)
