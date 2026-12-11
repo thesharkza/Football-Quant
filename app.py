@@ -692,11 +692,21 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["dlg_restored"] = True
 if IS_ADMIN:
     _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สถานะราคา", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
-    _T = st.tabs(_tabs, default="บันทึกผล" if ss.pop("dlg_restored", False) else None)
+    _tdef = "บันทึกผล" if ss.pop("dlg_restored", False) else None
+    try:                                           # แท็บแบบโหลดเฉพาะที่เปิด: รันและส่งเฉพาะแท็บที่ดูอยู่ (เดิมส่งทุกแท็บ ~2 MB ทุกครั้งที่กด/พิมพ์)
+        _T = st.tabs(_tabs, default=_tdef, key="main_tabs", on_change="rerun")
+    except TypeError:                              # Streamlit รุ่นเก่า: ทุกแท็บรันเหมือนเดิม
+        _T = st.tabs(_tabs, default=_tdef)
     tab1, tab2, tab3, tab_lab, tab_ps, tab5 = _T[:6]
     tab6 = _T[6] if AUTH_ON else None
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
+
+def _tab_open(t):
+    """แท็บนี้เปิดอยู่ไหม (ถ้า Streamlit ไม่บอกสถานะ = ถือว่าเปิด รันทุกแท็บแบบเดิม)"""
+    o = getattr(t, "open", None)
+    return True if o is None else bool(o)
+
 
 # ================================================================ TAB 1
 def risk_banner(store_):
@@ -716,154 +726,155 @@ def risk_banner(store_):
 
 
 with tab1:
-    risk_banner(page_store())
-    ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
-    files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
-                             type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
-                             key=f"uploader_{ss['up_ver']}")
-    if ss.pop("cleared_msg", False):
-        st.caption("ล้างรูปที่อัปโหลดออกแล้ว (ระบบไม่เก็บรูปไว้)")
-    t1, t2 = st.columns(2)
-    do_research = t1.toggle("ค้นหาบริบทแมตช์อัตโนมัติ", value=True, key="opt_research",
-                            help="ให้ Gemini ค้นหาข้อมูลจริงทาง Google Search (คิดค่าบริการตามจำนวนคำค้น)")
-    if IS_ADMIN:
-        do_save = t2.toggle("บันทึกสัญญาณลงประวัติ", value=True, key="opt_save")
-    else:
-        do_save = False                                 # User / Local ไม่บันทึกผลลงระบบ
-    quota_left = access.remaining(EMAIL, ROLE, access.load(DATA_DIR)) if AUTH_ON else None
-    if quota_left == 0:
-        st.markdown(f'<div class="res lose">ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()} (เที่ยงคืนเวลาไทย)</div>',
-                    unsafe_allow_html=True)
-    _running = (current_job() or {}).get("status") == "running"
-    go = st.button("วิเคราะห์อัตโนมัติ", type="primary", disabled=not files or quota_left == 0 or _running)
-    box = st.container()
-    opts = get_opts()
-    if go:
-        if not opts["api_key"]:
-            with box:
-                st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
-        elif AUTH_ON and not access.reserve(DATA_DIR, EMAIL, ROLE):
-            with box:
-                st.error(f"ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()}")
+    if _tab_open(tab1):
+        risk_banner(page_store())
+        ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
+        files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
+                                 type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
+                                 key=f"uploader_{ss['up_ver']}")
+        if ss.pop("cleared_msg", False):
+            st.caption("ล้างรูปที่อัปโหลดออกแล้ว (ระบบไม่เก็บรูปไว้)")
+        t1, t2 = st.columns(2)
+        do_research = t1.toggle("ค้นหาบริบทแมตช์อัตโนมัติ", value=True, key="opt_research",
+                                help="ให้ Gemini ค้นหาข้อมูลจริงทาง Google Search (คิดค่าบริการตามจำนวนคำค้น)")
+        if IS_ADMIN:
+            do_save = t2.toggle("บันทึกสัญญาณลงประวัติ", value=True, key="opt_save")
         else:
-            dismiss_job()                            # งานก่อนหน้า (ถ้ามี) ไม่ต้องกู้คืนอีก
-            job = q.job_new(JOB_OWNER)
-            if AUTH_ON:
-                job["on_finish"] = lambda j_, e_=EMAIL, r_=ROLE: (access.refund(DATA_DIR, e_, r_) if j_["status"] == "error" else None)
-            q.job_start(job, pipeline_job, [(uf.name, uf.getvalue()) for uf in files], opts, do_research, do_save)
-            ss["job_id"] = job["id"]
-            st.query_params["job"] = job["id"]
-            ss.pop("res", None)
-            ss.pop("gate", None)
-            ss["up_ver"] += 1                 # ส่งรูปให้งานเบื้องหลังแล้ว -> เคลียร์รูปจากหน้าจอทันที
-            ss["cleared_msg"] = True
-            st.rerun()
-    job = current_job()
-    if job is not None:
-        if job["status"] == "running":
-            ss["job_id"] = job["id"]
-            with box:
-                job_watch(job["id"])
-        elif ss.get("job_seen") != job["id"]:      # โหลดผลครั้งเดียวต่อการเปิดหน้า (เปิดหน้าใหม่/เชื่อมต่อใหม่ = โหลดผลกลับมาให้)
-            ss["job_seen"] = job["id"]
-            ss["job_id"] = job["id"]
-            if job["status"] == "error":
-                ss["job_err"] = job["error"]
-            elif job["status"] == "gate":
-                ss["gate"] = job["result"]
-                ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
+            do_save = False                                 # User / Local ไม่บันทึกผลลงระบบ
+        quota_left = access.remaining(EMAIL, ROLE, access.load(DATA_DIR)) if AUTH_ON else None
+        if quota_left == 0:
+            st.markdown(f'<div class="res lose">ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()} (เที่ยงคืนเวลาไทย)</div>',
+                        unsafe_allow_html=True)
+        _running = (current_job() or {}).get("status") == "running"
+        go = st.button("วิเคราะห์อัตโนมัติ", type="primary", disabled=not files or quota_left == 0 or _running)
+        box = st.container()
+        opts = get_opts()
+        if go:
+            if not opts["api_key"]:
+                with box:
+                    st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
+            elif AUTH_ON and not access.reserve(DATA_DIR, EMAIL, ROLE):
+                with box:
+                    st.error(f"ใช้สิทธิ์วิเคราะห์ของวันนี้ครบแล้ว · รีเซ็ตในอีก {access.reset_in()}")
             else:
-                ss["res"] = job["result"]
-                ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
-    if ss.get("job_err"):
-        with box:
-            st.error(ss["job_err"])
-            if st.button("ปิดข้อความ", key="job_err_close"):
-                ss.pop("job_err", None)
-                dismiss_job()
+                dismiss_job()                            # งานก่อนหน้า (ถ้ามี) ไม่ต้องกู้คืนอีก
+                job = q.job_new(JOB_OWNER)
+                if AUTH_ON:
+                    job["on_finish"] = lambda j_, e_=EMAIL, r_=ROLE: (access.refund(DATA_DIR, e_, r_) if j_["status"] == "error" else None)
+                q.job_start(job, pipeline_job, [(uf.name, uf.getvalue()) for uf in files], opts, do_research, do_save)
+                ss["job_id"] = job["id"]
+                st.query_params["job"] = job["id"]
+                ss.pop("res", None)
+                ss.pop("gate", None)
+                ss["up_ver"] += 1                 # ส่งรูปให้งานเบื้องหลังแล้ว -> เคลียร์รูปจากหน้าจอทันที
+                ss["cleared_msg"] = True
                 st.rerun()
-    if ss.get("gate"):
-        g = ss["gate"]
-        with box:
-            items = "".join(f"<li>{esc(x)}</li>" for x in g["critical"])
-            st.markdown(f'<div class="res lose">พบข้อมูลที่อาจอ่านผิดจากรูป ({len(g["critical"])} จุด) ระบบหยุดไว้ก่อนวิเคราะห์'
-                        f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{items}</ul></div>', unsafe_allow_html=True)
-            st.caption(("ตรวจตัวเลขในรูปเทียบกับข้อมูลที่อ่านได้ (เปิด “ตั้งค่าขั้นสูง” ด้านล่างเพื่อแก้ แล้วกด “วิเคราะห์ใหม่จากข้อมูลที่แก้ไข”) "
-                        if IS_ADMIN else "ตรวจตัวเลขในรูปอีกครั้ง ") + "หรือกดวิเคราะห์ต่อเพื่อดูผล (ไม่เสียสิทธิ์เพิ่ม) · "
-                       "ถ้าวิเคราะห์ต่อโดยไม่แก้ตัวเลข ไม้นี้จะถูก “ข้ามอัตโนมัติ” เป็นไม้เงา ไม่ควรลงเงิน"
-                       + (" · ระบบยังไม่ได้ค้นบริบท (ประหยัดโควตา API) จะค้นตอนกดวิเคราะห์ต่อ หรือหลังแก้ตัวเลขจนผ่านการตรวจ"
-                          if g["m"].get("_need_research") else ""))
-            g1, g2 = st.columns(2)
-            if g1.button("▶ วิเคราะห์ต่อ (ไม้นี้จะเป็นไม้เงา)", type="primary", key="gate_go"):
+        job = current_job()
+        if job is not None:
+            if job["status"] == "running":
+                ss["job_id"] = job["id"]
+                with box:
+                    job_watch(job["id"])
+            elif ss.get("job_seen") != job["id"]:      # โหลดผลครั้งเดียวต่อการเปิดหน้า (เปิดหน้าใหม่/เชื่อมต่อใหม่ = โหลดผลกลับมาให้)
+                ss["job_seen"] = job["id"]
+                ss["job_id"] = job["id"]
+                if job["status"] == "error":
+                    ss["job_err"] = job["error"]
+                elif job["status"] == "gate":
+                    ss["gate"] = job["result"]
+                    ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
+                else:
+                    ss["res"] = job["result"]
+                    ss["match_json"] = job["result"].get("match_json") or ss.get("match_json")
+        if ss.get("job_err"):
+            with box:
+                st.error(ss["job_err"])
+                if st.button("ปิดข้อความ", key="job_err_close"):
+                    ss.pop("job_err", None)
+                    dismiss_job()
+                    st.rerun()
+        if ss.get("gate"):
+            g = ss["gate"]
+            with box:
+                items = "".join(f"<li>{esc(x)}</li>" for x in g["critical"])
+                st.markdown(f'<div class="res lose">พบข้อมูลที่อาจอ่านผิดจากรูป ({len(g["critical"])} จุด) ระบบหยุดไว้ก่อนวิเคราะห์'
+                            f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{items}</ul></div>', unsafe_allow_html=True)
+                st.caption(("ตรวจตัวเลขในรูปเทียบกับข้อมูลที่อ่านได้ (เปิด “ตั้งค่าขั้นสูง” ด้านล่างเพื่อแก้ แล้วกด “วิเคราะห์ใหม่จากข้อมูลที่แก้ไข”) "
+                            if IS_ADMIN else "ตรวจตัวเลขในรูปอีกครั้ง ") + "หรือกดวิเคราะห์ต่อเพื่อดูผล (ไม่เสียสิทธิ์เพิ่ม) · "
+                           "ถ้าวิเคราะห์ต่อโดยไม่แก้ตัวเลข ไม้นี้จะถูก “ข้ามอัตโนมัติ” เป็นไม้เงา ไม่ควรลงเงิน"
+                           + (" · ระบบยังไม่ได้ค้นบริบท (ประหยัดโควตา API) จะค้นตอนกดวิเคราะห์ต่อ หรือหลังแก้ตัวเลขจนผ่านการตรวจ"
+                              if g["m"].get("_need_research") else ""))
+                g1, g2 = st.columns(2)
+                if g1.button("▶ วิเคราะห์ต่อ (ไม้นี้จะเป็นไม้เงา)", type="primary", key="gate_go"):
+                    try:
+                        gm, rerr = json.loads(json.dumps(g["m"])), g["research_err"]
+                        if gm.get("_need_research"):
+                            with st.spinner("กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
+                                rerr = run_research(gm, get_opts())
+                        ss["res"] = make_result(gm, get_opts(), g["ext_warn"], rerr, g["save"])
+                        ss.pop("gate", None)
+                        dismiss_job()
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
+                if g2.button("✕ ยกเลิก", key="gate_cancel"):
+                    ss.pop("gate", None)
+                    dismiss_job()
+                    if AUTH_ON:
+                        access.refund(DATA_DIR, EMAIL, ROLE)      # ไม่ได้ผลวิเคราะห์ -> คืนสิทธิ์
+                    st.rerun()
+        if ss.get("res"):
+            with box:
+                render_result(ss["res"], key="t1")
+
+        if not IS_ADMIN:
+            st.caption("ผลวิเคราะห์เป็นแบบจำลองเชิงสถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำทางการเงิน")
+            _boot.empty()
+            st.stop()                                     # User / Local: จบที่หน้าวิเคราะห์
+
+        with st.expander("ตั้งค่าขั้นสูง"):
+            mc1, mc2, mc3 = st.columns(3)
+            mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
+            mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
+            mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
+            if not q.get_api_key(secret):
+                st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
+            else:
+                st.caption("✓ พบ API key ใน Secrets แล้ว")
+            st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
+            cols = st.columns(2)
+            for i, (k, lb) in enumerate(CTX_LABELS):
+                cols[i % 2].checkbox(lb, key="opt_" + k)
+            c1, c2 = st.columns(2)
+            c1.number_input("จำนวนทีมในลีก (0 = ไม่ระบุ)", 0, 40, 0, key="opt_league_size")
+            c2.selectbox("ทีมที่หนีตาย/ลุ้นหนัก", ["ไม่มี", "เจ้าบ้าน", "ทีมเยือน"], key="opt_desp")
+            st.divider()
+            st.caption("แก้ไขข้อมูลแมตช์เอง แล้ววิเคราะห์ใหม่")
+            ss.setdefault("match_json", json.dumps(q.TEMPLATE, ensure_ascii=False, indent=2))
+            jf = st.file_uploader("หรือโหลดไฟล์ข้อมูลแมตช์", type=["json"], key="jsonfile")
+            if jf is not None and st.button("โหลดไฟล์ที่อัปโหลด"):
+                ss["match_json"] = jf.getvalue().decode("utf-8")
+                st.rerun()
+            st.text_area("ข้อมูลแมตช์", key="match_json", height=300, label_visibility="collapsed")
+            if st.button("วิเคราะห์ใหม่จากข้อมูลที่แก้ไข"):
                 try:
-                    gm, rerr = json.loads(json.dumps(g["m"])), g["research_err"]
-                    if gm.get("_need_research"):
-                        with st.spinner("กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
-                            rerr = run_research(gm, get_opts())
-                    ss["res"] = make_result(gm, get_opts(), g["ext_warn"], rerr, g["save"])
+                    m2 = json.loads(ss["match_json"])
+                    rerr = None
+                    if m2.get("_need_research"):            # ข้ามการค้นบริบทไว้ตอนเจอราคาผิดปกติ -> ค้นตอนนี้ (ถ้าราคาที่แก้ผ่านแล้ว)
+                        chk2 = json.loads(json.dumps(m2))
+                        chk2.pop("warnings", None)
+                        q.validate_match(chk2)
+                        if not chk2.get("critical"):
+                            with st.spinner("ราคาผ่านการตรวจแล้ว กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
+                                rerr = run_research(m2, get_opts())
+                    ss["res"] = make_result(m2, get_opts(), research_err=rerr, save=bool(ss.get("opt_save", True)))
                     ss.pop("gate", None)
                     dismiss_job()
                     st.rerun()
+                except json.JSONDecodeError as e:
+                    st.error(f"รูปแบบข้อมูลไม่ถูกต้อง: {e}")
                 except ValueError as e:
                     st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
-            if g2.button("✕ ยกเลิก", key="gate_cancel"):
-                ss.pop("gate", None)
-                dismiss_job()
-                if AUTH_ON:
-                    access.refund(DATA_DIR, EMAIL, ROLE)      # ไม่ได้ผลวิเคราะห์ -> คืนสิทธิ์
-                st.rerun()
-    if ss.get("res"):
-        with box:
-            render_result(ss["res"], key="t1")
-
-    if not IS_ADMIN:
-        st.caption("ผลวิเคราะห์เป็นแบบจำลองเชิงสถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำทางการเงิน")
-        _boot.empty()
-        st.stop()                                     # User / Local: จบที่หน้าวิเคราะห์
-
-    with st.expander("ตั้งค่าขั้นสูง"):
-        mc1, mc2, mc3 = st.columns(3)
-        mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
-        mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
-        mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
-        if not q.get_api_key(secret):
-            st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
-        else:
-            st.caption("✓ พบ API key ใน Secrets แล้ว")
-        st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
-        cols = st.columns(2)
-        for i, (k, lb) in enumerate(CTX_LABELS):
-            cols[i % 2].checkbox(lb, key="opt_" + k)
-        c1, c2 = st.columns(2)
-        c1.number_input("จำนวนทีมในลีก (0 = ไม่ระบุ)", 0, 40, 0, key="opt_league_size")
-        c2.selectbox("ทีมที่หนีตาย/ลุ้นหนัก", ["ไม่มี", "เจ้าบ้าน", "ทีมเยือน"], key="opt_desp")
-        st.divider()
-        st.caption("แก้ไขข้อมูลแมตช์เอง แล้ววิเคราะห์ใหม่")
-        ss.setdefault("match_json", json.dumps(q.TEMPLATE, ensure_ascii=False, indent=2))
-        jf = st.file_uploader("หรือโหลดไฟล์ข้อมูลแมตช์", type=["json"], key="jsonfile")
-        if jf is not None and st.button("โหลดไฟล์ที่อัปโหลด"):
-            ss["match_json"] = jf.getvalue().decode("utf-8")
-            st.rerun()
-        st.text_area("ข้อมูลแมตช์", key="match_json", height=300, label_visibility="collapsed")
-        if st.button("วิเคราะห์ใหม่จากข้อมูลที่แก้ไข"):
-            try:
-                m2 = json.loads(ss["match_json"])
-                rerr = None
-                if m2.get("_need_research"):            # ข้ามการค้นบริบทไว้ตอนเจอราคาผิดปกติ -> ค้นตอนนี้ (ถ้าราคาที่แก้ผ่านแล้ว)
-                    chk2 = json.loads(json.dumps(m2))
-                    chk2.pop("warnings", None)
-                    q.validate_match(chk2)
-                    if not chk2.get("critical"):
-                        with st.spinner("ราคาผ่านการตรวจแล้ว กำลังค้นหาข้อมูลบริบทแมตช์ ..."):
-                            rerr = run_research(m2, get_opts())
-                ss["res"] = make_result(m2, get_opts(), research_err=rerr, save=bool(ss.get("opt_save", True)))
-                ss.pop("gate", None)
-                dismiss_job()
-                st.rerun()
-            except json.JSONDecodeError as e:
-                st.error(f"รูปแบบข้อมูลไม่ถูกต้อง: {e}")
-            except ValueError as e:
-                st.error(f"ข้อมูลไม่ครบ/ไม่ถูกต้อง: {e}")
 
 def _dlg_open(rid):
     """เปิดหน้าต่างใส่ผล · จำคู่ไว้ในลิงก์ (?dlg=) ด้วย ถ้ามือถือโหลดหน้าใหม่ตอนสลับแอป จะเปิดหน้าต่างเดิมให้อีกครั้ง"""
@@ -1151,72 +1162,73 @@ def settle_dialog(rid):
 
 # ================================================================ TAB 2
 with tab2:
-    store = page_store()
-    if ss.get("settle_html"):
-        show(ss.pop("settle_html"), key="settle_res")
-        cloud_warn()
-    pend_list = [r for r in reversed(store.history) if r["status"] == "pending"]
-    pend = {r["id"]: r for r in pend_list}
-    if ss.get("settle_sel") not in pend:
-        ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
-    st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
-    cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
-    try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
-        picked, tap_ok = STORY.mount(cards_html, key="pend", on_act=True), True
-    except Exception:  # noqa
-        st.markdown(cards_html, unsafe_allow_html=True)
-        picked, tap_ok = None, False
-    if picked and picked in pend:
-        ss["settle_sel"] = picked
-        _dlg_open(picked)
-    if pend and not tap_ok:                            # สำรอง: เบราว์เซอร์/เวอร์ชันที่แตะการ์ดไม่ได้
-        f1_, f2_ = st.columns([3, 1])
-        sel_ = f1_.selectbox("เลือกคู่", list(pend), index=list(pend).index(ss["settle_sel"]), label_visibility="collapsed",
-                             format_func=lambda k: f'{pend[k]["features"]["home"]} vs {pend[k]["features"]["away"]} · {pend[k]["pick"]["label"]}',
-                             key="pend_sel_fb")
-        if f2_.button("เปิด", type="primary", key="pend_open_fb", use_container_width=True):
-            ss["settle_sel"] = sel_
-            _dlg_open(sel_)
-    if ss.get("dlg_rid") in pend:
-        settle_dialog(ss["dlg_rid"])                    # เปิดค้างไว้จนกว่าจะบันทึก/ยกเลิก/ปิดเอง
-    elif ss.get("dlg_rid"):
-        _dlg_clear()
+    if _tab_open(tab2):
+        store = page_store()
+        if ss.get("settle_html"):
+            show(ss.pop("settle_html"), key="settle_res")
+            cloud_warn()
+        pend_list = [r for r in reversed(store.history) if r["status"] == "pending"]
+        pend = {r["id"]: r for r in pend_list}
+        if ss.get("settle_sel") not in pend:
+            ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
+        st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
+        cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
+        try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
+            picked, tap_ok = STORY.mount(cards_html, key="pend", on_act=True), True
+        except Exception:  # noqa
+            st.markdown(cards_html, unsafe_allow_html=True)
+            picked, tap_ok = None, False
+        if picked and picked in pend:
+            ss["settle_sel"] = picked
+            _dlg_open(picked)
+        if pend and not tap_ok:                            # สำรอง: เบราว์เซอร์/เวอร์ชันที่แตะการ์ดไม่ได้
+            f1_, f2_ = st.columns([3, 1])
+            sel_ = f1_.selectbox("เลือกคู่", list(pend), index=list(pend).index(ss["settle_sel"]), label_visibility="collapsed",
+                                 format_func=lambda k: f'{pend[k]["features"]["home"]} vs {pend[k]["features"]["away"]} · {pend[k]["pick"]["label"]}',
+                                 key="pend_sel_fb")
+            if f2_.button("เปิด", type="primary", key="pend_open_fb", use_container_width=True):
+                ss["settle_sel"] = sel_
+                _dlg_open(sel_)
+        if ss.get("dlg_rid") in pend:
+            settle_dialog(ss["dlg_rid"])                    # เปิดค้างไว้จนกว่าจะบันทึก/ยกเลิก/ปิดเอง
+        elif ss.get("dlg_rid"):
+            _dlg_clear()
 
-    # ---------------- แก้ไข/ยกเลิกผลที่ใส่ผิด ----------------
-    st.markdown('<div class="fq"><div class="fq-sec">แก้ไขผลที่ใส่ผิด <small>แก้สกอร์แล้วระบบคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด</small></div></div>',
-                unsafe_allow_html=True)
-    em = ss.pop("edit_msg", None)
-    if em:
-        show(SP.edit_message(em), key="edit_msg")
-        cloud_warn()
-    done_recs = [r for r in reversed(store.history) if r["status"] == "settled"]
-    if not done_recs:
-        st.caption("ยังไม่มีรายการที่บันทึกผลแล้ว")
-    else:
-        eid = st.selectbox("เลือกรายการที่ต้องการแก้", [r["id"] for r in done_recs], key="edit_sel",
-                           format_func=lambda i: next(f"{r['features']['home']} {r['score'][0]}-{r['score'][1]} {r['features']['away']}"
-                                                      + (" (เคยแก้ไข)" if r.get("edits") else "") for r in done_recs if r["id"] == i))
-        er = next(r for r in done_recs if r["id"] == eid)
-        fe = er["features"]
-        show(SP.record_card(er), key="rec_card")
-        c1, c2 = st.columns(2)
-        ehg = c1.number_input(f"ประตู {fe['home']} (ที่ถูกต้อง)", 0, 30, int(er["score"][0]), key=f"ed_hg_{eid}")
-        eag = c2.number_input(f"ประตู {fe['away']} (ที่ถูกต้อง)", 0, 30, int(er["score"][1]), key=f"ed_ag_{eid}")
-        changed = (int(ehg), int(eag)) != tuple(er["score"])
-        sure = st.checkbox("ยืนยัน: ระบบจะคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด (ผลลัพธ์เท่ากับใส่สกอร์ที่ถูกตั้งแต่แรก)", key=f"ed_ok_{eid}")
-        b1, b2 = st.columns(2)
-        if b1.button("บันทึกการแก้ไขสกอร์", type="primary", disabled=not (sure and changed)):
-            with st.spinner("กำลังคำนวณการเรียนรู้ใหม่จากประวัติทั้งหมด (ประมาณ 10-20 วินาที) ..."):
-                r_ = q.edit_result(store, eid, int(ehg), int(eag))
-            ss["edit_msg"] = {"kind": "edit", "title": f"{fe['home']} vs {fe['away']}", **r_}
-            st.rerun()
-        if b2.button("↩ ยกเลิกผลนี้ (กลับเป็นรอผล)", disabled=not sure):
-            with st.spinner("กำลังยกเลิกผลและคำนวณการเรียนรู้ใหม่ (ประมาณ 10-20 วินาที) ..."):
-                r_ = q.revert_result(store, eid)
-            ss["edit_msg"] = {"kind": "revert", "title": f"{fe['home']} vs {fe['away']}", **r_}
-            st.rerun()
-        if not changed:
-            st.caption("แก้ตัวเลขสกอร์ให้ต่างจากที่บันทึกไว้ ปุ่มบันทึกจึงจะใช้งานได้")
+        # ---------------- แก้ไข/ยกเลิกผลที่ใส่ผิด ----------------
+        st.markdown('<div class="fq"><div class="fq-sec">แก้ไขผลที่ใส่ผิด <small>แก้สกอร์แล้วระบบคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด</small></div></div>',
+                    unsafe_allow_html=True)
+        em = ss.pop("edit_msg", None)
+        if em:
+            show(SP.edit_message(em), key="edit_msg")
+            cloud_warn()
+        done_recs = [r for r in reversed(store.history) if r["status"] == "settled"]
+        if not done_recs:
+            st.caption("ยังไม่มีรายการที่บันทึกผลแล้ว")
+        else:
+            eid = st.selectbox("เลือกรายการที่ต้องการแก้", [r["id"] for r in done_recs], key="edit_sel",
+                               format_func=lambda i: next(f"{r['features']['home']} {r['score'][0]}-{r['score'][1]} {r['features']['away']}"
+                                                          + (" (เคยแก้ไข)" if r.get("edits") else "") for r in done_recs if r["id"] == i))
+            er = next(r for r in done_recs if r["id"] == eid)
+            fe = er["features"]
+            show(SP.record_card(er), key="rec_card")
+            c1, c2 = st.columns(2)
+            ehg = c1.number_input(f"ประตู {fe['home']} (ที่ถูกต้อง)", 0, 30, int(er["score"][0]), key=f"ed_hg_{eid}")
+            eag = c2.number_input(f"ประตู {fe['away']} (ที่ถูกต้อง)", 0, 30, int(er["score"][1]), key=f"ed_ag_{eid}")
+            changed = (int(ehg), int(eag)) != tuple(er["score"])
+            sure = st.checkbox("ยืนยัน: ระบบจะคำนวณน้ำหนัก Rule และ Rule ที่เรียนรู้ใหม่จากประวัติทั้งหมด (ผลลัพธ์เท่ากับใส่สกอร์ที่ถูกตั้งแต่แรก)", key=f"ed_ok_{eid}")
+            b1, b2 = st.columns(2)
+            if b1.button("บันทึกการแก้ไขสกอร์", type="primary", disabled=not (sure and changed)):
+                with st.spinner("กำลังคำนวณการเรียนรู้ใหม่จากประวัติทั้งหมด (ประมาณ 10-20 วินาที) ..."):
+                    r_ = q.edit_result(store, eid, int(ehg), int(eag))
+                ss["edit_msg"] = {"kind": "edit", "title": f"{fe['home']} vs {fe['away']}", **r_}
+                st.rerun()
+            if b2.button("↩ ยกเลิกผลนี้ (กลับเป็นรอผล)", disabled=not sure):
+                with st.spinner("กำลังยกเลิกผลและคำนวณการเรียนรู้ใหม่ (ประมาณ 10-20 วินาที) ..."):
+                    r_ = q.revert_result(store, eid)
+                ss["edit_msg"] = {"kind": "revert", "title": f"{fe['home']} vs {fe['away']}", **r_}
+                st.rerun()
+            if not changed:
+                st.caption("แก้ตัวเลขสกอร์ให้ต่างจากที่บันทึกไว้ ปุ่มบันทึกจึงจะใช้งานได้")
 
 # ================================================================ TAB 3
 def _data_stamp():
@@ -1231,9 +1243,8 @@ def _data_stamp():
     return tuple(out)
 
 
-@st.fragment(run_every=10)
 def stats_live():
-    """หน้าสถิติแบบ realtime: ตรวจทุก 10 วินาที ถ้ามีผลใหม่ (จากเครื่องใดก็ได้) จะคำนวณกราฟใหม่ทันที"""
+    """หน้าสถิติ: คำนวณใหม่เมื่อไฟล์ข้อมูลเปลี่ยน (มีผลใหม่จากเครื่องใดก็ได้) · ตัวตรวจทุก 10 วินาทีอยู่ใน stats_watch"""
     stamp = _data_stamp()
     cache = ss.get("_stats_live")
     if not cache or cache["stamp"] != stamp:
@@ -1244,412 +1255,426 @@ def stats_live():
             st.toast(f"มีผลใหม่ อัปเดตสถิติแล้ว ({n_done} นัด)")
         cache = {"stamp": stamp, "html": html_, "n": n_done, "at": q.now_th("%H:%M:%S")}
         ss["_stats_live"] = cache
-    st.caption(f"อัปเดตอัตโนมัติ · ข้อมูลล่าสุดเมื่อ {cache['at']} · ตรวจผลใหม่ทุก 10 วินาที")
+    stats_watch()
     show(cache["html"], key="stats")
 
 
-with tab3:
-    store = page_store()
-    S = store.state
-    rk_ = risk_banner(store)
-    # v6 คู่ขนาน / ห้องทดลองรวม: ยังเก็บข้อมูลตอนวิเคราะห์ตามเดิม (เอาตารางออกจากหน้าแอป 4 ธ.ค. 2026)
-    stats_live()
-    with st.expander("คุมความเสี่ยง: ทุน · หน่วย · เพดานขาดทุน · ไม้กระดาษ"):
-        P0 = store.params
-        r1, r2 = st.columns(2)
-        n_bank = r1.number_input("ทุนทั้งหมด (บาท) · 0 = ไม่ระบุ", 0.0, 1e9, float(P0.get("risk_bankroll", 0.0)), 100.0, key="rk_bank")
-        n_unit = r2.number_input("1 หน่วย = กี่บาท · 0 = ไม่ระบุ", 0.0, 1e8, float(P0.get("risk_unit", 0.0)), 10.0, key="rk_unit")
-        r3, r4 = st.columns(2)
-        n_day = r3.number_input("เพดานขาดทุนต่อวัน (หน่วย) · 0 = ปิด", 0.0, 100.0, float(P0.get("risk_day_limit", 5.0)), 0.5, key="rk_day")
-        n_dd = r4.number_input("เพดานช่วงดิ่งรวม (หน่วย) · 0 = ปิด", 0.0, 500.0, float(P0.get("risk_dd_limit", 40.0)), 1.0, key="rk_dd")
-        n_pp = st.toggle("ติ๊ก “ไม้กระดาษ” ไว้เป็นค่าเริ่มต้นตอนบันทึกผล (สำหรับช่วงพักเงินจริง)", value=bool(P0.get("risk_paper_default", False)), key="rk_pp")
-        if n_unit and n_bank:
-            st.caption(f"1 หน่วย = {n_unit / n_bank:.2%} ของทุน · ช่วงดิ่ง 60 หน่วย (กรณีแย่ที่จำลองไว้) = {60 * n_unit / n_bank:.0%} ของทุน"
-                       + (" · แนะนำไม่เกิน 1% ต่อหน่วย" if n_unit / n_bank > 0.01 else ""))
-        if n_bank:
-            st.caption(f"แนะนำ 1 หน่วย ไม่เกิน 1-2% ของทุน = {n_bank * 0.01:,.0f}-{n_bank * 0.02:,.0f} บาท "
-                       "(ช่วง 3 สัปดาห์แรกของเดือนนี้ขาดทุนต่อเนื่อง ~11 หน่วย ถ้าหน่วยใหญ่เกิน ทุนจะหมดก่อนเห็นผลจริง)")
-        if n_unit and n_bank:                        # เพดานที่ตั้งเป็น "หน่วย" ต้องไม่เกินทุน ไม่เช่นนั้นทุนหมดก่อนระบบเตือน
-            cf = []
-            if n_dd and n_dd * n_unit > n_bank:
-                cf.append(f"เพดานช่วงดิ่ง {n_dd:g} หน่วย = {n_dd * n_unit:,.0f} บาท มากกว่าทุน {n_bank:,.0f} บาท "
-                          f"(ควรไม่เกิน {n_bank * 0.3 / n_unit:.0f} หน่วย = 30% ของทุน)")
-            if n_day and n_day * n_unit > n_bank * 0.2:
-                cf.append(f"เพดานต่อวัน {n_day:g} หน่วย = {n_day * n_unit:,.0f} บาท = {n_day * n_unit / n_bank:.0%} ของทุนในวันเดียว")
-            if cf:
-                st.warning("ค่าที่ตั้งไม่เข้ากับทุน: " + " · ".join(cf) + " — ทุนอาจหมดก่อนระบบจะเตือน")
-        if st.button("บันทึกการตั้งค่าความเสี่ยง", key="rk_save"):
-            store.state.setdefault("params", {}).update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
-                                          "risk_dd_limit": float(n_dd), "risk_paper_default": bool(n_pp)})
-            store.save()
-            st.success("บันทึกแล้ว")
-            cloud_warn()
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("กำไรเงินจริง (หน่วย)", f"{rk_['cum']:+.2f}", f"{rk_['cum_money']:+,.0f} บาท" if "cum_money" in rk_ else None)
-        m2.metric("ช่วงดิ่งตอนนี้ (หน่วย)", f"{rk_['dd']:+.2f}", f"{rk_['dd_pct']:+.1%} ของทุน" if "dd_pct" in rk_ else None)
-        m3.metric("วันนี้ (หน่วย)", f"{rk_['day']:+.2f}", f"{rk_['day_n']} ไม้")
-        m4.metric("ไม้กระดาษ", f"{rk_['paper_n']}")
-        st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
-    es_ = q.eval_status(store)                      # ช่วงประเมิน logic: ล็อกค่าที่เปลี่ยนการฟันธงจนกว่าไม้ที่มีราคาปิดจะครบ
-    LOCK_ = es_["locked"] and not ss.get("eval_unlock")
+@st.fragment(run_every=10)
+def stats_watch():
+    """ตรวจทุก 10 วินาทีว่ามีผลใหม่ไหม · ส่งแค่บรรทัดเวลา (เดิมส่งหน้าสถิติทั้งหน้า ~1 MB ซ้ำทุก 10 วินาที แม้ไม่มีอะไรเปลี่ยน)"""
+    cache = ss.get("_stats_live") or {}
+    if cache.get("stamp") != _data_stamp():
+        st.rerun()                                 # มีผลใหม่ -> รันหน้าใหม่ (เฉพาะแท็บที่เปิด) เพื่อคำนวณสถิติใหม่
+    st.caption(f"อัปเดตอัตโนมัติ · ข้อมูลล่าสุดเมื่อ {cache.get('at', '-')} · ตรวจผลใหม่ทุก 10 วินาที")
 
-    def _lock_hint():
-        if LOCK_:
-            st.caption("🔒 ปุ่มนี้ถูกล็อกระหว่างช่วงประเมิน logic · ติ๊ก “ปลดล็อกเพื่อแก้ logic” ที่ด้านบนสุดของกล่อง "
-                       "“ตั้งค่าระบบ: สถานะ ข้าม และการแช่แข็งน้ำหนัก Rule” ก่อน แล้วปุ่มจะกดได้")
-    with st.expander("ตั้งค่าระบบ: สถานะ “ข้าม” และการแช่แข็งน้ำหนัก Rule"):
-        if es_["locked"]:
-            st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
-                    "ระหว่างนี้ล็อกค่าที่เปลี่ยนการฟันธง (สถานะข้าม, แช่แข็งน้ำหนัก, ตัวกรองช่วงคะแนน, อันดับในบอลถ้วย, กลุ่มบริบท, "
-                    "Rule ที่พัก/อนุมัติ/ถอนการอนุมัติ, ล็อกสถานะ Rule, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ · "
-                    "ระหว่างนี้ Rule ที่ผ่านเกณฑ์จะรอคุณอนุมัติเสมอ แม้ปิดล็อกสถานะ Rule ไว้")
-            st.checkbox("ปลดล็อกเพื่อแก้ logic (การเปลี่ยนจะเริ่มช่วงประเมินใหม่จาก 0 · ผลช่วงนี้ยังดูได้ในหน้าสถิติ)", key="eval_unlock")
-        elif es_["status"] in ("better", "worse", "flat"):
-            st.success(f"ช่วงประเมิน logic ครบ {es_['target']} ไม้แล้ว · CLV เฉลี่ย {es_['clv']['mean_best'] * 100:+.2f}% (z {es_['clv']['z']:+.2f}) "
-                       "· แก้ logic ได้ (จะเริ่มช่วงประเมินใหม่)")
-        P0 = store.params
-        a1, a2 = st.columns(2)
-        n_skip = a1.toggle("เปิดสถานะ “ข้าม” เมื่อสัญญาณอ่อน/ขัดกัน", value=bool(P0["skip_enabled"]), disabled=LOCK_, key="cfg_skip")
-        n_frz = a2.toggle("แช่แข็งน้ำหนัก Rule (เรียนรู้เบื้องหลัง)", value=bool(P0["freeze_weights"]), disabled=LOCK_, key="cfg_frz")
-        b1, b2 = st.columns(2)
-        n_min = b1.number_input("ข้ามเมื่อคะแนนต่ำกว่า", 0.0, 10.0, float(P0["skip_min_strength"]), 0.1, disabled=LOCK_, key="cfg_min")
-        n_cf = b2.number_input("ข้ามเมื่อฝั่งตรงข้ามได้คะแนน ≥ (สัดส่วนของฝั่งที่เลือก)", 0.1, 1.0, float(P0["skip_conflict"]), 0.05, disabled=LOCK_, key="cfg_cf")
-        c1_, c2_ = st.columns(2)
-        n_mv = c1_.checkbox("ข้ามเมื่อสัญญาณมาจากการไหลของราคาล้วน", value=bool(P0["skip_move_only"]), disabled=LOCK_, key="cfg_mv")
-        n_vf = c2_.checkbox("ข้ามเมื่อตรวจเหย้า/เยือนไม่ผ่าน", value=bool(P0["skip_verify_fail"]), disabled=LOCK_, key="cfg_vf")
-        g1_, g2_ = st.columns([3, 2])
-        n_gate = g1_.toggle("ตัวกรองช่วงคะแนน: งดลงทุนเมื่อประเภทไม้ × ช่วงคะแนนนั้นชนะต่ำกว่าจุดคุ้มทุนหรือขาดทุน",
-                            value=bool(P0.get("gate_enabled", True)), disabled=LOCK_, key="cfg_gate")
-        n_gmin = g2_.number_input("ตัดสินเมื่อช่วงนั้นมีอย่างน้อย (ไม้)", 5, 200, int(P0.get("gate_min_n", 20)), disabled=LOCK_, key="cfg_gmin")
-        n_tn = st.toggle("ค้นข่าวทีม (xG/ตัวเจ็บ/วันพัก) ทุกการวิเคราะห์ · ใช้โควตา Gemini เพิ่มราว 1 เท่า และยังไม่มีผลต่อการฟันธง",
-                         value=bool(P0.get("team_news_enabled", False)), key="cfg_tn")
-        n_cupr = st.toggle("บอลถ้วยรอบแบ่งกลุ่ม: ไม่ใช้อันดับตารางด้วย (ถ้าปิด จะใช้อันดับได้ เพราะสองทีมอยู่กลุ่มเดียวกัน · "
-                           "รอบน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร ไม่ใช้อันดับอยู่แล้ว)",
-                           value=bool(P0.get("cup_rank_off_all", False)), disabled=LOCK_, key="cfg_cupr")
-        n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
-                           value=bool(P0.get("lock_unlocks", True)), disabled=LOCK_, key="cfg_lock")
-        _modes = {"sum": "รวมทุก Rule (sum)", "grouped": "นับกลุ่มข้อมูลละครั้ง (grouped)"}
-        n_sm = st.radio("วิธีรวมคะแนน", list(_modes), index=list(_modes).index(P0.get("score_mode", "sum")) if P0.get("score_mode", "sum") in _modes else 0,
-                        format_func=_modes.get, horizontal=True, disabled=LOCK_, key="cfg_sm",
-                        help="เทียบสองแบบด้วย CLV ได้ที่ “ห้องทดลอง” ในหน้าสถิติ ก่อนเปลี่ยน")
-        if st.button("บันทึกการตั้งค่า", key="cfg_save"):
-            store.state.setdefault("params", {}).update({"skip_enabled": n_skip, "freeze_weights": n_frz,
-                                                         "skip_min_strength": float(n_min), "skip_conflict": float(n_cf),
-                                                         "skip_move_only": n_mv, "skip_verify_fail": n_vf, "lock_unlocks": n_lock,
-                                                         "gate_enabled": n_gate, "gate_min_n": int(n_gmin),
-                                                         "team_news_enabled": n_tn, "cup_rank_off_all": n_cupr, "score_mode": n_sm})
-            if n_frz:
-                q.weight_key(store)                # สร้างน้ำหนักเงาจากน้ำหนักปัจจุบัน
-            store.save()
-            st.success("บันทึกแล้ว · มีผลกับการวิเคราะห์ครั้งถัดไป (ไม้ที่บันทึกไว้แล้วไม่เปลี่ยน)")
-            cloud_warn()
-        st.caption("การตั้งค่าเหล่านี้ไม่เปลี่ยนไม้ที่ระบบเลือก แค่ติดป้าย “ข้าม” ให้ไม้ที่ไม่ผ่านเกณฑ์ และนับแยกในสถิติ")
-        act_rules = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "active")
-        if act_rules:
-            st.markdown("**Rule ที่เปิดใช้อยู่ (มีผลต่อการฟันธง)**")
-            lc0_ = store.state["lifecycle"]
-            apv_ = set(store.params.get("approved_rules") or [])
-            rows_ar = []
-            for k in act_rules:
-                pw_, pl_ = (lc0_[k].get("post") or [0, 0])
-                cv_ = lc0_[k].get("clv") or {}
-                g_ = next((g for g in store.state.get("guard_rules") or [] if g["id"] == k), None)
-                rows_ar.append([k, q.guard_text(g_) if g_ else q.RULE_NAMES.get(k, ""), "คุณอนุมัติ" if k in apv_ else "ระบบเปิดเอง",
-                                f"{pw_}-{pl_}" + (f" ({pw_ / (pw_ + pl_):.0%})" if pw_ + pl_ else ""),
-                                f"{cv_['mean'] * 100:+.2f}% ({cv_['n']} ไม้, z {cv_['z']:+.2f})" if cv_.get("n") else "ยังไม่มี"])
-            st.markdown(html_table(["Rule", "ชื่อ", "ที่มา", "ผลหลังเปิดใช้ (ชนะ %)", "CLV"], rows_ar), unsafe_allow_html=True)
-            st.caption(f"จุดคุ้มทุนอัตราชนะราว {float(store.params.get('breakeven_wr', 0.525)):.1%} · CLV ต่ำกว่า 0 = ได้ราคาแย่กว่าราคาปิดโดยเฉลี่ย")
-            rv_sel = st.multiselect("ถอนการอนุมัติ / ปิด Rule", act_rules, key="cfg_rev_sel",
-                                    format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
-            rv_ok = st.checkbox("ยืนยัน: Rule ที่เลือกจะหยุดมีผลต่อการฟันธงทันที (ถอดถาวร ไม่เปิดคืนเอง)", key="cfg_rev_ok")
-            _lock_hint()
-            if st.button("ถอนการอนุมัติ", disabled=LOCK_ or not (rv_sel and rv_ok), key="cfg_rev_go"):
-                for k in rv_sel:
-                    q.revoke_rule(store, k, "ผลหลังเปิดใช้ไม่ดีพอ")
+
+with tab3:
+    if _tab_open(tab3):
+        store = page_store()
+        S = store.state
+        rk_ = risk_banner(store)
+        # v6 คู่ขนาน / ห้องทดลองรวม: ยังเก็บข้อมูลตอนวิเคราะห์ตามเดิม (เอาตารางออกจากหน้าแอป 4 ธ.ค. 2026)
+        stats_live()
+        with st.expander("คุมความเสี่ยง: ทุน · หน่วย · เพดานขาดทุน · ไม้กระดาษ"):
+            P0 = store.params
+            r1, r2 = st.columns(2)
+            n_bank = r1.number_input("ทุนทั้งหมด (บาท) · 0 = ไม่ระบุ", 0.0, 1e9, float(P0.get("risk_bankroll", 0.0)), 100.0, key="rk_bank")
+            n_unit = r2.number_input("1 หน่วย = กี่บาท · 0 = ไม่ระบุ", 0.0, 1e8, float(P0.get("risk_unit", 0.0)), 10.0, key="rk_unit")
+            r3, r4 = st.columns(2)
+            n_day = r3.number_input("เพดานขาดทุนต่อวัน (หน่วย) · 0 = ปิด", 0.0, 100.0, float(P0.get("risk_day_limit", 5.0)), 0.5, key="rk_day")
+            n_dd = r4.number_input("เพดานช่วงดิ่งรวม (หน่วย) · 0 = ปิด", 0.0, 500.0, float(P0.get("risk_dd_limit", 40.0)), 1.0, key="rk_dd")
+            n_pp = st.toggle("ติ๊ก “ไม้กระดาษ” ไว้เป็นค่าเริ่มต้นตอนบันทึกผล (สำหรับช่วงพักเงินจริง)", value=bool(P0.get("risk_paper_default", False)), key="rk_pp")
+            if n_unit and n_bank:
+                st.caption(f"1 หน่วย = {n_unit / n_bank:.2%} ของทุน · ช่วงดิ่ง 60 หน่วย (กรณีแย่ที่จำลองไว้) = {60 * n_unit / n_bank:.0%} ของทุน"
+                           + (" · แนะนำไม่เกิน 1% ต่อหน่วย" if n_unit / n_bank > 0.01 else ""))
+            if n_bank:
+                st.caption(f"แนะนำ 1 หน่วย ไม่เกิน 1-2% ของทุน = {n_bank * 0.01:,.0f}-{n_bank * 0.02:,.0f} บาท "
+                           "(ช่วง 3 สัปดาห์แรกของเดือนนี้ขาดทุนต่อเนื่อง ~11 หน่วย ถ้าหน่วยใหญ่เกิน ทุนจะหมดก่อนเห็นผลจริง)")
+            if n_unit and n_bank:                        # เพดานที่ตั้งเป็น "หน่วย" ต้องไม่เกินทุน ไม่เช่นนั้นทุนหมดก่อนระบบเตือน
+                cf = []
+                if n_dd and n_dd * n_unit > n_bank:
+                    cf.append(f"เพดานช่วงดิ่ง {n_dd:g} หน่วย = {n_dd * n_unit:,.0f} บาท มากกว่าทุน {n_bank:,.0f} บาท "
+                              f"(ควรไม่เกิน {n_bank * 0.3 / n_unit:.0f} หน่วย = 30% ของทุน)")
+                if n_day and n_day * n_unit > n_bank * 0.2:
+                    cf.append(f"เพดานต่อวัน {n_day:g} หน่วย = {n_day * n_unit:,.0f} บาท = {n_day * n_unit / n_bank:.0%} ของทุนในวันเดียว")
+                if cf:
+                    st.warning("ค่าที่ตั้งไม่เข้ากับทุน: " + " · ".join(cf) + " — ทุนอาจหมดก่อนระบบจะเตือน")
+            if st.button("บันทึกการตั้งค่าความเสี่ยง", key="rk_save"):
+                store.state.setdefault("params", {}).update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
+                                              "risk_dd_limit": float(n_dd), "risk_paper_default": bool(n_pp)})
                 store.save()
-                st.success("ถอนแล้ว: " + ", ".join(rv_sel) + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้ (ช่วงประเมิน logic จะเริ่มใหม่)")
+                st.success("บันทึกแล้ว")
                 cloud_warn()
-        g_ready = [g for g in store.state.get("guard_rules") or []
-                   if (store.state.get("lifecycle") or {}).get(g["id"], {}).get("status") == "shadow"
-                   and (store.state.get("lifecycle") or {}).get(g["id"], {}).get("ready")]
-        if g_ready:
-            st.markdown("**อนุมัติ Rule ป้องกัน (ระบบเรียนรู้เอง)** · เปิดใช้แล้ว ไม้ที่ตรงรูปแบบจะถูก “ข้าม”")
-            lcg_ = store.state["lifecycle"]
-            st.markdown(html_table(["Rule", "รูปแบบ", "ในอดีต", "ไม้ใหม่ (ใช้ตัดสิน)", "CLV ไม้ใหม่"],
-                                   [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {g['profit']:+.1f} (z {g['z']:+.2f})",
-                                     f"{lcg_[g['id']].get('oos', {}).get('n', 0)} ไม้ {lcg_[g['id']].get('oos', {}).get('profit', 0):+.1f} "
-                                     f"(z {lcg_[g['id']].get('oos', {}).get('z', 0):+.2f})",
-                                     f"{lcg_[g['id']].get('clv', {}).get('mean', 0) * 100:+.2f}% ({lcg_[g['id']].get('clv', {}).get('n', 0)})"]
-                                    for g in g_ready]), unsafe_allow_html=True)
-            gsel_ = st.multiselect("เลือก Rule ป้องกันที่จะเปิดใช้", [g["id"] for g in g_ready], key="cfg_gappr",
-                                   format_func=lambda k: f"{k} {next(q.guard_text(g) for g in g_ready if g['id'] == k)}")
-            gok_ = st.checkbox("ยืนยัน: ไม้ที่ตรงรูปแบบจะถูกข้าม (มีผลต่อการฟันธง)", key="cfg_gappr_ok")
-            _lock_hint()
-            if st.button("เปิดใช้ Rule ป้องกันที่เลือก", disabled=LOCK_ or not (gsel_ and gok_), key="cfg_gappr_go"):
-                for k_ in gsel_:
-                    q.approve_rule(store, k_)
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("กำไรเงินจริง (หน่วย)", f"{rk_['cum']:+.2f}", f"{rk_['cum_money']:+,.0f} บาท" if "cum_money" in rk_ else None)
+            m2.metric("ช่วงดิ่งตอนนี้ (หน่วย)", f"{rk_['dd']:+.2f}", f"{rk_['dd_pct']:+.1%} ของทุน" if "dd_pct" in rk_ else None)
+            m3.metric("วันนี้ (หน่วย)", f"{rk_['day']:+.2f}", f"{rk_['day_n']} ไม้")
+            m4.metric("ไม้กระดาษ", f"{rk_['paper_n']}")
+            st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
+        es_ = q.eval_status(store)                      # ช่วงประเมิน logic: ล็อกค่าที่เปลี่ยนการฟันธงจนกว่าไม้ที่มีราคาปิดจะครบ
+        LOCK_ = es_["locked"] and not ss.get("eval_unlock")
+
+        def _lock_hint():
+            if LOCK_:
+                st.caption("🔒 ปุ่มนี้ถูกล็อกระหว่างช่วงประเมิน logic · ติ๊ก “ปลดล็อกเพื่อแก้ logic” ที่ด้านบนสุดของกล่อง "
+                           "“ตั้งค่าระบบ: สถานะ ข้าม และการแช่แข็งน้ำหนัก Rule” ก่อน แล้วปุ่มจะกดได้")
+        with st.expander("ตั้งค่าระบบ: สถานะ “ข้าม” และการแช่แข็งน้ำหนัก Rule"):
+            if es_["locked"]:
+                st.info(f"ช่วงประเมิน logic: มีไม้ที่มีราคาปิดแล้ว {es_['n_clv']}/{es_['target']} ไม้ (เริ่ม {es_['since'][:16]}) · "
+                        "ระหว่างนี้ล็อกค่าที่เปลี่ยนการฟันธง (สถานะข้าม, แช่แข็งน้ำหนัก, ตัวกรองช่วงคะแนน, อันดับในบอลถ้วย, กลุ่มบริบท, "
+                        "Rule ที่พัก/อนุมัติ/ถอนการอนุมัติ, ล็อกสถานะ Rule, น้ำหนัก, คำนวณสถานะ Rule ใหม่) เพื่อให้ตัดสินด้วย CLV ได้ · ค่าอื่นแก้ได้ตามปกติ · "
+                        "ระหว่างนี้ Rule ที่ผ่านเกณฑ์จะรอคุณอนุมัติเสมอ แม้ปิดล็อกสถานะ Rule ไว้")
+                st.checkbox("ปลดล็อกเพื่อแก้ logic (การเปลี่ยนจะเริ่มช่วงประเมินใหม่จาก 0 · ผลช่วงนี้ยังดูได้ในหน้าสถิติ)", key="eval_unlock")
+            elif es_["status"] in ("better", "worse", "flat"):
+                st.success(f"ช่วงประเมิน logic ครบ {es_['target']} ไม้แล้ว · CLV เฉลี่ย {es_['clv']['mean_best'] * 100:+.2f}% (z {es_['clv']['z']:+.2f}) "
+                           "· แก้ logic ได้ (จะเริ่มช่วงประเมินใหม่)")
+            P0 = store.params
+            a1, a2 = st.columns(2)
+            n_skip = a1.toggle("เปิดสถานะ “ข้าม” เมื่อสัญญาณอ่อน/ขัดกัน", value=bool(P0["skip_enabled"]), disabled=LOCK_, key="cfg_skip")
+            n_frz = a2.toggle("แช่แข็งน้ำหนัก Rule (เรียนรู้เบื้องหลัง)", value=bool(P0["freeze_weights"]), disabled=LOCK_, key="cfg_frz")
+            b1, b2 = st.columns(2)
+            n_min = b1.number_input("ข้ามเมื่อคะแนนต่ำกว่า", 0.0, 10.0, float(P0["skip_min_strength"]), 0.1, disabled=LOCK_, key="cfg_min")
+            n_cf = b2.number_input("ข้ามเมื่อฝั่งตรงข้ามได้คะแนน ≥ (สัดส่วนของฝั่งที่เลือก)", 0.1, 1.0, float(P0["skip_conflict"]), 0.05, disabled=LOCK_, key="cfg_cf")
+            c1_, c2_ = st.columns(2)
+            n_mv = c1_.checkbox("ข้ามเมื่อสัญญาณมาจากการไหลของราคาล้วน", value=bool(P0["skip_move_only"]), disabled=LOCK_, key="cfg_mv")
+            n_vf = c2_.checkbox("ข้ามเมื่อตรวจเหย้า/เยือนไม่ผ่าน", value=bool(P0["skip_verify_fail"]), disabled=LOCK_, key="cfg_vf")
+            g1_, g2_ = st.columns([3, 2])
+            n_gate = g1_.toggle("ตัวกรองช่วงคะแนน: งดลงทุนเมื่อประเภทไม้ × ช่วงคะแนนนั้นชนะต่ำกว่าจุดคุ้มทุนหรือขาดทุน",
+                                value=bool(P0.get("gate_enabled", True)), disabled=LOCK_, key="cfg_gate")
+            n_gmin = g2_.number_input("ตัดสินเมื่อช่วงนั้นมีอย่างน้อย (ไม้)", 5, 200, int(P0.get("gate_min_n", 20)), disabled=LOCK_, key="cfg_gmin")
+            n_tn = st.toggle("ค้นข่าวทีม (xG/ตัวเจ็บ/วันพัก) ทุกการวิเคราะห์ · ใช้โควตา Gemini เพิ่มราว 1 เท่า และยังไม่มีผลต่อการฟันธง",
+                             value=bool(P0.get("team_news_enabled", False)), key="cfg_tn")
+            n_cupr = st.toggle("บอลถ้วยรอบแบ่งกลุ่ม: ไม่ใช้อันดับตารางด้วย (ถ้าปิด จะใช้อันดับได้ เพราะสองทีมอยู่กลุ่มเดียวกัน · "
+                               "รอบน็อกเอาต์/ถ้วยในประเทศ/กระชับมิตร ไม่ใช้อันดับอยู่แล้ว)",
+                               value=bool(P0.get("cup_rank_off_all", False)), disabled=LOCK_, key="cfg_cupr")
+            n_lock = st.toggle("ล็อกสถานะ Rule: ไม่เปิดใช้ Rule ใหม่อัตโนมัติ (Rule ที่ผ่านเกณฑ์จะติดป้าย “พร้อมใช้” แต่ยังไม่มีผลต่อการฟันธง)",
+                               value=bool(P0.get("lock_unlocks", True)), disabled=LOCK_, key="cfg_lock")
+            _modes = {"sum": "รวมทุก Rule (sum)", "grouped": "นับกลุ่มข้อมูลละครั้ง (grouped)"}
+            n_sm = st.radio("วิธีรวมคะแนน", list(_modes), index=list(_modes).index(P0.get("score_mode", "sum")) if P0.get("score_mode", "sum") in _modes else 0,
+                            format_func=_modes.get, horizontal=True, disabled=LOCK_, key="cfg_sm",
+                            help="เทียบสองแบบด้วย CLV ได้ที่ “ห้องทดลอง” ในหน้าสถิติ ก่อนเปลี่ยน")
+            if st.button("บันทึกการตั้งค่า", key="cfg_save"):
+                store.state.setdefault("params", {}).update({"skip_enabled": n_skip, "freeze_weights": n_frz,
+                                                             "skip_min_strength": float(n_min), "skip_conflict": float(n_cf),
+                                                             "skip_move_only": n_mv, "skip_verify_fail": n_vf, "lock_unlocks": n_lock,
+                                                             "gate_enabled": n_gate, "gate_min_n": int(n_gmin),
+                                                             "team_news_enabled": n_tn, "cup_rank_off_all": n_cupr, "score_mode": n_sm})
+                if n_frz:
+                    q.weight_key(store)                # สร้างน้ำหนักเงาจากน้ำหนักปัจจุบัน
                 store.save()
-                st.success("เปิดใช้แล้ว: " + ", ".join(gsel_))
+                st.success("บันทึกแล้ว · มีผลกับการวิเคราะห์ครั้งถัดไป (ไม้ที่บันทึกไว้แล้วไม่เปลี่ยน)")
                 cloud_warn()
-        ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items()
-                        if v.get("status") == "shadow" and v.get("ready") and v.get("kind") != "guard")
-        st.markdown("**อนุมัติ Rule ที่ผ่านเกณฑ์**")
-        if not ready_:
-            st.caption("ยังไม่มี Rule เงาที่ผ่านเกณฑ์ · เมื่อมี จะขึ้นที่นี่ให้อนุมัติทีละข้อ (Rule ที่อนุมัติแล้วจะมีผลต่อการฟันธงนัดถัดไป)")
-        else:
-            lc_ = store.state["lifecycle"]
-            k_tested = sum(1 for k, v in lc_.items() if k in q.EXPERIMENTAL and v.get("status") in ("shadow", "retired", "active"))
-            rows_ = []
-            for k in ready_:
-                p1, pk_ = q.rule_luck(lc_[k], k_tested, float(store.params.get("breakeven_wr", 0.5263)))
-                cv, cn = q.rule_clv(store.history, k)
-                verdict_ = ("น่าเชื่อ" if pk_ < 0.05 and (cv is None or cv > 0) else
-                            "ระวัง: อาจเป็นโชค" if pk_ >= 0.05 else "ระวัง: CLV ติดลบ")
-                rows_.append([k, q.RULE_NAMES.get(k, ""), f"{lc_[k]['w']}-{lc_[k]['l']}", f"{p1:.1%}", f"{pk_:.0%}",
-                              (f"{cv * 100:+.1f}% ({cn} ไม้)" if cv is not None else "ยังไม่มี"), verdict_])
-            st.markdown(html_table(["Rule", "ชื่อ", "ผล", "โอกาสเป็นโชค (ข้อเดียว)", f"เมื่อนับว่าทดสอบ {k_tested} ข้อ", "CLV", "สรุป"], rows_),
+            st.caption("การตั้งค่าเหล่านี้ไม่เปลี่ยนไม้ที่ระบบเลือก แค่ติดป้าย “ข้าม” ให้ไม้ที่ไม่ผ่านเกณฑ์ และนับแยกในสถิติ")
+            act_rules = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "active")
+            if act_rules:
+                st.markdown("**Rule ที่เปิดใช้อยู่ (มีผลต่อการฟันธง)**")
+                lc0_ = store.state["lifecycle"]
+                apv_ = set(store.params.get("approved_rules") or [])
+                rows_ar = []
+                for k in act_rules:
+                    pw_, pl_ = (lc0_[k].get("post") or [0, 0])
+                    cv_ = lc0_[k].get("clv") or {}
+                    g_ = next((g for g in store.state.get("guard_rules") or [] if g["id"] == k), None)
+                    rows_ar.append([k, q.guard_text(g_) if g_ else q.RULE_NAMES.get(k, ""), "คุณอนุมัติ" if k in apv_ else "ระบบเปิดเอง",
+                                    f"{pw_}-{pl_}" + (f" ({pw_ / (pw_ + pl_):.0%})" if pw_ + pl_ else ""),
+                                    f"{cv_['mean'] * 100:+.2f}% ({cv_['n']} ไม้, z {cv_['z']:+.2f})" if cv_.get("n") else "ยังไม่มี"])
+                st.markdown(html_table(["Rule", "ชื่อ", "ที่มา", "ผลหลังเปิดใช้ (ชนะ %)", "CLV"], rows_ar), unsafe_allow_html=True)
+                st.caption(f"จุดคุ้มทุนอัตราชนะราว {float(store.params.get('breakeven_wr', 0.525)):.1%} · CLV ต่ำกว่า 0 = ได้ราคาแย่กว่าราคาปิดโดยเฉลี่ย")
+                rv_sel = st.multiselect("ถอนการอนุมัติ / ปิด Rule", act_rules, key="cfg_rev_sel",
+                                        format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
+                rv_ok = st.checkbox("ยืนยัน: Rule ที่เลือกจะหยุดมีผลต่อการฟันธงทันที (ถอดถาวร ไม่เปิดคืนเอง)", key="cfg_rev_ok")
+                _lock_hint()
+                if st.button("ถอนการอนุมัติ", disabled=LOCK_ or not (rv_sel and rv_ok), key="cfg_rev_go"):
+                    for k in rv_sel:
+                        q.revoke_rule(store, k, "ผลหลังเปิดใช้ไม่ดีพอ")
+                    store.save()
+                    st.success("ถอนแล้ว: " + ", ".join(rv_sel) + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้ (ช่วงประเมิน logic จะเริ่มใหม่)")
+                    cloud_warn()
+            g_ready = [g for g in store.state.get("guard_rules") or []
+                       if (store.state.get("lifecycle") or {}).get(g["id"], {}).get("status") == "shadow"
+                       and (store.state.get("lifecycle") or {}).get(g["id"], {}).get("ready")]
+            if g_ready:
+                st.markdown("**อนุมัติ Rule ป้องกัน (ระบบเรียนรู้เอง)** · เปิดใช้แล้ว ไม้ที่ตรงรูปแบบจะถูก “ข้าม”")
+                lcg_ = store.state["lifecycle"]
+                st.markdown(html_table(["Rule", "รูปแบบ", "ในอดีต", "ไม้ใหม่ (ใช้ตัดสิน)", "CLV ไม้ใหม่"],
+                                       [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {g['profit']:+.1f} (z {g['z']:+.2f})",
+                                         f"{lcg_[g['id']].get('oos', {}).get('n', 0)} ไม้ {lcg_[g['id']].get('oos', {}).get('profit', 0):+.1f} "
+                                         f"(z {lcg_[g['id']].get('oos', {}).get('z', 0):+.2f})",
+                                         f"{lcg_[g['id']].get('clv', {}).get('mean', 0) * 100:+.2f}% ({lcg_[g['id']].get('clv', {}).get('n', 0)})"]
+                                        for g in g_ready]), unsafe_allow_html=True)
+                gsel_ = st.multiselect("เลือก Rule ป้องกันที่จะเปิดใช้", [g["id"] for g in g_ready], key="cfg_gappr",
+                                       format_func=lambda k: f"{k} {next(q.guard_text(g) for g in g_ready if g['id'] == k)}")
+                gok_ = st.checkbox("ยืนยัน: ไม้ที่ตรงรูปแบบจะถูกข้าม (มีผลต่อการฟันธง)", key="cfg_gappr_ok")
+                _lock_hint()
+                if st.button("เปิดใช้ Rule ป้องกันที่เลือก", disabled=LOCK_ or not (gsel_ and gok_), key="cfg_gappr_go"):
+                    for k_ in gsel_:
+                        q.approve_rule(store, k_)
+                    store.save()
+                    st.success("เปิดใช้แล้ว: " + ", ".join(gsel_))
+                    cloud_warn()
+            ready_ = sorted(k for k, v in (store.state.get("lifecycle") or {}).items()
+                            if v.get("status") == "shadow" and v.get("ready") and v.get("kind") != "guard")
+            st.markdown("**อนุมัติ Rule ที่ผ่านเกณฑ์**")
+            if not ready_:
+                st.caption("ยังไม่มี Rule เงาที่ผ่านเกณฑ์ · เมื่อมี จะขึ้นที่นี่ให้อนุมัติทีละข้อ (Rule ที่อนุมัติแล้วจะมีผลต่อการฟันธงนัดถัดไป)")
+            else:
+                lc_ = store.state["lifecycle"]
+                k_tested = sum(1 for k, v in lc_.items() if k in q.EXPERIMENTAL and v.get("status") in ("shadow", "retired", "active"))
+                rows_ = []
+                for k in ready_:
+                    p1, pk_ = q.rule_luck(lc_[k], k_tested, float(store.params.get("breakeven_wr", 0.5263)))
+                    cv, cn = q.rule_clv(store.history, k)
+                    verdict_ = ("น่าเชื่อ" if pk_ < 0.05 and (cv is None or cv > 0) else
+                                "ระวัง: อาจเป็นโชค" if pk_ >= 0.05 else "ระวัง: CLV ติดลบ")
+                    rows_.append([k, q.RULE_NAMES.get(k, ""), f"{lc_[k]['w']}-{lc_[k]['l']}", f"{p1:.1%}", f"{pk_:.0%}",
+                                  (f"{cv * 100:+.1f}% ({cn} ไม้)" if cv is not None else "ยังไม่มี"), verdict_])
+                st.markdown(html_table(["Rule", "ชื่อ", "ผล", "โอกาสเป็นโชค (ข้อเดียว)", f"เมื่อนับว่าทดสอบ {k_tested} ข้อ", "CLV", "สรุป"], rows_),
+                            unsafe_allow_html=True)
+                st.caption("อนุมัติเฉพาะข้อที่ “โอกาสเป็นโชคเมื่อนับจำนวนที่ทดสอบ” ต่ำกว่า 5% และ CLV ไม่ติดลบ · ยิ่งทดสอบหลายข้อพร้อมกัน ยิ่งมีข้อที่ผ่านเพราะโชคได้")
+                sel_ = st.multiselect("เลือก Rule ที่จะอนุมัติ", ready_, key="cfg_appr",
+                                      format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')} · ชนะ {lc_[k]['w']}-{lc_[k]['l']}")
+                ok_ap = st.checkbox("ยืนยัน: Rule ที่เลือกจะเริ่มมีผลต่อการฟันธง", key="cfg_appr_ok")
+                _lock_hint()
+                if st.button("อนุมัติ Rule ที่เลือก", disabled=LOCK_ or not (sel_ and ok_ap), key="cfg_appr_go"):
+                    for k_ in sel_:
+                        q.approve_rule(store, k_)
+                    store.save()
+                    st.success("อนุมัติแล้ว: " + ", ".join(sel_))
+                    cloud_warn()
+            # ---- เฝ้าดู Rule หลัก: เสนอพักเมื่อครบ 150 ครั้งและ z ≤ −2.5 (ไม่พักเอง ต้องอนุมัติ) ----
+            st.markdown("**เฝ้าดู Rule หลัก**")
+            bw_ = q.base_rule_watch(store.history, store.params)
+            susp_ = list(store.params.get("suspended_base") or [])
+            flag_ = [x for x in bw_ if x["propose"] or x["propose_back"] or x["suspended"]]
+            show_ = flag_ + [x for x in bw_ if x not in flag_][:max(0, 6 - len(flag_))]
+            st.markdown(html_table(["Rule", "ชื่อ", "ครั้ง", "ผล", "กำไรถ้าแทงตาม", "z (เทียบแทงสุ่ม)", "สถานะ"],
+                                   [[x["rule"], q.RULE_NAMES.get(x["rule"], ""), x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}",
+                                     f"{x['z']:+.2f}",
+                                     ("พักอยู่" + (" · ผลกลับมาบวก เสนอเปิดคืน" if x["propose_back"] else "")) if x["suspended"] else
+                                     "เสนอพัก" if x["propose"] else
+                                     (f"เฝ้าดู ({x['n']}/{q.BASE_WATCH_N})" if x["n"] < q.BASE_WATCH_N else "ใช้งานปกติ")] for x in show_]),
                         unsafe_allow_html=True)
-            st.caption("อนุมัติเฉพาะข้อที่ “โอกาสเป็นโชคเมื่อนับจำนวนที่ทดสอบ” ต่ำกว่า 5% และ CLV ไม่ติดลบ · ยิ่งทดสอบหลายข้อพร้อมกัน ยิ่งมีข้อที่ผ่านเพราะโชคได้")
-            sel_ = st.multiselect("เลือก Rule ที่จะอนุมัติ", ready_, key="cfg_appr",
-                                  format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')} · ชนะ {lc_[k]['w']}-{lc_[k]['l']}")
-            ok_ap = st.checkbox("ยืนยัน: Rule ที่เลือกจะเริ่มมีผลต่อการฟันธง", key="cfg_appr_ok")
-            _lock_hint()
-            if st.button("อนุมัติ Rule ที่เลือก", disabled=LOCK_ or not (sel_ and ok_ap), key="cfg_appr_go"):
-                for k_ in sel_:
-                    q.approve_rule(store, k_)
+            st.caption(f"Rule หลัก {len(show_)} ข้อที่ผลแย่สุด · จะเสนอให้พักเมื่อใช้ครบ {q.BASE_WATCH_N} ครั้งและแย่ชัดๆ (z ≤ {q.BASE_WATCH_Z}) เท่านั้น "
+                       "เพราะลองย้อนหลังแล้ว พักเร็วกว่านี้ผลกลับแย่ลง (มี Rule หลายสิบข้อ ย่อมมีบางข้อดวงไม่ดี) · "
+                       "Rule ที่พักยังเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน")
+            og_ = set(store.params.get("off_groups") or [])
+            ctx_rules = sorted(r for r, g in q.RULE_GROUPS.items() if g == "context")
+            ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, disabled=LOCK_, key="cfg_noctx",
+                               help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย · ตอนทดลองยังนับ R22) · R22 ย้ายเข้ากลุ่มนี้ 1 ธ.ค. 2026 · "
+                                    "Rule กลุ่มนี้ยังคำนวณและเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน · ปิดสวิตช์ = กลับไปนับเหมือนเดิม")
+            if ctx_on != ("context" in og_):
+                store.state.setdefault("params", {})["off_groups"] = sorted((og_ | {"context"}) if ctx_on else (og_ - {"context"}))
                 store.save()
-                st.success("อนุมัติแล้ว: " + ", ".join(sel_))
+                st.success("บันทึกแล้ว: " + ("ไม่นับ Rule กลุ่มบริบท" if ctx_on else "กลับมานับ Rule กลุ่มบริบท") + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้")
                 cloud_warn()
-        # ---- เฝ้าดู Rule หลัก: เสนอพักเมื่อครบ 150 ครั้งและ z ≤ −2.5 (ไม่พักเอง ต้องอนุมัติ) ----
-        st.markdown("**เฝ้าดู Rule หลัก**")
-        bw_ = q.base_rule_watch(store.history, store.params)
-        susp_ = list(store.params.get("suspended_base") or [])
-        flag_ = [x for x in bw_ if x["propose"] or x["propose_back"] or x["suspended"]]
-        show_ = flag_ + [x for x in bw_ if x not in flag_][:max(0, 6 - len(flag_))]
-        st.markdown(html_table(["Rule", "ชื่อ", "ครั้ง", "ผล", "กำไรถ้าแทงตาม", "z (เทียบแทงสุ่ม)", "สถานะ"],
-                               [[x["rule"], q.RULE_NAMES.get(x["rule"], ""), x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}",
-                                 f"{x['z']:+.2f}",
-                                 ("พักอยู่" + (" · ผลกลับมาบวก เสนอเปิดคืน" if x["propose_back"] else "")) if x["suspended"] else
-                                 "เสนอพัก" if x["propose"] else
-                                 (f"เฝ้าดู ({x['n']}/{q.BASE_WATCH_N})" if x["n"] < q.BASE_WATCH_N else "ใช้งานปกติ")] for x in show_]),
-                    unsafe_allow_html=True)
-        st.caption(f"Rule หลัก {len(show_)} ข้อที่ผลแย่สุด · จะเสนอให้พักเมื่อใช้ครบ {q.BASE_WATCH_N} ครั้งและแย่ชัดๆ (z ≤ {q.BASE_WATCH_Z}) เท่านั้น "
-                   "เพราะลองย้อนหลังแล้ว พักเร็วกว่านี้ผลกลับแย่ลง (มี Rule หลายสิบข้อ ย่อมมีบางข้อดวงไม่ดี) · "
-                   "Rule ที่พักยังเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน")
-        og_ = set(store.params.get("off_groups") or [])
-        ctx_rules = sorted(r for r, g in q.RULE_GROUPS.items() if g == "context")
-        ctx_on = st.toggle(f"ไม่นับคะแนน Rule กลุ่มบริบท ({', '.join(ctx_rules)})", value="context" in og_, disabled=LOCK_, key="cfg_noctx",
-                           help="เปิดใช้ตั้งแต่ 1 ธ.ค. 2026 หลังทดลองครบ 210 ไม้ (ดีกว่าระบบเดิม +7.43 หน่วย · ตอนทดลองยังนับ R22) · R22 ย้ายเข้ากลุ่มนี้ 1 ธ.ค. 2026 · "
-                                "Rule กลุ่มนี้ยังคำนวณและเก็บผลไว้ดูทุกนัด แค่ไม่เอามานับคะแนน · ปิดสวิตช์ = กลับไปนับเหมือนเดิม")
-        if ctx_on != ("context" in og_):
-            store.state.setdefault("params", {})["off_groups"] = sorted((og_ | {"context"}) if ctx_on else (og_ - {"context"}))
-            store.save()
-            st.success("บันทึกแล้ว: " + ("ไม่นับ Rule กลุ่มบริบท" if ctx_on else "กลับมานับ Rule กลุ่มบริบท") + " · มีผลกับคู่ที่วิเคราะห์ต่อจากนี้")
-            cloud_warn()
-        cand_ = [x["rule"] for x in bw_ if (x["propose"] or x["suspended"]) and q.RULE_GROUPS.get(x["rule"]) not in og_]
-        if cand_:
-            sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
-                                   key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
-            ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
+            cand_ = [x["rule"] for x in bw_ if (x["propose"] or x["suspended"]) and q.RULE_GROUPS.get(x["rule"]) not in og_]
+            if cand_:
+                sel_b = st.multiselect("Rule หลักที่พักไว้ (เลือก = พัก · เอาออก = เปิดคืน)", sorted(set(cand_)), default=[r for r in susp_ if r in cand_],
+                                       key="cfg_susp", format_func=lambda k: f"{k} {q.RULE_NAMES.get(k, '')}")
+                ok_b = st.checkbox("ยืนยันการเปลี่ยน Rule หลักที่พัก (มีผลต่อการฟันธงนัดถัดไป)", key="cfg_susp_ok")
+                _lock_hint()
+                if st.button("บันทึก Rule หลักที่พัก", disabled=LOCK_ or not ok_b, key="cfg_susp_go"):
+                    keep_ = set(susp_) - set(cand_)            # Rule ที่พักอยู่แต่ไม่อยู่ในตัวเลือก (เช่น อยู่ในกลุ่มที่ปิด) ต้องไม่หลุด
+                    new_susp = sorted(set(sel_b) | keep_)
+                    store.state.setdefault("params", {})["suspended_base"] = new_susp
+                    store.save()
+                    st.success("บันทึกแล้ว: " + (", ".join(new_susp) if new_susp else "ไม่มี Rule หลักที่พัก"))
+                    cloud_warn()
+            st.caption("เกราะ · ดาบ · ไม้ที่ข้ามเพราะคะแนนต่ำ · ป้ายช่วงคะแนน ย้ายไปรวมไว้ที่ “ห้องทดลอง” ในหน้าสถิติแล้ว")
+            sw_ = store.state.get("shadow_weights")
+            if sw_:
+                live = store.state["weights"]
+                diffs = sorted(((k, live.get(k, 1.0), v) for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS),
+                               key=lambda x: -abs(x[2] - x[1]))[:10]
+                st.markdown(html_table(["Rule", "ชื่อ", "ที่ใช้ฟันธง", "เบื้องหลัง (เงา)"],
+                                       [[k, q.RULE_NAMES.get(k, ""), f"{a:.3f}", f"{b:.3f}"] for k, a, b in diffs]),
+                            unsafe_allow_html=True)
+                st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง")
+                w1, w2 = st.columns(2)
+                ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
+                _lock_hint()
+                if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=LOCK_ or not ok_w, key="cfg_apply"):
+                    store.state["weights"].update({k: v for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS})
+                    store.save()
+                    st.success("เปลี่ยนน้ำหนักที่ใช้ฟันธงเป็นค่าเบื้องหลังแล้ว")
+                if w2.button("รีเซ็ตน้ำหนักที่ใช้ฟันธงเป็นค่าเริ่มต้น", disabled=LOCK_ or not ok_w, key="cfg_reset"):
+                    store.state["weights"].update(q.DEFAULT_WEIGHTS)
+                    store.save()
+                    st.success("รีเซ็ตแล้ว (ค่าเริ่มต้นคือแบบที่ทำผลดีที่สุดใน backtest ของข้อมูลชุดปัจจุบัน)")
+        with st.expander("คำนวณสถานะ Rule ใหม่ทั้งหมดจากประวัติ"):
+            st.caption("ไล่คำนวณการเรียนรู้ใหม่ตั้งแต่นัดแรกตามลำดับที่บันทึกผล ด้วยเกณฑ์ปัจจุบัน: ตัวนับผลของ Rule ที่กำลังทดลองจะครบตั้งแต่วันที่ Rule ถูกสร้าง "
+                       "Rule ที่ผ่านเกณฑ์จะเปลี่ยนเป็น “ใช้งาน” และมีผลต่อการฟันธงนัดถัดไป · ไม้ที่บันทึกไว้แล้วและน้ำหนักที่ใช้ฟันธง (ขณะแช่แข็ง) ไม่เปลี่ยน · "
+                       "ระบบจะทำขั้นตอนเดียวกันนี้เองทุกครั้งที่คุณแก้สกอร์หรือยกเลิกผล")
+            ok_rb = st.checkbox("ยืนยันการคำนวณใหม่ (ควรดาวน์โหลดไฟล์สำรองที่แท็บ “สำรองข้อมูล” ก่อน)", key="rb_ok")
             _lock_hint()
-            if st.button("บันทึก Rule หลักที่พัก", disabled=LOCK_ or not ok_b, key="cfg_susp_go"):
-                keep_ = set(susp_) - set(cand_)            # Rule ที่พักอยู่แต่ไม่อยู่ในตัวเลือก (เช่น อยู่ในกลุ่มที่ปิด) ต้องไม่หลุด
-                new_susp = sorted(set(sel_b) | keep_)
-                store.state.setdefault("params", {})["suspended_base"] = new_susp
+            if st.button("คำนวณใหม่ทั้งหมด", disabled=LOCK_ or not ok_rb, key="rb_go"):
+                before_ = {k: v.get("status") for k, v in (store.state.get("lifecycle") or {}).items()}
+                n_rb = q.rebuild_learning(store)
                 store.save()
-                st.success("บันทึกแล้ว: " + (", ".join(new_susp) if new_susp else "ไม่มี Rule หลักที่พัก"))
+                life_ = store.state.get("lifecycle") or {}
+                act_ = sorted(k for k, v in life_.items() if v.get("status") == "active")
+                chg_ = sum(1 for k, v in life_.items() if before_.get(k) != v.get("status"))
+                st.success(f"คำนวณใหม่จาก {n_rb} นัดแล้ว · Rule ที่เปลี่ยนสถานะ {chg_} ข้อ · ใช้งานอยู่: {', '.join(act_) if act_ else 'ไม่มี'}")
                 cloud_warn()
-        st.caption("เกราะ · ดาบ · ไม้ที่ข้ามเพราะคะแนนต่ำ · ป้ายช่วงคะแนน ย้ายไปรวมไว้ที่ “ห้องทดลอง” ในหน้าสถิติแล้ว")
-        sw_ = store.state.get("shadow_weights")
-        if sw_:
-            live = store.state["weights"]
-            diffs = sorted(((k, live.get(k, 1.0), v) for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS),
-                           key=lambda x: -abs(x[2] - x[1]))[:10]
-            st.markdown(html_table(["Rule", "ชื่อ", "ที่ใช้ฟันธง", "เบื้องหลัง (เงา)"],
-                                   [[k, q.RULE_NAMES.get(k, ""), f"{a:.3f}", f"{b:.3f}"] for k, a, b in diffs]),
-                        unsafe_allow_html=True)
-            st.caption("น้ำหนักเงาคือค่าที่ระบบ “จะใช้” ถ้าไม่แช่แข็ง")
-            w1, w2 = st.columns(2)
-            ok_w = st.checkbox("ยืนยันการเปลี่ยนน้ำหนักที่ใช้ฟันธง", key="cfg_wok")
-            _lock_hint()
-            if w1.button("ใช้น้ำหนักเบื้องหลังแทน", disabled=LOCK_ or not ok_w, key="cfg_apply"):
-                store.state["weights"].update({k: v for k, v in sw_.items() if k in q.DEFAULT_WEIGHTS})
-                store.save()
-                st.success("เปลี่ยนน้ำหนักที่ใช้ฟันธงเป็นค่าเบื้องหลังแล้ว")
-            if w2.button("รีเซ็ตน้ำหนักที่ใช้ฟันธงเป็นค่าเริ่มต้น", disabled=LOCK_ or not ok_w, key="cfg_reset"):
-                store.state["weights"].update(q.DEFAULT_WEIGHTS)
-                store.save()
-                st.success("รีเซ็ตแล้ว (ค่าเริ่มต้นคือแบบที่ทำผลดีที่สุดใน backtest ของข้อมูลชุดปัจจุบัน)")
-    with st.expander("คำนวณสถานะ Rule ใหม่ทั้งหมดจากประวัติ"):
-        st.caption("ไล่คำนวณการเรียนรู้ใหม่ตั้งแต่นัดแรกตามลำดับที่บันทึกผล ด้วยเกณฑ์ปัจจุบัน: ตัวนับผลของ Rule ที่กำลังทดลองจะครบตั้งแต่วันที่ Rule ถูกสร้าง "
-                   "Rule ที่ผ่านเกณฑ์จะเปลี่ยนเป็น “ใช้งาน” และมีผลต่อการฟันธงนัดถัดไป · ไม้ที่บันทึกไว้แล้วและน้ำหนักที่ใช้ฟันธง (ขณะแช่แข็ง) ไม่เปลี่ยน · "
-                   "ระบบจะทำขั้นตอนเดียวกันนี้เองทุกครั้งที่คุณแก้สกอร์หรือยกเลิกผล")
-        ok_rb = st.checkbox("ยืนยันการคำนวณใหม่ (ควรดาวน์โหลดไฟล์สำรองที่แท็บ “สำรองข้อมูล” ก่อน)", key="rb_ok")
-        _lock_hint()
-        if st.button("คำนวณใหม่ทั้งหมด", disabled=LOCK_ or not ok_rb, key="rb_go"):
-            before_ = {k: v.get("status") for k, v in (store.state.get("lifecycle") or {}).items()}
-            n_rb = q.rebuild_learning(store)
-            store.save()
-            life_ = store.state.get("lifecycle") or {}
-            act_ = sorted(k for k, v in life_.items() if v.get("status") == "active")
-            chg_ = sum(1 for k, v in life_.items() if before_.get(k) != v.get("status"))
-            st.success(f"คำนวณใหม่จาก {n_rb} นัดแล้ว · Rule ที่เปลี่ยนสถานะ {chg_} ข้อ · ใช้งานอยู่: {', '.join(act_) if act_ else 'ไม่มี'}")
-            cloud_warn()
-    with st.expander("ลบรายการในประวัติ"):
-        opts_h = {r["id"]: f"{r['features']['home']} vs {r['features']['away']} ({'ผลแล้ว' if r['status'] == 'settled' else 'รอผล'})"
-                  for r in reversed(store.history)}
-        pick_ids = st.multiselect("เลือกรายการที่จะลบ", list(opts_h), format_func=lambda i: opts_h[i])
-        st.caption("การลบรายการที่บันทึกผลแล้วจะไม่ย้อนน้ำหนัก Rule ที่เคยปรับไปแล้ว")
-        if st.button("ลบที่เลือก", disabled=not (pick_ids and st.checkbox("ยืนยันการลบ", key="confirm_hist_del"))):
-            q.delete_records(store, pick_ids)
-            st.rerun()
+        with st.expander("ลบรายการในประวัติ"):
+            opts_h = {r["id"]: f"{r['features']['home']} vs {r['features']['away']} ({'ผลแล้ว' if r['status'] == 'settled' else 'รอผล'})"
+                      for r in reversed(store.history)}
+            pick_ids = st.multiselect("เลือกรายการที่จะลบ", list(opts_h), format_func=lambda i: opts_h[i])
+            st.caption("การลบรายการที่บันทึกผลแล้วจะไม่ย้อนน้ำหนัก Rule ที่เคยปรับไปแล้ว")
+            if st.button("ลบที่เลือก", disabled=not (pick_ids and st.checkbox("ยืนยันการลบ", key="confirm_hist_del"))):
+                q.delete_records(store, pick_ids)
+                st.rerun()
 
 # ================================================================ ห้องทดลอง
 with tab_lab:
-    store = page_store()
-    try:
-        import lab as LAB
-        show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
-    except Exception as _e:  # noqa
-        st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    if _tab_open(tab_lab):
+        store = page_store()
+        try:
+            import lab as LAB
+            show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
+        except Exception as _e:  # noqa
+            st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ สถานะราคา
 with tab_ps:
-    store = page_store()
-    try:
-        import pricestate as PS
-        show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
-    except Exception as _e:  # noqa
-        st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    if _tab_open(tab_ps):
+        store = page_store()
+        try:
+            import pricestate as PS
+            show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
+        except Exception as _e:  # noqa
+            st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
 # ================================================================ TAB 4
 with tab5:
-    store = page_store()
-    rs = q.REMOTE_STATE
-    be = q.remote_backend()
-    cfg_ok = be is not None
-    be_name = {"sheets": "Google Sheets", "gist": "GitHub Gist"}.get(be, "")
-    show(SP.sync_story(be_name if cfg_ok else None, rs.get("ok"), rs.get("error"), rs.get("last"), len(store.history),
-                       sum(1 for r in store.history if r["status"] == "settled"), len(store.state.get("learned_rules", [])), be == "sheets"),
-         key="sync")
-    if cfg_ok:
-        c1, c2 = st.columns(2)
-        if c1.button("ซิงก์ขึ้นคลาวด์ตอนนี้"):
-            store.save()
-            if rs.get("ok"):
-                st.success("ซิงก์สำเร็จ")
-            else:
-                st.error(rs.get("error"))
-        if c2.button("ดึงข้อมูลจากคลาวด์"):
-            if store.pull_remote():
-                st.success("ดึงข้อมูลสำเร็จ")
-                st.rerun()
-            else:
-                st.error(rs.get("error") or "ดึงข้อมูลไม่สำเร็จ")
-    with st.expander("วิธีตั้งค่าด้วย Google Sheets (แนะนำ · ทำครั้งเดียว)"):
-        st.markdown(
-            "1. เปิดไฟล์ Google Sheets ของคุณ → เมนู **Extensions → Apps Script**  \n"
-            "2. ลบโค้ดเดิม แล้ววางโค้ดด้านล่าง จากนั้นแก้ค่า `TOKEN` เป็นรหัสลับที่คุณตั้งเอง (ยาว ๆ เดายาก) แล้วกด Save  \n"
-            "3. กด **Deploy → New deployment** → ประเภท **Web app** → Execute as: **Me** · Who has access: **Anyone** → Deploy "
-            "→ กดอนุญาตสิทธิ์ (ถ้าขึ้นว่า Google ยังไม่ได้ตรวจสอบแอป ให้เลือก Advanced → Go to ... เพราะเป็นสคริปต์ของคุณเอง)  \n"
-            "4. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`) แล้วใส่ใน Streamlit Secrets:")
-        st.code('SHEETS_URL = "https://script.google.com/macros/s/.../exec"\nSHEETS_TOKEN = "รหัสลับเดียวกับ TOKEN ในสคริปต์"', language="toml")
+    if _tab_open(tab5):
+        store = page_store()
+        rs = q.REMOTE_STATE
+        be = q.remote_backend()
+        cfg_ok = be is not None
+        be_name = {"sheets": "Google Sheets", "gist": "GitHub Gist"}.get(be, "")
+        show(SP.sync_story(be_name if cfg_ok else None, rs.get("ok"), rs.get("error"), rs.get("last"), len(store.history),
+                           sum(1 for r in store.history if r["status"] == "settled"), len(store.state.get("learned_rules", [])), be == "sheets"),
+             key="sync")
+        if cfg_ok:
+            c1, c2 = st.columns(2)
+            if c1.button("ซิงก์ขึ้นคลาวด์ตอนนี้"):
+                store.save()
+                if rs.get("ok"):
+                    st.success("ซิงก์สำเร็จ")
+                else:
+                    st.error(rs.get("error"))
+            if c2.button("ดึงข้อมูลจากคลาวด์"):
+                if store.pull_remote():
+                    st.success("ดึงข้อมูลสำเร็จ")
+                    st.rerun()
+                else:
+                    st.error(rs.get("error") or "ดึงข้อมูลไม่สำเร็จ")
+        with st.expander("วิธีตั้งค่าด้วย Google Sheets (แนะนำ · ทำครั้งเดียว)"):
+            st.markdown(
+                "1. เปิดไฟล์ Google Sheets ของคุณ → เมนู **Extensions → Apps Script**  \n"
+                "2. ลบโค้ดเดิม แล้ววางโค้ดด้านล่าง จากนั้นแก้ค่า `TOKEN` เป็นรหัสลับที่คุณตั้งเอง (ยาว ๆ เดายาก) แล้วกด Save  \n"
+                "3. กด **Deploy → New deployment** → ประเภท **Web app** → Execute as: **Me** · Who has access: **Anyone** → Deploy "
+                "→ กดอนุญาตสิทธิ์ (ถ้าขึ้นว่า Google ยังไม่ได้ตรวจสอบแอป ให้เลือก Advanced → Go to ... เพราะเป็นสคริปต์ของคุณเอง)  \n"
+                "4. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`) แล้วใส่ใน Streamlit Secrets:")
+            st.code('SHEETS_URL = "https://script.google.com/macros/s/.../exec"\nSHEETS_TOKEN = "รหัสลับเดียวกับ TOKEN ในสคริปต์"', language="toml")
+            try:
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps_script", "Code.gs"), encoding="utf-8") as fh:
+                    st.code(fh.read(), language="javascript")
+            except Exception:  # noqa
+                st.caption("ไม่พบไฟล์ apps_script/Code.gs ใน repo")
+            st.caption("แก้โค้ดสคริปต์ภายหลัง ต้อง Deploy → Manage deployments → แก้ไข → New version อีกครั้ง · "
+                       "แนะนำให้ตั้งการแชร์ชีตเป็น “Restricted” (เฉพาะคุณ) เพราะสคริปต์ทำงานในนามเจ้าของไฟล์ ไม่ต้องเปิดลิงก์สาธารณะ")
+        with st.expander("ทางเลือก: GitHub Gist"):
+            st.markdown(
+                "สร้าง Secret Gist ที่ gist.github.com (ไฟล์ `state.json` เนื้อหา `{}`) แล้วสร้าง Fine-grained token สิทธิ์ **Gists: Read and write**")
+            st.code('GITHUB_TOKEN = "github_pat_..."\nGIST_ID = "รหัส gist ของคุณ"', language="toml")
+            st.caption("ถ้าตั้งทั้ง Google Sheets และ Gist ระบบจะใช้ Google Sheets")
+        card("ไฟล์สำรอง (ทางเลือก)", '<div class="muted">ดาวน์โหลดเก็บไว้เองอีกชั้นหนึ่ง หรือใช้กู้คืนข้อมูลจากเครื่องอื่น</div>')
+        def _backup_blob():                               # สร้างไฟล์เฉพาะตอนกดดาวน์โหลด (เดิมสร้างทุกครั้งที่รันหน้า ~20 MB ต่อเซสชัน -> หน่วยความจำเกินโควตา)
+            s_ = q.Store(DATA_DIR)
+            return json.dumps({"state": s_.state, "history": s_.history}, ensure_ascii=False, separators=(",", ":"))
         try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "apps_script", "Code.gs"), encoding="utf-8") as fh:
-                st.code(fh.read(), language="javascript")
-        except Exception:  # noqa
-            st.caption("ไม่พบไฟล์ apps_script/Code.gs ใน repo")
-        st.caption("แก้โค้ดสคริปต์ภายหลัง ต้อง Deploy → Manage deployments → แก้ไข → New version อีกครั้ง · "
-                   "แนะนำให้ตั้งการแชร์ชีตเป็น “Restricted” (เฉพาะคุณ) เพราะสคริปต์ทำงานในนามเจ้าของไฟล์ ไม่ต้องเปิดลิงก์สาธารณะ")
-    with st.expander("ทางเลือก: GitHub Gist"):
-        st.markdown(
-            "สร้าง Secret Gist ที่ gist.github.com (ไฟล์ `state.json` เนื้อหา `{}`) แล้วสร้าง Fine-grained token สิทธิ์ **Gists: Read and write**")
-        st.code('GITHUB_TOKEN = "github_pat_..."\nGIST_ID = "รหัส gist ของคุณ"', language="toml")
-        st.caption("ถ้าตั้งทั้ง Google Sheets และ Gist ระบบจะใช้ Google Sheets")
-    card("ไฟล์สำรอง (ทางเลือก)", '<div class="muted">ดาวน์โหลดเก็บไว้เองอีกชั้นหนึ่ง หรือใช้กู้คืนข้อมูลจากเครื่องอื่น</div>')
-    def _backup_blob():                               # สร้างไฟล์เฉพาะตอนกดดาวน์โหลด (เดิมสร้างทุกครั้งที่รันหน้า ~20 MB ต่อเซสชัน -> หน่วยความจำเกินโควตา)
-        s_ = q.Store(DATA_DIR)
-        return json.dumps({"state": s_.state, "history": s_.history}, ensure_ascii=False, separators=(",", ":"))
-    try:
-        st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob, file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
-                           mime="application/json", on_click="ignore")
-    except Exception:  # noqa                          # Streamlit รุ่นที่ยังไม่รองรับการสร้างไฟล์ตอนกด
-        if st.button("เตรียมไฟล์สำรอง", key="bk_prep"):
-            st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob(), file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
-                               mime="application/json")
-    up = st.file_uploader("กู้คืนจากไฟล์สำรอง (เขียนทับข้อมูลปัจจุบัน)", type=["json"], key="restore")
-    if up is not None and st.button("กู้คืน", type="primary"):
-        try:
-            d = json.loads(up.getvalue().decode("utf-8"))
-            assert "state" in d and "history" in d
-            store.state, store.history = d["state"], d["history"]
-            for k, v in q.DEFAULT_WEIGHTS.items():
-                store.state["weights"].setdefault(k, v)
-            q.REMOTE_STATE["blocked"] = False          # ผู้ใช้ตั้งใจกู้คืนเอง -> อนุญาตให้ซิงก์ทับคลาวด์
-            store.save()
-            st.success("กู้คืนสำเร็จ")
-            cloud_warn()
-        except Exception:  # noqa
-            st.error("ไฟล์สำรองไม่ถูกต้อง")
+            st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob, file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
+                               mime="application/json", on_click="ignore")
+        except Exception:  # noqa                          # Streamlit รุ่นที่ยังไม่รองรับการสร้างไฟล์ตอนกด
+            if st.button("เตรียมไฟล์สำรอง", key="bk_prep"):
+                st.download_button("ดาวน์โหลดไฟล์สำรอง", _backup_blob(), file_name=f"quant_backup_{q.now_th('%Y%m%d')}.json",
+                                   mime="application/json")
+        up = st.file_uploader("กู้คืนจากไฟล์สำรอง (เขียนทับข้อมูลปัจจุบัน)", type=["json"], key="restore")
+        if up is not None and st.button("กู้คืน", type="primary"):
+            try:
+                d = json.loads(up.getvalue().decode("utf-8"))
+                assert "state" in d and "history" in d
+                store.state, store.history = d["state"], d["history"]
+                for k, v in q.DEFAULT_WEIGHTS.items():
+                    store.state["weights"].setdefault(k, v)
+                q.REMOTE_STATE["blocked"] = False          # ผู้ใช้ตั้งใจกู้คืนเอง -> อนุญาตให้ซิงก์ทับคลาวด์
+                store.save()
+                st.success("กู้คืนสำเร็จ")
+                cloud_warn()
+            except Exception:  # noqa
+                st.error("ไฟล์สำรองไม่ถูกต้อง")
 
 
 # ================================================================ TAB 6 (จัดการผู้ใช้ · Admin)
 if tab6 is not None:
     with tab6:
-        acc = access.load(DATA_DIR)
-        if access.blocked(DATA_DIR):
-            st.error("ดึงรายชื่อผู้ใช้จากที่เก็บถาวรไม่สำเร็จ · รายชื่อด้านล่างอาจไม่ครบ และระบบจะยังไม่บันทึกการเปลี่ยนแปลงใด ๆ "
-                     f"(กันรายชื่อเดิมถูกเขียนทับ) · ระบบจะลองดึงใหม่เองทุก 1 นาที: {access.ACCESS_REMOTE.get('error') or ''}")
-        elif access.ACCESS_REMOTE.get("ok") is False:
-            st.warning(f"บันทึกรายชื่อ/โควตาขึ้นที่เก็บถาวรไม่สำเร็จ: {access.ACCESS_REMOTE['error']}")
-        show(SP.users_story(acc, ADMINS, lambda e_: access.used_today(e_, acc), lambda r_: access.limit_of(r_, acc), access.ROLE_TH), key="users")
-        st.caption("Admin = อีเมลใน Secrets ADMIN_EMAILS · User / Local ต้องได้รับเชิญ เห็นเฉพาะหน้าวิเคราะห์ และไม่บันทึกผล · "
-                   "โควตารีเซ็ตเที่ยงคืนเวลาไทย · นับเฉพาะการวิเคราะห์ที่สำเร็จ")
-        st.markdown('<div class="fq"><div class="fq-sec">เชิญผู้ใช้</div></div>', unsafe_allow_html=True)
-        i1, i2, i3 = st.columns([3, 1.3, 1])
-        new_email = i1.text_input("อีเมล Google", key="inv_email", placeholder="name@gmail.com", label_visibility="collapsed")
-        new_role = i2.selectbox("ระดับ", ["user", "local"], key="inv_role", label_visibility="collapsed",
-                                format_func=lambda r: f"{access.ROLE_TH[r]} ({acc['limits'][r]} ครั้ง/วัน)")
-        if i3.button("เชิญ", type="primary", key="inv_go"):
-            try:
-                if access.norm(new_email) in ADMINS:
-                    st.info("อีเมลนี้เป็น Admin อยู่แล้ว")
-                else:
-                    access.invite(DATA_DIR, new_email, new_role, EMAIL)
-                    st.success(f"เชิญ {access.norm(new_email)} เป็น {access.ROLE_TH[new_role]} แล้ว")
-                    st.rerun()
-            except ValueError as e_:
-                st.error(str(e_))
-        st.caption("ถ้าแอปใน Google Cloud ยังอยู่สถานะ Testing ต้องเพิ่มอีเมลนี้ใน Test users ด้วย ไม่เช่นนั้น Google จะไม่ให้ล็อกอิน")
-        st.markdown('<div class="fq"><div class="fq-sec">จัดการผู้ใช้</div></div>', unsafe_allow_html=True)
-        if acc["users"]:
-            m1, m2 = st.columns([3, 2])
-            sel = m1.selectbox("เลือกผู้ใช้", sorted(acc["users"]), key="usr_sel")
-            act = m2.selectbox("การกระทำ", ["เปลี่ยนเป็น User", "เปลี่ยนเป็น Local", "รีเซ็ตโควตาวันนี้", "ลบผู้ใช้"], key="usr_act")
-            if st.checkbox("ยืนยัน", key="usr_ok") and st.button("ทำเลย", key="usr_go"):
+        if _tab_open(tab6):
+            acc = access.load(DATA_DIR)
+            if access.blocked(DATA_DIR):
+                st.error("ดึงรายชื่อผู้ใช้จากที่เก็บถาวรไม่สำเร็จ · รายชื่อด้านล่างอาจไม่ครบ และระบบจะยังไม่บันทึกการเปลี่ยนแปลงใด ๆ "
+                         f"(กันรายชื่อเดิมถูกเขียนทับ) · ระบบจะลองดึงใหม่เองทุก 1 นาที: {access.ACCESS_REMOTE.get('error') or ''}")
+            elif access.ACCESS_REMOTE.get("ok") is False:
+                st.warning(f"บันทึกรายชื่อ/โควตาขึ้นที่เก็บถาวรไม่สำเร็จ: {access.ACCESS_REMOTE['error']}")
+            show(SP.users_story(acc, ADMINS, lambda e_: access.used_today(e_, acc), lambda r_: access.limit_of(r_, acc), access.ROLE_TH), key="users")
+            st.caption("Admin = อีเมลใน Secrets ADMIN_EMAILS · User / Local ต้องได้รับเชิญ เห็นเฉพาะหน้าวิเคราะห์ และไม่บันทึกผล · "
+                       "โควตารีเซ็ตเที่ยงคืนเวลาไทย · นับเฉพาะการวิเคราะห์ที่สำเร็จ")
+            st.markdown('<div class="fq"><div class="fq-sec">เชิญผู้ใช้</div></div>', unsafe_allow_html=True)
+            i1, i2, i3 = st.columns([3, 1.3, 1])
+            new_email = i1.text_input("อีเมล Google", key="inv_email", placeholder="name@gmail.com", label_visibility="collapsed")
+            new_role = i2.selectbox("ระดับ", ["user", "local"], key="inv_role", label_visibility="collapsed",
+                                    format_func=lambda r: f"{access.ROLE_TH[r]} ({acc['limits'][r]} ครั้ง/วัน)")
+            if i3.button("เชิญ", type="primary", key="inv_go"):
                 try:
-                    if act == "ลบผู้ใช้":
-                        access.remove(DATA_DIR, sel, EMAIL)
-                    elif act == "รีเซ็ตโควตาวันนี้":
-                        access.reset_usage(DATA_DIR, sel, EMAIL)
+                    if access.norm(new_email) in ADMINS:
+                        st.info("อีเมลนี้เป็น Admin อยู่แล้ว")
                     else:
-                        access.invite(DATA_DIR, sel, "user" if "User" in act else "local", EMAIL)
-                    st.success("เรียบร้อย")
+                        access.invite(DATA_DIR, new_email, new_role, EMAIL)
+                        st.success(f"เชิญ {access.norm(new_email)} เป็น {access.ROLE_TH[new_role]} แล้ว")
+                        st.rerun()
+                except ValueError as e_:
+                    st.error(str(e_))
+            st.caption("ถ้าแอปใน Google Cloud ยังอยู่สถานะ Testing ต้องเพิ่มอีเมลนี้ใน Test users ด้วย ไม่เช่นนั้น Google จะไม่ให้ล็อกอิน")
+            st.markdown('<div class="fq"><div class="fq-sec">จัดการผู้ใช้</div></div>', unsafe_allow_html=True)
+            if acc["users"]:
+                m1, m2 = st.columns([3, 2])
+                sel = m1.selectbox("เลือกผู้ใช้", sorted(acc["users"]), key="usr_sel")
+                act = m2.selectbox("การกระทำ", ["เปลี่ยนเป็น User", "เปลี่ยนเป็น Local", "รีเซ็ตโควตาวันนี้", "ลบผู้ใช้"], key="usr_act")
+                if st.checkbox("ยืนยัน", key="usr_ok") and st.button("ทำเลย", key="usr_go"):
+                    try:
+                        if act == "ลบผู้ใช้":
+                            access.remove(DATA_DIR, sel, EMAIL)
+                        elif act == "รีเซ็ตโควตาวันนี้":
+                            access.reset_usage(DATA_DIR, sel, EMAIL)
+                        else:
+                            access.invite(DATA_DIR, sel, "user" if "User" in act else "local", EMAIL)
+                        st.success("เรียบร้อย")
+                        st.rerun()
+                    except ValueError as e_:
+                        st.error(str(e_))
+            st.markdown('<div class="fq"><div class="fq-sec">โควตาต่อวัน</div></div>', unsafe_allow_html=True)
+            l1, l2, l3 = st.columns([1, 1, 1])
+            nu = l1.number_input("User (ครั้ง/วัน)", 0, 100, int(acc["limits"]["user"]), key="lim_u")
+            nl = l2.number_input("Local (ครั้ง/วัน)", 0, 100, int(acc["limits"]["local"]), key="lim_l")
+            if l3.button("บันทึกโควตา", key="lim_go"):
+                try:
+                    access.set_limits(DATA_DIR, nu, nl, EMAIL)
+                    st.success("บันทึกแล้ว")
                     st.rerun()
                 except ValueError as e_:
                     st.error(str(e_))
-        st.markdown('<div class="fq"><div class="fq-sec">โควตาต่อวัน</div></div>', unsafe_allow_html=True)
-        l1, l2, l3 = st.columns([1, 1, 1])
-        nu = l1.number_input("User (ครั้ง/วัน)", 0, 100, int(acc["limits"]["user"]), key="lim_u")
-        nl = l2.number_input("Local (ครั้ง/วัน)", 0, 100, int(acc["limits"]["local"]), key="lim_l")
-        if l3.button("บันทึกโควตา", key="lim_go"):
-            try:
-                access.set_limits(DATA_DIR, nu, nl, EMAIL)
-                st.success("บันทึกแล้ว")
-                st.rerun()
-            except ValueError as e_:
-                st.error(str(e_))
 
 _boot.empty()

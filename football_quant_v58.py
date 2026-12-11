@@ -1170,25 +1170,45 @@ def _fit_x12(f, total=None):
     return _FIT_CACHE[key]
 
 
-def _fit_x12_raw(x, total=None):
+_X12_GRID = {}
+
+
+def _x12_grid(total):
+    """ตารางค้นหาของ _fit_x12_raw: (LH, LA, โอกาสเหย้าชนะ, โอกาสเสมอ) ทุกคู่ (lh, la) · ไม่ขึ้นกับราคา จึงคำนวณครั้งเดียวแล้วใช้ซ้ำ
+    (เดิมคำนวณเมทริกซ์สกอร์ ~2,500 ชุดใหม่ทุกครั้งที่ปรับ 1X2 = ส่วนที่ทำให้หน้าสถิติโหลดช้า · ผลลัพธ์เหมือนเดิมทุกตัว)"""
     import numpy as np
+    key = None if not total else round(float(total), 6)
+    if key not in _X12_GRID:
+        LH, LA = [], []
+        for T in ([total] if total else np.arange(1.6, 4.01, 0.1)):
+            for sp in np.arange(-2.5, 2.51, 0.05):
+                lh, la = (T + sp) / 2, (T - sp) / 2
+                if lh <= 0.05 or la <= 0.05:
+                    continue
+                LH.append(lh)
+                LA.append(la)
+        if not LH:
+            _X12_GRID[key] = None
+        else:
+            M = _score_grid(np.array(LH), np.array(LA))   # คำนวณทุกคู่พร้อมกัน (เร็วกว่าวนทีละคู่หลายสิบเท่า)
+            G = M.shape[-1]
+            ph = (M * np.tril(np.ones((G, G)), -1)).sum(axis=(-1, -2))
+            pd = np.trace(M, axis1=-2, axis2=-1)
+            if len(_X12_GRID) > 400:
+                _X12_GRID.clear()
+            _X12_GRID[key] = (LH, LA, ph, pd)
+    return _X12_GRID[key]
+
+
+def _fit_x12_raw(x, total=None):
     pr = [1 / v for v in x]
     t = sum(pr)
     pH, pD, pA = (v / t for v in pr)
-    LH, LA = [], []
-    for T in ([total] if total else np.arange(1.6, 4.01, 0.1)):
-        for sp in np.arange(-2.5, 2.51, 0.05):
-            lh, la = (T + sp) / 2, (T - sp) / 2
-            if lh <= 0.05 or la <= 0.05:
-                continue
-            LH.append(lh)
-            LA.append(la)
-    if not LH:
+    tab = _x12_grid(total)
+    if tab is None:
         return None
-    M = _score_grid(np.array(LH), np.array(LA))       # คำนวณทุกคู่พร้อมกัน (เร็วกว่าวนทีละคู่หลายสิบเท่า)
-    G = M.shape[-1]
-    ph = (M * np.tril(np.ones((G, G)), -1)).sum(axis=(-1, -2))
-    pd = np.trace(M, axis1=-2, axis2=-1)
+    LH, LA, ph, pd = tab
+    import numpy as np
     err = (ph - pH) ** 2 + (1 - ph - pd - pA) ** 2 + (0 if total else (pd - pD) ** 2)
     i = int(np.argmin(err))
     return LH[i], LA[i]
@@ -5614,11 +5634,25 @@ def _fair_dec(w_a, w_b):
     return (ia + ib) / ia
 
 
+_LG_CACHE = {}
+
+
 def _score_grid(lh, la, rho=SCORE_RHO, G=SCORE_MAXG):
     """lh, la = array ของประตูคาดหมาย -> เมทริกซ์ความน่าจะเป็น [..., สกอร์เจ้าบ้าน, สกอร์ทีมเยือน]"""
     import numpy as np
-    g = np.arange(G + 1)
-    lg = np.array([math.lgamma(k + 1) for k in g])
+    if G not in _LG_CACHE:
+        _g = np.arange(G + 1)
+        _LG_CACHE[G] = (_g, np.array([math.lgamma(k + 1) for k in _g]))
+    g, lg = _LG_CACHE[G]
+    if isinstance(lh, float) and isinstance(la, float):           # ทางลัดค่าเดี่ยว (เรียกเป็นแสนครั้งตอนปรับราคา) · คำนวณแบบเดียวกันทุกขั้น
+        ph = np.exp(g * np.log(lh) - lh - lg)
+        pa = np.exp(g * np.log(la) - la - lg)
+        M = np.multiply.outer(ph, pa)
+        M[0, 0] *= max(1 - lh * la * rho, 0.0)
+        M[0, 1] *= max(1 + lh * rho, 0.0)
+        M[1, 0] *= max(1 + la * rho, 0.0)
+        M[1, 1] *= (1 - rho)
+        return M / M.sum(axis=(-1, -2), keepdims=True)
     lh, la = np.asarray(lh, float), np.asarray(la, float)
     ph = np.exp(g * np.log(lh[..., None]) - lh[..., None] - lg)
     pa = np.exp(g * np.log(la[..., None]) - la[..., None] - lg)
