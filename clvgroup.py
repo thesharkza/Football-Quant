@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 6
+GROUP_VER = 7
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -241,6 +241,38 @@ def _t(x):
     return str(x or "")[:16]
 
 
+FWD_FROM = "2026-12-11 00:00"      # นับใหม่ (ทดสอบไปข้างหน้า) ของ "ใช้ผลราคาปิด": วิธีคิดล็อกตามเดิม นับเฉพาะไม้ที่ตัดสินใจหลังจากนี้
+FWD_NEED, FWD_Z = 100, 2.0         # เกณฑ์ที่ตั้งไว้ก่อนเห็นผล: ครบ 100 ไม้ กำไรบวก และ z ≥ 2 (คิดที่ราคาปิดจริง)
+
+
+def _at_close(r, m):
+    """(ผลรายครึ่ง, ค่าน้ำฝั่ง m, ค่าน้ำอีกฝั่ง) ถ้าแทงฝั่ง m ที่ราคาปิดจริง · None = ไม่มีราคาปิดของตลาดนั้น"""
+    try:
+        c, mk = r.get("clv") or {}, (r.get("pick") or {}).get("market")
+        if m not in (mk, q._PAIR4.get(mk)):
+            return None
+        wm, wo = (float(c["w_mine"]), float(c["w_other"])) if m == mk else (float(c["w_other"]), float(c["w_mine"]))
+        hg, ag = r["score"]
+        if mk.startswith("HDP"):
+            Lh = float(c["line"]) if mk == "HDP_HOME" else -float(c["line"])
+            hv = q.halves_hdp("home" if m == "HDP_HOME" else "away", Lh, hg, ag)
+        else:
+            hv = q.halves_ou("over" if m == "OU_OVER" else "under", float(c["line"]), hg, ag)
+        return hv, wm, wo
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def follow_fwd(its):
+    """นับใหม่ของ "ใช้ผลราคาปิด" ตั้งแต่ FWD_FROM คิดที่ราคาปิดจริง -> {"items", "stat" (n w l profit expected z), "pass"}"""
+    xs = [x for x in its if x["src"] == "close" and x["t"] >= FWD_FROM and x.get("close")]
+    stat = q._vs_noskill([x["close"] for x in xs])
+    for x in xs:
+        x["profit_close"] = q.profit(x["close"][0], x["close"][1])
+    ok = stat["n"] >= FWD_NEED and stat["profit"] > 0 and stat["z"] >= FWD_Z
+    return {"items": xs, "stat": stat, "pass": ok}
+
+
 def follow_curve(history):
     """-> [{"t", "name", "src": "auto"|"close", "m", "pct", "n", "profit", "res"}] เรียงตามเวลาตัดสินใจ"""
     def calc():
@@ -316,9 +348,12 @@ def follow_curve(history):
                 continue
             hv = x["hv"][m][1]
             pr = q.profit(hv, wm)
-            out.append({"t": t, "name": f'{f.get("home", "")} vs {f.get("away", "")}', "src": src, "m": m,
-                        "side": q._side_word(f, m), "pct": pct, "n": n, "profit": pr,
-                        "res": 1 if pr > 0 else -1 if pr < 0 else 0})
+            it = {"t": t, "name": f'{f.get("home", "")} vs {f.get("away", "")}', "src": src, "m": m,
+                  "side": q._side_word(f, m), "pct": pct, "n": n, "profit": pr,
+                  "res": 1 if pr > 0 else -1 if pr < 0 else 0}
+            if src == "close":
+                it["close"] = _at_close(r, m)
+            out.append(it)
         out.sort(key=lambda y: y["t"])
         return out
     return q._hist_memo("clvgroup_follow", history, calc, GROUP_VER)

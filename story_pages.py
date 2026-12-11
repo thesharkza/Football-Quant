@@ -1551,11 +1551,38 @@ def _clv_follow_chapter(history, n):
     bk = [("1 คู่", lambda x: x["n"] == 1), ("2–4 คู่", lambda x: 2 <= x["n"] <= 4), ("5 คู่ขึ้นไป", lambda x: x["n"] >= 5)]
     g2 = card("แยกตามจำนวนคู่ในอดีตที่ใช้ตัดสิน", '<div class="s-kpis">' + "".join(kp(t, agg([x for x in its if fn(x)])) for t, fn in bk)
               + '</div><div class="s-note">กลุ่มที่มีคู่ในอดีตแค่ 1 คู่ คือแทงตามผลของคู่เดียว แกว่งตามดวงได้มาก</div>', dl=.1)
+    fw = _CG.follow_fwd(its)
+    fs, fxs = fw["stat"], fw["items"]
+    if fs["n"] >= _CG.FWD_NEED:
+        verdict = ("ผ่านเกณฑ์", "ok") if fw["pass"] else ("ไม่ผ่าน", "off")
+    else:
+        verdict = (f'{fs["n"]}/{_CG.FWD_NEED} ไม้', "acc")
+    if fs["n"]:
+        c_ = "s-up" if fs["profit"] > 0 else "s-down" if fs["profit"] < 0 else ""
+        fk = (f'<div class="s-kpis"><div class="s-kpi"><div class="t">กำไร (ราคาปิดจริง)</div><div class="v {c_}">{num(fs["profit"], 2, sign=True)}</div>'
+              f'<div class="d">{fs["n"]} ไม้ · {fs["w"]}-{fs["l"]} · ROI {fs["profit"] / fs["n"]:+.1%}</div></div>'
+              f'<div class="s-kpi"><div class="t">z เทียบแทงสุ่ม</div><div class="v">{fs["z"]:+.2f}</div>'
+              f'<div class="d">แทงสุ่มที่ราคาเดียวกันคาดว่า {fs["expected"]:+.2f}</div></div></div>')
+    else:
+        fk = '<div class="s-empty">ยังไม่มีไม้ใหม่ที่จบ · จะเริ่มนับเมื่อมีคู่ที่ราคาปิดเปลี่ยนเงื่อนไขและพบคู่ในอดีตที่ตรงกัน</div>'
+    if len(fxs) >= 2:
+        rs, sr, lb = 0.0, [], []
+        for x in fxs:
+            rs += x["profit_close"]
+            sr.append(rs)
+            lb.append(f'{x["t"][:10]} {x["name"]} · แทง{x["side"]} ({x["pct"]:.0%} จาก {x["n"]} คู่) {x["profit_close"]:+.2f}')
+        fk += S.line_chart([("นับใหม่", "#f59e0b", sr)], lb, ends=(fxs[0]["t"][:10], fxs[-1]["t"][:10]))
+    prog = min(fs["n"] / _CG.FWD_NEED, 1.0)
+    g0 = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>นับใหม่ · ใช้ผลราคาปิด ตั้งแต่ {e(_CG.FWD_FROM[:10])}</span>'
+          f'{chip(verdict[0], verdict[1])}</div>'
+          f'<div class="s-note">ล็อกวิธีคิดไว้ตามเดิม นับเฉพาะไม้ที่ตัดสินใจหลังวันที่นี้ และคิดกำไรที่ราคาปิดจริง (ราคาที่แทงได้ตอนตัดสินใจ) · '
+          f'เกณฑ์ตั้งไว้ก่อนเห็นผล: ครบ {_CG.FWD_NEED} ไม้ · กำไรบวก · z ≥ {_CG.FWD_Z:g}</div>'
+          f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div>{fk}</div>')
     lead = ('แทงตาม “ผลลัพธ์ตามเรต” ของคู่ในอดีตที่เหมือนกันทุกเงื่อนไข: เลือกฝั่งที่ชนะบ่อยกว่า (นับทั้งชนะเต็มและชนะครึ่ง ไม่นับคืนทุน) · '
             'ถ้าราคาปิดเปลี่ยนเงื่อนไขและพบคู่ที่ตรงกันทั้ง 9 ช่อง ใช้ผลของราคาปิด · ไม่มีใช้ผลของ CLV อัตโนมัติ (7 ช่อง) · '
             'ไม่มีทั้งคู่ หรือสองฝั่งชนะเท่ากัน = ข้าม · นับเฉพาะคู่ในอดีตที่จบก่อนเวลาตัดสินใจ (ไม่รู้อนาคต) · '
             'แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก · แตะ/ชี้เส้นเพื่อดูแต่ละคู่')
-    return chapter("st-clvfollow", n, f"บทที่ {n} · ตามผลลัพธ์ตามเรต", "กำไรสะสมถ้าแทงตามผลของคู่ในอดีตที่เหมือนกัน", lead, k + g + g2)
+    return chapter("st-clvfollow", n, f"บทที่ {n} · ตามผลลัพธ์ตามเรต", "กำไรสะสมถ้าแทงตามผลของคู่ในอดีตที่เหมือนกัน", lead, g0 + k + g + g2)
 
 
 LAB_DEAD_N = 100     # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
