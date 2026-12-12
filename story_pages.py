@@ -1271,7 +1271,7 @@ def _league_card(history):
         rows += (f'<div class="s-kv"><span><b>{e(q.LEAGUE_GROUPS[g])}</b> <span class="s-mut s-xs">{v["leagues"]} ลีก</span>'
                  f'<div class="s-xs s-mut">{e(sides)}</div></span><span class="s-sm" style="text-align:right">'
                  f'<b class="{"s-up" if a["profit"] >= 0 else "s-down"}">{a["profit"]:+.1f}</b> / {a["n"]} ไม้ (z {a["z"]:+.2f})<br>'
-                 f'<span class="s-mut s-xs">CLV ' + (f'{c["mean"] * 100:+.2f}% ({c["n"]} ไม้)' if c["n"] else "–") + '</span></span></div>')
+                 f'<span class="s-mut s-xs">เทียบราคาปิด ' + (f'{c["mean"] * 100:+.2f}% ({c["n"]} ไม้)' if c["n"] else "–") + '</span></span></div>')
     return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลแยกกลุ่มลีก</span></div>{rows}'
             '<div class="s-note">ข้อมูลรายลีกยังน้อยเกินแยก (ส่วนใหญ่ลีกละไม่กี่นัด) จึงรวมเป็น 4 กลุ่ม · ตลาดเล็กราคามักหยาบกว่าลีกใหญ่ · '
             'z ต้อง ≥ 2 หรือ ≤ −2 ถึงถือว่าต่างจริง · ใช้ดูประกอบ ยังไม่มีผลต่อการฟันธง</div></div>')
@@ -1294,7 +1294,7 @@ def _guard_card(state, history):
         o = e_.get("oos") or {}
         cv = e_.get("clv") or {}
         oos = (f'ไม้ใหม่ {o.get("n", 0)}/{q.GUARD_JUDGE_N} · {o.get("w", 0)}-{o.get("l", 0)} {o.get("profit", 0):+.1f} (z {o.get("z", 0):+.2f})'
-               + (f' · CLV {cv["mean"] * 100:+.2f}% ({cv["n"]})' if cv.get("n") else ""))
+               + (f' · เทียบราคาปิด {cv["mean"] * 100:+.2f}% ({cv["n"]})' if cv.get("n") else ""))
         rows += (f'<div class="s-kv"><span><b>{e(g["id"])}</b> {chip(lab, kind)}<div class="s-sm">{e(q.guard_text(g))}</div>'
                  f'<div class="s-xs s-mut">ในอดีต {g["n"]} ไม้ {g["w"]}-{g["l"]} {g["profit"]:+.1f} (z {g["z"]:+.2f}) · {e(oos)}</div></span></div>')
     return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>Rule ป้องกัน (ระบบเรียนรู้เอง)</span>'
@@ -1356,7 +1356,7 @@ def _probe_chapter(history, n):
             c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
             nums = (f'<span>{x["n"]} ไม้</span><span>{x["w"]}-{x["l"]}</span>'
                     f'<span class="{c_}">{x["profit"]:+.2f}</span><span>z {x["z"]:+.2f}</span>'
-                    + (f'<span>CLV {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else '<span class="s-mut">CLV –</span>'))
+                    + (f'<span>เทียบปิด {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else '<span class="s-mut">เทียบปิด –</span>'))
         else:
             nums = '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
         prog = min(x["n"] / PROBE_NEED, 1.0)
@@ -1388,7 +1388,7 @@ def _blend_chapter(history, n):
         c_ = "s-up" if x["profit"] >= 0 else "s-down"
         return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
                 f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
-    clv_d = f' · CLV {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
+    clv_d = f' · เทียบราคาปิด {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
     k = (f'<div class="s-kpis">{kp("ระบบมิกซ์", fw, clv_d)}{kp("ระบบหลัก (ช่วงเดียวกัน)", fm)}{kp("ตัดสินใจสุดท้าย (ช่วงเดียวกัน)", ff)}</div>')
     bs = st.get("best") or {}
     if bs:
@@ -1446,13 +1446,13 @@ def _fade_chapter(history, n):
         c_ = "s-up" if x["profit"] >= 0 else "s-down"
         return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
                 f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["d"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
-    clv_d = f' · CLV {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
+    clv_d = f' · ราคาไหล {st["clv"] * 100:+.1f}% ({st["clv_n"]})' if st["clv"] is not None else ""
     med_d = f' · ที่ราคากลาง {st["fwd_med"]["profit"]:+.2f}' if st["fwd_med"]["n"] else ""
     prog = min(fw["n"] / _FF.FADE_NEED, 1.0)
     passed = fw["n"] >= _FF.FADE_NEED
     verdict = ("ครบแล้ว · " + ("ผ่านเกณฑ์" if fw["profit"] > 0 and fw["z"] >= 2 and (st["clv"] or 0) >= 0
                                else "ไม่ผ่าน (z < 1 = หยุด)" if fw["z"] < 1 else "ก้ำกึ่ง = ไม่ผ่าน")) if passed else f'{fw["n"]}/{_FF.FADE_NEED} ไม้'
-    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ความคืบหน้า (เกณฑ์: กำไรบวก · z ≥ 2 · CLV ไม่ติดลบ)</span>'
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ความคืบหน้า (เกณฑ์: กำไรบวก · z ≥ 2 · ราคาไหลไม่ติดลบ)</span>'
          f'{chip(verdict, "ok" if passed and fw["z"] >= 2 else "acc")}</div>'
          f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
          f'<div class="s-kpis">{kp("ระบบสวนต่อ @ราคาดีสุด", fw, med_d + clv_d)}{kp("ระบบมิกซ์ (คู่ชุดเดียวกัน)", st["mix"])}'
@@ -1593,7 +1593,7 @@ def _lab_row(x, need, pass_z, i=0):
         c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
         nums = (f'<span>{x["n"]} ไม้</span><span>{x["w"]}-{x["l"]}</span><span class="{c_}">{x["profit"]:+.2f}</span>'
                 f'<span>z {x["z"]:+.2f}</span>'
-                + (f'<span>CLV {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else ""))
+                + (f'<span>เทียบปิด {x["clv"] * 100:+.1f}%</span>' if x.get("clv") is not None else ""))
     else:
         nums = '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
     passed = x["n"] >= need and x["z"] >= pass_z
@@ -1712,6 +1712,52 @@ def pstate_story(res, ps_mod):
     return S.plain(body)
 
 
+def _summary_chapter(history, params, n):
+    """บทแรกของหน้าสถิติ: สิ่งที่ติดตามอยู่ตอนนี้ในหน้าจอเดียว (เพิ่ม 12 ธ.ค. 2026)"""
+    import blend as _BL
+    import clvgroup as _CG
+
+    def tile(title, val, cls, sub, prog=None, tag=None):
+        bar_ = (f'<div class="s-cmprow" style="margin-top:6px"><div class="pg"><i style="width:{min(max(prog, 0), 1) * 100:.0f}%"></i></div></div>'
+                if prog is not None else "")
+        return (f'<div class="s-kpi s-rv"><div class="t">{e(title)}</div>{tag or ""}<div class="v {cls}">{val}</div>'
+                f'<div class="d">{sub}</div>{bar_}</div>')
+    tiles = []
+    fw = _CG.follow_fwd(_CG.follow_curve(history))
+    fs = fw["stat"]
+    if fs["n"] >= _CG.FWD_NEED:
+        tg = chip("ผ่านเกณฑ์", "ok") if fw["pass"] else chip("ไม่ผ่าน", "off")
+    else:
+        tg = chip(f'{fs["n"]}/{_CG.FWD_NEED} ไม้', "acc")
+    tiles.append(tile("นับใหม่ · ใช้ผลราคาปิด", num(fs["profit"], 2, sign=True),
+                      "s-up" if fs["profit"] > 0 else "s-down" if fs["profit"] < 0 else "",
+                      (f'{fs["w"]}-{fs["l"]} · z {fs["z"]:+.2f} · เกณฑ์ {_CG.FWD_NEED} ไม้ z ≥ {_CG.FWD_Z:g}' if fs["n"] else "ยังไม่มีไม้ใหม่ที่จบ"),
+                      fs["n"] / _CG.FWD_NEED, tg))
+    ff = _BL.stats(history).get("fwd_fin") or {}
+    if ff.get("n"):
+        tiles.append(tile("ตัดสินใจสุดท้าย", num(ff["profit"], 2, sign=True), "s-up" if ff["profit"] >= 0 else "s-down",
+                          f'{ff["n"]} ไม้ · {ff["w"]}-{ff["l"]} · z {ff["z"]:+.2f} · เกณฑ์ z ≥ 2', min(max(ff["z"], 0) / 2, 1),
+                          chip("ถึงเกณฑ์", "ok") if ff["z"] >= 2 else chip("ยังไม่ถึง", "acc")))
+    cs = q.clv_summary(history)
+    if cs["n"]:
+        rec = [r for r in history if r.get("clv") and not (r.get("pick") or {}).get("skip") and not q.clv_suspect(r)]
+        rec.sort(key=lambda r: str(r.get("created", "")))
+        last = [r["clv"]["clv"] for r in rec[-50:]]
+        tiles.append(tile("เทียบราคาปิด (ราคากลาง)", num(cs["mean"] * 100, 2, sign=True, suf="%"), "s-up" if cs["mean"] >= 0 else "s-down",
+                          f'{cs["n"]} ไม้ · ราคาดีสุด {cs["mean_best"] * 100:+.2f}% · 50 ไม้ล่าสุด {sum(last) / len(last) * 100:+.2f}% · '
+                          'ไม่ขยับเลย ≈ −3% (ค่าต๋ง)'))
+    rk = q.risk_status(history, params)
+    if rk.get("n"):
+        tiles.append(tile("คุมความเสี่ยง · ระบบหลัก", num(rk["cum"], 2, sign=True), "s-up" if rk["cum"] >= 0 else "s-down",
+                          f'จุดสูงสุด {rk["peak"]:+.2f} · ลงจากจุดสูงสุด {rk["dd"]:+.2f} · วันนี้ {rk["day"]:+.2f} ({rk["day_n"]} ไม้)',
+                          tag=chip("ถึงเพดาน", "bad") if (rk.get("dd_hit") or rk.get("day_hit")) else None))
+    body = (f'<div class="s-kpis">{"".join(tiles)}</div>'
+            '<div class="s-note"><b>เทียบราคาปิด</b> = ราคาที่ได้ดีกว่าราคาปิด (หักค่าต๋งแล้ว) เท่าไร ใช้ตัดสินฝีมือ · '
+            '<b>ราคาไหล</b> = ราคาขยับไปทางไม้แค่ไหน (ไม่ขยับ = 0) ใช้ดูทิศตลาด · สองตัวนี้คนละความหมาย ใช้ชื่อนี้ทั้งหน้า</div>')
+    lead = "ตัวเลขที่ใช้ตัดสินใจตอนนี้ · รายละเอียดอยู่ในบทถัดไป"
+    return chapter("st-sum", n, f"บทที่ {n} · สรุป", "สิ่งที่ติดตามอยู่ตอนนี้", lead, body)
+
+
 def stats_story(state, history, params):
     be = params.get("breakeven_wr", 0.525)
     allset = [r for r in history if r.get("status") == "settled" and "pick_r" in r]
@@ -1745,15 +1791,15 @@ def stats_story(state, history, params):
         verdict = ("ราคาที่ได้ดีกว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): หลักฐานว่าระบบมีฝีมือ" if cs["z"] >= 2 else
                    "ราคาที่ได้แย่กว่าราคาปิดแบบชัดเจน (ไม่ใช่แค่ดวง): ระบบแทงช้ากว่าตลาดหรือเลือกฝั่งผิด" if cs["z"] <= -2 else
                    ("ยังน้อยเกินสรุป · ควรมีอย่างน้อย 100 ไม้" if cs["n"] < 100 else "ยังบอกไม่ได้ว่าเก่งจริงหรือแค่ดวง"))
-        clv_html = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ตัวชี้วัดหลัก · CLV (เทียบราคาที่แทงกับราคาปิดก่อนเตะ)</span>'
+        clv_html = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ตัวชี้วัดหลัก · เทียบราคาปิด (ราคาที่ได้ vs ราคาปิดก่อนเตะ หักค่าต๋งแล้ว)</span>'
               f'{chip(str(cs["n"]) + " ไม้", "acc")}</div><div class="s-kpis">'
-              f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคากลาง)</div><div class="v {"s-up" if cs["mean"] >= 0 else "s-down"}">{num(cs["mean"] * 100, 2, sign=True, suf="%")}</div>'
+              f'<div class="s-kpi"><div class="t">เทียบราคาปิด (ราคากลาง)</div><div class="v {"s-up" if cs["mean"] >= 0 else "s-down"}">{num(cs["mean"] * 100, 2, sign=True, suf="%")}</div>'
               f'<div class="d">ถ้าราคาก่อนเตะคือราคาที่ถูกต้อง แต่ละไม้เราได้เปรียบ/เสียเปรียบเท่านี้</div></div>'
-              f'<div class="s-kpi"><div class="t">CLV เฉลี่ย (ราคาดีสุด)</div><div class="v {"s-up" if cs["mean_best"] >= 0 else "s-down"}">{num(cs["mean_best"] * 100, 2, sign=True, suf="%")}</div>'
+              f'<div class="s-kpi"><div class="t">เทียบราคาปิด (ราคาดีสุด)</div><div class="v {"s-up" if cs["mean_best"] >= 0 else "s-down"}">{num(cs["mean_best"] * 100, 2, sign=True, suf="%")}</div>'
               f'<div class="d">ถ้าแทงที่เจ้าที่ให้ราคาดีที่สุด</div></div>'
-              f'<div class="s-kpi"><div class="t">ไม้ที่ CLV เป็นบวก (ราคาที่แทง)</div><div class="v">{num(cs["pos"] * 100, 0, suf="%")}</div>'
+              f'<div class="s-kpi"><div class="t">ไม้ที่ได้ราคาดีกว่าราคาปิด</div><div class="v">{num(cs["pos"] * 100, 0, suf="%")}</div>'
               f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
-              f'<div class="s-note">{e(verdict)} · <b>หมายเหตุ: CLV คิดเทียบราคาปิดที่ตัดค่าต๋งแล้ว ถ้าราคาไม่ขยับเลย CLV จะอยู่ราว −3% (เท่าค่าต๋ง) ไม่ใช่ 0 · ระดับ −2% ถึง −3% จึงเท่ากับแทงสุ่ม ไม่ได้แย่กว่า</b> · CLV ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
+              f'<div class="s-note">{e(verdict)} · <b>หมายเหตุ: คิดเทียบราคาปิดที่ตัดค่าต๋งแล้ว ถ้าราคาไม่ขยับเลยจะอยู่ราว −3% (เท่าค่าต๋ง) ไม่ใช่ 0 · ระดับ −2% ถึง −3% จึงเท่ากับแทงสุ่ม ไม่ได้แย่กว่า</b> · ตัวนี้ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
         cov = q.clv_coverage(history) if hasattr(q, "clv_coverage") else {}
         if cov.get("pct") is not None:
@@ -1761,10 +1807,11 @@ def stats_story(state, history, params):
             clv_html += (f'<div class="s-note" style="margin:-6px 0 12px">{"⚠ " if low_ else ""}มีราคาปิด <b>{cov["with"]}/{cov["n"]}</b> ไม้ที่เล่นแล้ว '
                          f'(<b>{cov["pct"]:.0%}</b>) ตั้งแต่ {e(cov["since"][:10])}'
                          + (" · ต่ำกว่า 80%: CLV อาจเอียงตามคู่ที่เรามักลืมเก็บ" if low_ else "") + '</div>')
-        lead = (f'CLV เฉลี่ย <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
+        lead = (f'เทียบราคาปิด (ราคาดีสุด) <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
     sub_ = _side_clv_card(history) + _league_card(history) + _guard_card(state, history)   # รายละเอียดรอง: พับไว้
-    k = clv_html + _eval_card(state, history, params) + k
+    k = clv_html + k
+    sub_ = _eval_card(state, history, params) + sub_                                  # ช่วงประเมิน logic: พับไว้ (ไม่ได้ใช้ตัดสินแล้ว)
     nb = q.negband_status(history)
     if nb["n"]:
         nb_v = {"pass": "ผ่าน: ข้ามตามป้ายช่วยได้จริง · ป้ายเป็นคำแนะนำเต็มตัวแล้ว",
@@ -1778,9 +1825,14 @@ def stats_story(state, history, params):
               f'<div class="d">หน่วย · z = {nb["z"]:+.2f}</div></div></div>'
               f'<div class="s-note">{e(nb_v)} · นับตั้งแต่เพิ่มป้าย ({q.NEGBAND_START})</div></div>')
     if sub_:
-        k += (f'<details class="s-fold"><summary>ดูเพิ่มเติม · CLV แยกฝั่ง · กลุ่มลีก · Rule ป้องกัน · ป้ายช่วงคะแนน</summary>'
+        k += (f'<details class="s-fold"><summary>ดูเพิ่มเติม · ช่วงประเมิน logic · แยกฝั่ง · กลุ่มลีก · Rule ป้องกัน · ป้ายช่วงคะแนน</summary>'
               f'<div style="margin-top:8px">{sub_}</div></details>')
-    chs.append(("st-all", "ภาพรวม", chapter("st-all", 1, "บทที่ 1 · ภาพรวม", "ผลงานทั้งหมดจนถึงวันนี้", lead, k)))
+    try:
+        chs.append(("st-sum", "สรุป", _summary_chapter(history, params, 1)))
+    except Exception:  # noqa
+        pass
+    n_ = len(chs) + 1
+    chs.append(("st-all", "ระบบหลัก", chapter("st-all", n_, f"บทที่ {n_} · ระบบหลัก", "ผลงานทั้งหมดของระบบหลักจนถึงวันนี้", lead, k)))
     try:
         chs.append(("st-fade", "ระบบสวนต่อ", _fade_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
