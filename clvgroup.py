@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 8
+GROUP_VER = 9
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -160,29 +160,28 @@ def close_stats(history):
 
 
 def close_check(history, rec, ms, ln):
-    """-> None (ราคาปิดแทบไม่ขยับ/ไม่มีข้อมูล) หรือ {"same": bool, "key", "auto", "close", "info"}"""
-    if not ln or ln.get("suspect") or not ln.get("market"):
+    """-> None (ไม่มีราคาปิด/ราคาปิดน่าสงสัย) หรือ {"same": bool, "key", "auto", "close", "info"}
+    ค้นคู่ในอดีต 10 ช่องทุกครั้งที่มีราคาปิด ไม่ว่าเงื่อนไขเปลี่ยนหรือไม่ และรวมราคาปิดที่แทบไม่ขยับ (ปรับ 13 ธ.ค. 2026)"""
+    if not ln or ln.get("suspect"):
         return None
     _hd, _ou, auto = q.auto_texts(rec, ms)
     close = q.close_texts(rec, ms, ln)
     same = all(c in ("", a) for a, c in zip(auto, close))          # "" = ระบบอยู่อีกตลาด ไม่มีราคาปิดให้เทียบ
     key = close_key(rec, auto, close)
     info = None
-    if not same:
-        its = [x for x in close_stats(history).get(key, []) if x[0] != rec.get("id")]
-        if its:
-            info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
-                    "scores": C.Counter(x[2] for x in its).most_common(),
-                    "dist": C.Counter(x[3] for x in its if x[3] is not None)}
+    its = [x for x in close_stats(history).get(key, []) if x[0] != rec.get("id")]
+    if its:
+        info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
+                "scores": C.Counter(x[2] for x in its).most_common(),
+                "dist": C.Counter(x[3] for x in its if x[3] is not None)}
     return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info, "pick": q.pick_text(rec)}
 
 
 def close_lines(cc):
-    if cc["same"]:
-        return ["✅ ราคาปิดไปทางเดียวกับ CLV อัตโนมัติทุกระบบ · ผ่าน (เงื่อนไขไม่เปลี่ยน)"]
     k = cc["key"]
     nm = [n for _, n in SYS]
-    L = ["🔄 ราคาปิดเปลี่ยนเงื่อนไข → ค้นคู่ในอดีตที่ตรงกันทั้ง 10 ช่อง",
+    L = [("✅ ราคาปิดไปทางเดียวกับ CLV อัตโนมัติ (เงื่อนไขไม่เปลี่ยน)" if cc["same"] else "🔄 ราคาปิดเปลี่ยนเงื่อนไข")
+         + " → ค้นคู่ในอดีตที่ตรงกันทั้ง 10 ช่อง",
          f"ไม้ที่ระบบเลือก {k[0]} · ราคาปิด (ตลาดระบบหลัก) {k[1] or '-'}",
          "CLV Auto: " + " / ".join(f"{n} {v}" for n, v in zip(nm, k[2:6])),
          "CLV Close: " + " / ".join(f"{n} {v or '(อีกตลาด ไม่มีราคาปิด)'}" for n, v in zip(nm, k[6:10]))]
@@ -247,7 +246,7 @@ def bar_html(res):
 
 # ---- ตามผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026)
 # ทุกคู่ที่จบแล้ว: ดู "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน แล้วแทงฝั่งที่ชนะบ่อยกว่า (นับชนะเต็มและชนะครึ่ง ไม่นับคืนทุน)
-#   มีผลของราคาปิด (ราคาปิดเปลี่ยนเงื่อนไข และพบคู่ที่ตรงกันทั้ง 10 ช่อง) -> ใช้ผลราคาปิด
+#   มีราคาปิด และพบคู่ที่ตรงกันทั้ง 10 ช่อง -> ใช้ผลราคาปิด (ทุกเงื่อนไข · เดิมเฉพาะตอนราคาปิดเปลี่ยนเงื่อนไข ถึง 13 ธ.ค. 2026)
 #   ไม่มี -> ใช้ผลของ CLV อัตโนมัติ (ตรงกันทั้ง 7 ช่อง) · ไม่มีทั้งคู่ หรือสองฝั่งเท่ากัน -> ข้าม
 # ไม่รู้อนาคต: นับเฉพาะคู่ในอดีตที่จบแล้วก่อนเวลาตัดสินใจ (ผลอัตโนมัติ = ตอนวิเคราะห์ · ผลราคาปิด = ตอนใส่ราคาปิด)
 # แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก
@@ -256,7 +255,7 @@ def _t(x):
     return str(x or "")[:16]
 
 
-FWD_FROM = "2026-12-11 00:00"      # นับใหม่ (ทดสอบไปข้างหน้า) ของ "ใช้ผลราคาปิด": วิธีคิดล็อกตามเดิม นับเฉพาะไม้ที่ตัดสินใจหลังจากนี้
+FWD_FROM = "2026-12-13 07:00"      # นับใหม่ (ทดสอบไปข้างหน้า) ของ "ใช้ผลราคาปิด" · เริ่มใหม่เมื่อเปลี่ยนเกณฑ์เป็นค้น 10 ช่องทุกครั้ง (เดิมเริ่ม 11 ธ.ค.)
 FWD_NEED, FWD_Z = 100, 2.0         # เกณฑ์ที่ตั้งไว้ก่อนเห็นผล: ครบ 100 ไม้ กำไรบวก และ z ≥ 2 (คิดที่ราคาปิดจริง)
 
 
@@ -323,7 +322,7 @@ def follow_curve(history):
                 _hd, _ou, auto = q.auto_texts(r, ms)
                 ck = close_key(r, auto, q.close_texts(r, ms, ln))
             same = None
-            if ln and ln.get("market"):
+            if ln:
                 same = all(x in ("", a) for a, x in zip(ck[2:6], ck[6:10]))
             done = _t(r.get("settled_at")) or _t(r.get("created"))
             rows.append({"r": r, "sg": sg, "ck": ck, "same": same, "win": win, "done": done,
@@ -346,7 +345,7 @@ def follow_curve(history):
         for x in rows:
             r, rid = x["r"], x["r"].get("id")
             got, src, t = None, None, x["t"]
-            if x["same"] is False:                     # ราคาปิดเปลี่ยนเงื่อนไข -> ผลของ 10 ช่อง (ก่อนตอนใส่ราคาปิด)
+            if x["ck"]:                                # มีราคาปิด (ทุกเงื่อนไข) -> ผลของ 10 ช่อง (ก่อนตอนใส่ราคาปิด) · ปรับ 13 ธ.ค. 2026
                 its = [y for y in Cc.get(x["ck"], []) if y[2] != rid and y[0] < x["tc"]]
                 got = pick_side(its) if its else None
                 src, t = "close", x["tc"]

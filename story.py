@@ -9,7 +9,6 @@
 """
 import html as _html
 import json
-import math
 
 # ============================================================================ CSS
 import theme as _theme
@@ -186,7 +185,14 @@ RUNTIME_CSS = r"""
 .s-js .s-tabs [data-tabpane]:not(.on) { display:none; }
 
 /* ---------- กราฟ ---------- */
-.s-chart { position:relative; } .s-chart svg { display:block; width:100%; height:auto; touch-action:pan-y; }
+.s-chart { position:relative; } .s-chart svg { display:block; width:100%; height:240px; touch-action:pan-y; }
+.s-chart .s-yl { position:absolute; left:2px; transform:translateY(-115%); font-size:.72rem; color:#a9b4c4; pointer-events:none;
+  background:rgba(11,15,21,.55); padding:0 4px; border-radius:4px; font-variant-numeric:tabular-nums; }
+.s-chart .s-hdot { position:absolute; width:10px; height:10px; margin:-5px 0 0 -5px; border-radius:50%; border:2px solid #0b0f15; pointer-events:none; }
+.s-xl { display:flex; justify-content:space-between; gap:8px; font-size:.72rem; color:#a9b4c4; margin-top:4px; }
+.s-legend b { color:#fff; font-weight:600; margin-left:2px; font-variant-numeric:tabular-nums; }
+.s-lmore { display:inline; } .s-lmore summary { display:inline; cursor:pointer; color:#2dd4bf; font-size:.88rem; list-style:none; }
+.s-lmore summary::-webkit-details-marker { display:none; } .s-lmore[open] summary { display:none; }
 .s-chart .s-guide { stroke:rgba(255,255,255,.4); stroke-width:1; opacity:0; }
 .s-chart .s-hdot { opacity:0; }
 .s-legend { display:flex; flex-wrap:wrap; gap:14px; font-size:.78rem; color:var(--mut); margin-bottom:8px; }
@@ -251,6 +257,8 @@ RUNTIME_CSS = r"""
 
 @media (max-width: 640px) {
   .s-root { font-size:14px; }
+  .s-chart svg { height:200px; }
+  .s-kpis > .s-kpi:last-child:nth-child(odd):not(:first-child) { grid-column:1 / -1; }
   .s-brow { grid-template-columns:minmax(0,1fr) 1.2fr auto; gap:8px; }
   .s-ch { padding-left:38px; } .s-node { width:28px; height:28px; font-size:.74rem; } .s-ch::before { left:13px; top:36px; }
   .s-ch h2 { font-size:1.16rem; } .s-hero { padding:18px 14px; border-radius:20px; }
@@ -370,13 +378,13 @@ function fqStory(wrap, api) {
   root.querySelectorAll('.s-chart[data-chart]').forEach((ch) => {
     let D; try { D = JSON.parse(ch.getAttribute('data-chart')); } catch (e) { return; }
     const svg = ch.querySelector('svg'), guide = svg.querySelector('.s-guide');
-    const dots = Array.prototype.slice.call(svg.querySelectorAll('.s-hdot'));
+    const dots = Array.prototype.slice.call(ch.querySelectorAll('.s-hdot'));
     const move = (ev) => {
       const r = svg.getBoundingClientRect(); if (!r.width) return;
       const vx = (ev.clientX - r.left) / r.width * D.W;
       let i = 0, best = 1e9; D.x.forEach((x, k) => { const dd = Math.abs(x - vx); if (dd < best) { best = dd; i = k; } });
       guide.setAttribute('x1', D.x[i]); guide.setAttribute('x2', D.x[i]); guide.style.opacity = 1;
-      dots.forEach((dt, s) => { dt.setAttribute('cx', D.x[i]); dt.setAttribute('cy', D.y[s][i]); dt.style.opacity = 1; });
+      dots.forEach((dt, s) => { dt.style.left = (D.x[i] / D.W * 100) + '%'; dt.style.top = (D.y[s][i] / D.H * 100) + '%'; dt.style.opacity = 1; });
       const lines = [D.lab[i]].concat(D.s.map((nm, k) => nm + ': ' + D.v[k][i]));
       const ymin = Math.min.apply(null, D.y.map((a) => a[i]));
       showTip(lines.join('\n'), r.left + D.x[i] / D.W * r.width, r.top + ymin / D.H * r.height);
@@ -474,10 +482,30 @@ def card(title, body, tag="", cls="", dl=0.0):
     return f'<div class="s-card s-rv {cls}" style="--dl:{dl:.2f}s">{head}{body}</div>'
 
 
+def _lead_split(lead, limit=150):
+    """แยกคำอธิบายยาว: ส่วนแรก (ถึง " · " แรกที่ไม่อยู่ในแท็ก HTML) + ส่วนที่เหลือ · สั้นอยู่แล้ว = ไม่แยก"""
+    import re
+    if len(re.sub(r"<[^>]+>", "", lead)) <= limit:
+        return lead, ""
+    depth, i = 0, 0
+    while i < len(lead):
+        if lead.startswith("</", i):
+            depth -= 1
+        elif lead[i] == "<":
+            depth += 0 if lead.startswith("<br", i) else 1
+        elif depth == 0 and lead.startswith(" · ", i) and i >= 20:
+            return lead[:i], lead[i + 3:]
+        i += 1
+    return lead, ""
+
+
 def chapter(cid, n, kicker, title, lead, body):
+    head, rest = _lead_split(lead)
+    if rest:                                           # มือถือ: เห็นประโยคแรก แตะ "อ่านเพิ่ม" เพื่อดูคำอธิบายเต็ม (ปรับ 12 ธ.ค. 2026)
+        head += f' <details class="s-lmore"><summary>อ่านเพิ่ม ▾</summary>· {rest}</details>'
     return (f'<section class="s-ch" id="{e(cid)}"><div class="s-node">{e(n)}</div>'
             f'<div class="s-rv"><div class="s-kick">{e(kicker)}</div><h2>{e(title)}</h2>'
-            f'<p class="s-lead">{lead}</p></div>{body}</section>')
+            f'<div class="s-lead">{head}</div></div>{body}</section>')
 
 
 def story(chs, hero="", nav=True):
@@ -524,11 +552,12 @@ def vbars(values, tips, cap=None):
 
 
 def line_chart(series, labels, fmt="{:+.2f}", W=760, H=250, zero=True, ends=None):
-    """กราฟเส้นหลายชุด แตะ/ชี้ดูค่าแต่ละจุด · series = [(ชื่อ, สี, [ค่า])]"""
+    """กราฟเส้นหลายชุด แตะ/ชี้ดูค่าแต่ละจุด · series = [(ชื่อ, สี, [ค่า])]
+    ตัวเลขแกนเป็น HTML (ขนาดคงที่ อ่านได้บนมือถือ) · กราฟยืดเต็มกว้าง สูงคงที่ · ค่าล่าสุดของแต่ละเส้นอยู่ในคำอธิบายสี (ปรับ 12 ธ.ค. 2026)"""
     n = len(labels)
     if n < 2 or not series:
         return '<div class="s-empty">ข้อมูลยังไม่พอวาดกราฟ</div>'
-    L, R, T, B = 46, 12, 12, 26
+    L, R, T, B = 2, 2, 22, 8
     allv = [v for _, _, vs in series for v in vs] + ([0.0] if zero else [])
     lo, hi = min(allv), max(allv)
     if hi - lo < 1e-9:
@@ -537,38 +566,36 @@ def line_chart(series, labels, fmt="{:+.2f}", W=760, H=250, zero=True, ends=None
     lo2, hi2 = lo - pad, hi + pad
     X = lambda i: L + (W - L - R) * (i / (n - 1))
     Y = lambda v: T + (H - T - B) * (1 - (v - lo2) / (hi2 - lo2))
-    p = [f'<svg viewBox="0 0 {W} {H}" role="img">']
+    p = [f'<svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img">']
+    yl = []
     ticks = sorted({round(lo, 2), round(hi, 2)} | ({0.0} if zero and lo < 0 < hi else set()))
     for v in ticks:
         y = Y(v)
         z = abs(v) < 1e-9
         dash = ' stroke-dasharray="4 4"' if z else ""
         p.append(f'<line x1="{L}" x2="{W - R}" y1="{y:.1f}" y2="{y:.1f}" stroke="rgba(255,255,255,{.35 if z else .1})" '
-                 f'stroke-width="1"{dash}/>'
-                 f'<text x="{L - 6}" y="{y + 4:.1f}" text-anchor="end" font-size="11" fill="#a9b4c4">{e(fmt.format(v) if not z else "0")}</text>')
-    a_, b_ = ends or (labels[0][:24], labels[-1][:24])
-    p.append(f'<text x="{L}" y="{H - 6}" font-size="11" fill="#a9b4c4">{e(a_)}</text>'
-             f'<text x="{W - R}" y="{H - 6}" text-anchor="end" font-size="11" fill="#a9b4c4">{e(b_)}</text>')
+                 f'stroke-width="1"{dash} vector-effect="non-scaling-stroke"/>')
+        yl.append(f'<span class="s-yl" style="top:{y / H * 100:.2f}%">{e(fmt.format(v) if not z else "0")}</span>')
     xs = [round(X(i), 1) for i in range(n)]
     ys = []
     for k, (name, col, vs) in enumerate(series):
         yy = [round(Y(v), 1) for v in vs]
         ys.append(yy)
         pts = " ".join(f"{x},{y}" for x, y in zip(xs, yy))
-        ln = 2.2 * sum(math.hypot(xs[i + 1] - xs[i], yy[i + 1] - yy[i]) for i in range(n - 1)) + 4   # เผื่อการย่อ/ขยายจอ
         if k == 0 and len(series) == 1:
             area = f"{xs[0]},{Y(max(lo2, min(0.0, hi2))):.1f} " + pts + f" {xs[-1]},{Y(max(lo2, min(0.0, hi2))):.1f}"
             p.append(f'<defs><linearGradient id="sg{k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{col}" stop-opacity=".28"/>'
                      f'<stop offset="1" stop-color="{col}" stop-opacity="0"/></linearGradient></defs>'
                      f'<polygon points="{area}" fill="url(#sg{k})" opacity=".9"/>')
-        p.append(f'<polyline class="s-draw" style="--len:{ln:.0f}" fill="none" stroke="{col}" stroke-width="{2.6 if k == 0 else 2}" '
+        p.append(f'<polyline fill="none" stroke="{col}" stroke-width="{3 if k == 0 else 2.4}" '
                  f'stroke-linejoin="round" stroke-linecap="round" points="{pts}" vector-effect="non-scaling-stroke"/>')
-    p.append(f'<line class="s-guide" x1="0" x2="0" y1="{T}" y2="{H - B}"/>')
-    for name, col, _ in series:
-        p.append(f'<circle class="s-hdot" r="4.5" fill="{col}" stroke="#0b0f15" stroke-width="2"/>')
+    p.append(f'<line class="s-guide" x1="0" x2="0" y1="{T}" y2="{H - B}" vector-effect="non-scaling-stroke"/>')
     p.append("</svg>")
+    dots = "".join(f'<i class="s-hdot" style="background:{col}"></i>' for _, col, _ in series)
     data = {"W": W, "H": H, "x": xs, "y": ys, "s": [s[0] for s in series], "lab": [str(x) for x in labels],
             "v": [[fmt.format(v) for v in s[2]] for s in series]}
-    legend = ('<div class="s-legend">' + "".join(f'<span><i style="background:{c}"></i>{e(nm)}</span>' for nm, c, _ in series) + "</div>"
-              if len(series) > 1 else "")
-    return f'{legend}<div class="s-chart" data-chart="{e(json.dumps(data, ensure_ascii=False))}">{"".join(p)}</div>'
+    legend = ('<div class="s-legend">' + "".join(f'<span><i style="background:{c}"></i>{e(nm)} <b>{e(fmt.format(vs[-1]))}</b></span>'
+                                                 for nm, c, vs in series) + "</div>")
+    a_, b_ = ends or (labels[0][:24], labels[-1][:24])
+    xl = f'<div class="s-xl"><span>{e(a_)}</span><span>{e(b_)}</span></div>'
+    return (f'{legend}<div class="s-chart" data-chart="{e(json.dumps(data, ensure_ascii=False))}">{"".join(p)}{"".join(yl)}{dots}</div>{xl}')
