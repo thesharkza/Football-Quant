@@ -138,6 +138,11 @@ ul.ev { margin:10px 0 0; padding-left:18px; color:#a9b4c4; font-size:.86rem; lin
 .stTabs [data-baseweb="tab"] { border-radius:12px; padding:8px 14px; background:rgba(255,255,255,.04); }
 .stTabs [aria-selected="true"] { background:rgba(45,212,191,.18) !important; }
 .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display:none; }
+@media (max-width: 640px) {                     /* มือถือ: ให้แท็บทั้งหมดพอดีจอ ไม่ต้องเลื่อน (12 ธ.ค. 2026) */
+  .stTabs [role="tablist"] { gap:2px !important; column-gap:2px !important; }
+  .stTabs [role="tab"] { padding-left:5px !important; padding-right:5px !important; }
+  .stTabs [role="tab"] p { font-size:.86rem !important; }
+}
 [data-testid="stExpander"] { border:1px solid rgba(255,255,255,.08); border-radius:14px; background:rgba(255,255,255,.03); }
 .tbl { overflow-x:auto; } .tbl table { width:100%; border-collapse:collapse; font-size:.82rem; }
 .tbl th { text-align:left; color:#a9b4c4; font-weight:600; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,.12); }
@@ -691,14 +696,15 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
 if IS_ADMIN:
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ห้องทดลอง", "สถานะราคา", "สำรองข้อมูล"] + (["ผู้ใช้"] if AUTH_ON else [])
+    # 6 แท็บพอดีจอมือถือ: สำรองข้อมูล + จัดการผู้ใช้ รวมอยู่ในแท็บ "ระบบ" (12 ธ.ค. 2026)
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดลอง", "ราคา", "ระบบ" if AUTH_ON else "สำรอง"]
     _tdef = "บันทึกผล" if ss.pop("dlg_restored", False) else None
     try:                                           # แท็บแบบโหลดเฉพาะที่เปิด: รันและส่งเฉพาะแท็บที่ดูอยู่ (เดิมส่งทุกแท็บ ~2 MB ทุกครั้งที่กด/พิมพ์)
         _T = st.tabs(_tabs, default=_tdef, key="main_tabs", on_change="rerun")
     except TypeError:                              # Streamlit รุ่นเก่า: ทุกแท็บรันเหมือนเดิม
         _T = st.tabs(_tabs, default=_tdef)
     tab1, tab2, tab3, tab_lab, tab_ps, tab5 = _T[:6]
-    tab6 = _T[6] if AUTH_ON else None
+    tab6 = tab5 if AUTH_ON else None                # ผู้ใช้: แสดงต่อท้ายในแท็บเดียวกับสำรองข้อมูล
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
 
@@ -1623,6 +1629,8 @@ with tab5:
 if tab6 is not None:
     with tab6:
         if _tab_open(tab6):
+            st.divider()
+            st.markdown("#### จัดการผู้ใช้")
             acc = access.load(DATA_DIR)
             if access.blocked(DATA_DIR):
                 st.error("ดึงรายชื่อผู้ใช้จากที่เก็บถาวรไม่สำเร็จ · รายชื่อด้านล่างอาจไม่ครบ และระบบจะยังไม่บันทึกการเปลี่ยนแปลงใด ๆ "
