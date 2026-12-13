@@ -487,7 +487,7 @@ def model_lines(rec, c=None):
     return ["🧮 แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ): " + " · ".join(parts), tail], bet
 
 
-SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ระบบมิกซ์ V2", "ฐานเทียบ: รอง/ต่ำทุกคู่")
+SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ระบบมิกซ์ V2", "ตัวจับราคาหลุด", "ฐานเทียบ: รอง/ต่ำทุกคู่")
 
 
 def sys_clv(history):
@@ -497,6 +497,7 @@ def sys_clv(history):
         import blend as B
         import fadefav as F
         import mix2 as M2
+        import outlier as OL
         acc = {s: [] for s in SYS_CLV}
         for r in sorted(history, key=lambda x: str(x.get("created", ""))):
             c = r.get("clv") or {}
@@ -517,7 +518,12 @@ def sys_clv(history):
                   "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
                   "ระบบสวนต่อ": (F.for_record(r) or {}).get("m"),
                   "ระบบมิกซ์ V2": M2.for_record(history, r).get("m"),
+                  "ตัวจับราคาหลุด": None,                    # ใช้ CLV เทียบราคาปิดกลางของทุกเจ้าแทน (ด้านล่าง)
                   "ฐานเทียบ: รอง/ต่ำทุกคู่": dog}
+            ox = OL.pick(r)
+            oc = OL.close_clv(r, ox) if ox else None
+            if oc is not None:
+                acc["ตัวจับราคาหลุด"].append(oc)
             for s, m in ms.items():
                 if m == mk:
                     acc[s].append(v)
