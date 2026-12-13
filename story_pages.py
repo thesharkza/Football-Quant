@@ -1520,6 +1520,36 @@ def _sp3(sp):
             f'<span class="s-down">{sp["worse"] / t:.0%}</span>')
 
 
+def _sys_clv_card(history):
+    """CLV ตัดค่าต๋งแยกตามระบบ: 0 = เสมอตลาด · บวกต่อเนื่อง (z ≥ 2) = ได้ราคาดีกว่าตลาดจริง"""
+    import clvgroup as _CG
+    res = _CG.sys_clv(history)
+    if not any(res[s_]["n"] for s_ in _CG.SYS_CLV):
+        return ""
+    rows = ""
+    for i, s_ in enumerate(_CG.SYS_CLV):
+        x = res[s_]
+        if not x["n"]:
+            nums = '<span class="s-mut">ยังไม่มีไม้ที่มีราคาปิด</span>'
+            vd = ("ยังไม่มีข้อมูล", "off")
+        else:
+            c_ = "s-up" if x["mean"] > 0 else "s-down" if x["mean"] < 0 else "s-mut"
+            rc = x["recent"]
+            nums = (f'<span><b class="{c_}">{x["mean"] * 100:+.2f}%</b></span><span>{x["n"]} ไม้</span><span>z {x["z"]:+.2f}</span>'
+                    f'<span>{_sp3(x["split"])}</span>'
+                    + (f'<span class="s-mut">{x["recent_n"]} ไม้ล่าสุด {rc * 100:+.2f}%</span>' if x["n"] > x["recent_n"] else ""))
+            vd = (("ดีกว่าตลาดจริง", "ok") if x["z"] >= 2 else ("แย่กว่าตลาดจริง", "off") if x["z"] <= -2 else
+                  ("ยังน้อยเกินสรุป", "off") if x["n"] < 100 else ("เสมอตลาด", "acc"))
+        rows += (f'<div class="s-cmprow s-rv" style="--dl:{min(.04 * i, .4):.2f}s"><div class="nm"><span>{e(s_)}</span>{chip(vd[0], vd[1])}</div>'
+                 f'<div class="nums">{nums}</div></div>')
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>CLV ตัดค่าต๋ง แยกตามระบบ</span></div>{rows}'
+            '<div class="s-note">CLV ตัดค่าต๋ง = ราคาปิดไหลมาทางฝั่งที่ระบบเลือก (+) หรือไหลออก (−) หลังหักฐานค่าต๋งแล้ว · '
+            '<b>0% = เสมอตลาด</b> (เลือกฝั่งได้แม่นพอ ๆ กับราคาปิด แต่ยังต้องจ่ายค่าต๋ง) · บวกต่อเนื่องจน z ≥ 2 = หลักฐานว่าได้ราคาดีกว่าตลาดจริง · '
+            'ตัวเลขนี้แกว่งน้อยกว่ากำไรมาก จึงบอกฝีมือได้เร็วกว่ากราฟกำไร · สามช่อง = ดีกว่า / เท่ากัน / แย่กว่า (เกณฑ์ ±0.5%) · '
+            'นับเฉพาะไม้ในตลาดเดียวกับระบบหลัก (มีราคาปิดแค่ตลาดนั้น) และไม่นับราคาปิดน่าสงสัย · '
+            'ไม่รวม “ใช้ผลราคาปิด” และ “แบบจำลองสกอร์ล้วน” เพราะเลือกฝั่งหลังเห็นราคาปิดแล้ว</div></div>')
+
+
 def _clv_follow_chapter(history, n):
     """กำไรสะสมของการแทงตาม "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน 10 ช่อง (ไม่มีผลราคาปิด = ข้าม)"""
     import clvgroup as _CG
@@ -1877,7 +1907,7 @@ def stats_story(state, history, params):
         lead = (f'เทียบราคาปิด (ราคาดีสุด) <b class="{"s-up" if cs["mean_best"] >= 0 else "s-down"}">{cs["mean_best"] * 100:+.2f}%</b> ต่อไม้ '
                 f'จาก {cs["n"]} ไม้ที่มีราคาปิด (z {cs["z"]:+.2f}) — ' + lead)
     sub_ = _side_clv_card(history) + _league_card(history) + _guard_card(state, history)   # รายละเอียดรอง: พับไว้
-    k = clv_html + k
+    k = clv_html + _sys_clv_card(history) + k
     sub_ = _eval_card(state, history, params) + sub_                                  # ช่วงประเมิน logic: พับไว้ (ไม่ได้ใช้ตัดสินแล้ว)
     nb = q.negband_status(history)
     if nb["n"]:
