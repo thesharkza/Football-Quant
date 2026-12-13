@@ -175,7 +175,62 @@ def close_check(history, rec, ms, ln):
         info = {"n": len(its), "res": C.Counter(x[1] for x in its).most_common(),
                 "scores": C.Counter(x[2] for x in its).most_common(),
                 "dist": C.Counter(x[3] for x in its if x[3] is not None)}
-    return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info, "pick": q.pick_text(rec)}
+    return {"same": same, "key": key, "auto": list(auto), "close": close, "info": info, "pick": q.pick_text(rec),
+            "confirm": close_confirm(rec, info) if info else None}
+
+
+# ---- ตัวยืนยันบนการ์ดราคาปิด (เพิ่ม 13 ธ.ค. 2026 · ดูประกอบเท่านั้น ไม่มีผลต่อการตัดสินหรือนับใหม่)
+# ย้อนหลัง 139 ไม้ "ใช้ผลราคาปิด" (ที่ราคาปิดจริง): แบบจำลองสกอร์คุ้ม 42 ไม้ ROI +24% / ไม่คุ้ม 97 ไม้ +5%
+#   คู่ในอดีตชี้ทางเดียวกันทั้งหมด 128 ไม้ +14% / ไม่ทั้งหมด 11 ไม้ −26% · ยังอยู่ในระดับดวง รอวัดผลกับไม้ใหม่
+def model_ev_close(rec, m):
+    """แบบจำลองสกอร์ (ฟิตจากราคาตอนวิเคราะห์) -> กำไรคาดหมายต่อ 1 หน่วย ถ้าแทงฝั่ง m ที่เรตและค่าน้ำราคาปิด · None = ไม่มีข้อมูล"""
+    try:
+        f, c = rec.get("features") or {}, rec.get("clv") or {}
+        mk = (rec.get("pick") or {}).get("market")
+        g = (f.get("score_model") or {}).get("grid")
+        if not g or m not in (mk, q._PAIR4.get(mk)):
+            return None
+        wm = float(c["w_mine"]) if m == mk else float(c["w_other"])
+        L = float(c["line"])
+        ev = tot = 0.0
+        for h, row in enumerate(g):
+            for a, pr in enumerate(row):
+                if mk.startswith("HDP"):
+                    Lh = L if mk == "HDP_HOME" else -L
+                    hv = q.halves_hdp("home" if m == "HDP_HOME" else "away", Lh, h, a)
+                else:
+                    hv = q.halves_ou("over" if m == "OU_OVER" else "under", L, h, a)
+                ev += pr * q.profit(hv, wm)
+                tot += pr
+        return ev / tot if tot else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def close_confirm(rec, info):
+    """ฝั่งที่ชนะบ่อยกว่าในคู่ในอดีต 10 ช่อง + ตัวยืนยันสองตัว -> {"m", "side", "a", "b", "unan", "ev"} · m None = สองฝั่งเท่ากัน"""
+    f, mk = rec.get("features") or {}, (rec.get("pick") or {}).get("market")
+    d = info.get("dist") or {}
+    a = sum(k for v, k in d.items() if v > 0)          # ฝั่งของไม้ระบบชนะ (เต็ม/ครึ่ง)
+    b = sum(k for v, k in d.items() if v < 0)          # อีกฝั่งชนะ
+    if a == b or mk not in q._PAIR4:
+        return {"m": None, "a": a, "b": b}
+    m = mk if a > b else q._PAIR4[mk]
+    return {"m": m, "side": q._side_word(f, m), "a": max(a, b), "b": min(a, b), "unan": min(a, b) == 0,
+            "ev": model_ev_close(rec, m)}
+
+
+def confirm_lines(cf):
+    if not cf:
+        return []
+    if not cf["m"]:
+        return ["🔎 ตัวยืนยัน: สองฝั่งชนะเท่ากัน · ข้าม"]
+    u = (f"✅ ใช่ ({cf['a']}/{cf['a']})" if cf["unan"] else f"⚠️ ไม่ทั้งหมด ({cf['a']} ต่อ {cf['b']})")
+    ev = cf["ev"]
+    md = ("ไม่มีข้อมูล" if ev is None else f"✅ คุ้ม (กำไรคาดหมาย {ev:+.1%})" if ev > 0 else f"⚠️ ไม่คุ้ม (กำไรคาดหมาย {ev:+.1%})")
+    return [f"🔎 ตัวยืนยัน (ดูประกอบ ยังไม่ใช้ตัดสิน) · ฝั่งที่ชนะบ่อยกว่า: **{cf['side']}**",
+            f"คู่ในอดีตชี้ทางเดียวกันทั้งหมด: {u}",
+            f"แบบจำลองสกอร์ที่ราคาปิด: {md}"]
 
 
 def close_lines(cc):
@@ -190,7 +245,7 @@ def close_lines(cc):
     if not info:
         return L + ["ผลลัพธ์: **ไม่มีข้อมูล**"]
     return L + [f"พบ **{info['n']} คู่** · ผลลัพธ์ตามเรต: " + " · ".join(f"**{a} {b}**" for a, b in info["res"]),
-                "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])]
+                "สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(a for a, _ in info["scores"])] + confirm_lines(cc.get("confirm"))
 
 
 
