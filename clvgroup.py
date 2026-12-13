@@ -486,4 +486,52 @@ def model_lines(rec, c=None):
             else "นับใหม่ (แบบจำลองสกอร์ล้วน): ไม่มีฝั่งไหนคุ้ม · ข้ามคู่นี้")
     return ["🧮 แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ): " + " · ".join(parts), tail], bet
 
+
+SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ฐานเทียบ: รอง/ต่ำทุกคู่")
+
+
+def sys_clv(history):
+    """CLV ตัดค่าต๋ง (clv_lean) แยกตามระบบ · วัดได้เฉพาะไม้ที่อยู่ในตลาดเดียวกับระบบหลัก (มีราคาปิดแค่ตลาดนั้น)
+    ฝั่งตรงข้ามของระบบหลัก = −CLV · ไม่นับราคาปิดน่าสงสัย -> {ระบบ: {"n","mean","z","split","recent","recent_n"}}"""
+    def calc():
+        import blend as B
+        import fadefav as F
+        acc = {s: [] for s in SYS_CLV}
+        for r in sorted(history, key=lambda x: str(x.get("created", ""))):
+            c = r.get("clv") or {}
+            if c.get("clv") is None or q.clv_suspect(r):
+                continue
+            ln = q.clv_lean(r)
+            p, f = r.get("pick") or {}, r.get("features") or {}
+            mk = p.get("market")
+            if not ln or ln.get("clv") is None or mk not in q._PAIR4:
+                continue
+            v = float(ln["clv"])
+            b = p.get("blend")
+            fv = q.final_apply(p.get("final"), f) if p.get("final") else None
+            dog = mk if q.side_of(f, mk) in ("DOG", "UNDER") else q._PAIR4[mk]
+            ms = {"ระบบหลัก": mk,
+                  "ระบบมิกซ์": b.get("m") if isinstance(b, dict) and b.get("ver") == B.BLEND_VER
+                  and str(r.get("created", "")) >= B.BLEND_FROM else None,
+                  "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
+                  "ระบบสวนต่อ": (F.for_record(r) or {}).get("m"),
+                  "ฐานเทียบ: รอง/ต่ำทุกคู่": dog}
+            for s, m in ms.items():
+                if m == mk:
+                    acc[s].append(v)
+                elif m and m == q._PAIR4[mk]:
+                    acc[s].append(-v)
+        out = {}
+        for s, xs in acc.items():
+            n = len(xs)
+            mean = sum(xs) / n if n else None
+            sd = (sum((x - mean) ** 2 for x in xs) / (n - 1)) ** 0.5 if n > 1 else 0.0
+            rc = xs[-100:]
+            out[s] = {"n": n, "mean": mean, "z": mean / (sd / n ** 0.5) if n > 1 and sd else 0.0,
+                      "split": {"better": sum(x >= q.CLV_LEAN_FLAT for x in xs), "flat": sum(abs(x) < q.CLV_LEAN_FLAT for x in xs),
+                                "worse": sum(x <= -q.CLV_LEAN_FLAT for x in xs)},
+                      "recent": sum(rc) / len(rc) if rc else None, "recent_n": len(rc)}
+        return out
+    return q._hist_memo("clvgroup_sys_clv", history, calc, GROUP_VER)
+
 _LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
