@@ -393,3 +393,5 @@ def text_summary(res):
     L += ["", f"ส่วนต่างกำไร/ไม้ (เต็ม−ไม่เรียนรู้): {cf['mean']:+.3f} CI95 [{cf['lo']:+.3f},{cf['hi']:+.3f}] P(>0)≈{cf['p_pos']:.0%}",
           f"ฟันธงต่างกัน {cf['changed']}/{res['n']} นัด", "", res["verdict"]["title"], *["- " + x for x in res["verdict"]["lines"]]]
     return "\n".join(L)
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

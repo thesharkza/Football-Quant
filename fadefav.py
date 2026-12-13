@@ -109,3 +109,5 @@ def _calc(history):
     return {"fwd": _sum(fb), "fwd_med": _sum(fm), "mix": _sum(mix), "fin": _sum(fin), "main": _sum(main),
             "clv": (sum(clv) / len(clv)) if clv else None, "clv_n": len(clv), "series": series,
             "walk": _sum(wb), "walk_med": _sum(wm), "walk_per": per}
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

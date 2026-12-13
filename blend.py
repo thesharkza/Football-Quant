@@ -318,3 +318,5 @@ def _clv_rel_calc(history):
                        "profit": v["profit"], "z": v["z"]}
         res[s] = {"rows": rows, "clv": (sum(mv[s]) / len(mv[s])) if mv[s] else None, "clv_n": len(mv[s]), "since": since.get(s)}
     return res
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

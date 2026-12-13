@@ -6062,11 +6062,11 @@ TEMPLATE = {
 
 import secrets as _secrets
 
-SESSIONS = {}                                  # token -> เวลาใช้งานล่าสุด (เก็บในหน่วยความจำของเซิร์ฟเวอร์)
-_SESS_LOCK = _threading.Lock()
+SESSIONS = globals().get("SESSIONS", {})                                  # token -> เวลาใช้งานล่าสุด (เก็บในหน่วยความจำของเซิร์ฟเวอร์)
+_SESS_LOCK = globals().get("_SESS_LOCK") or _threading.Lock()
 LOGIN_MAX_FAILS = 3                                 # ใส่รหัสผ่านผิดได้ไม่เกิน 3 ครั้ง
 LOGIN_LOCK_SEC = 15 * 60                            # ครบแล้วล็อก 15 นาที
-_LOGIN_FAILS = {}                                   # key (IP) -> {"n": ครั้งที่ผิด, "until": ล็อกถึงเวลา}
+_LOGIN_FAILS = globals().get("_LOGIN_FAILS", {})                                   # key (IP) -> {"n": ครั้งที่ผิด, "until": ล็อกถึงเวลา}
 
 
 def login_locked(key):
@@ -6136,8 +6136,8 @@ def session_revoke(tok):
 # ----------------------------------------------------------------------------
 # งานวิเคราะห์เบื้องหลัง: ทำงานบนเซิร์ฟเวอร์ต่อแม้หน้าเว็บหลุด/สลับแอป (เก็บในหน่วยความจำ 1 ชั่วโมง)
 # ----------------------------------------------------------------------------
-JOBS = {}
-_JOBS_LOCK = _threading.Lock()
+JOBS = globals().get("JOBS", {})                  # คงไว้ข้ามการโหลดโมดูลใหม่ (app.py _fresh_code)
+_JOBS_LOCK = globals().get("_JOBS_LOCK") or _threading.Lock()
 JOB_TTL = 3600
 
 
@@ -7746,3 +7746,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

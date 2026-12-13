@@ -2366,3 +2366,5 @@ def users_story(acc, admins, used_today, limit_of, role_th):
         body += card("ประวัติการจัดการผู้ใช้", f'<div class="s-tl">{tl}</div>')
         body = body.replace('class="s-card s-rv', 'style="margin-top:14px" class="s-card s-rv', 1)
     return S.plain(body)
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

@@ -382,3 +382,5 @@ def report_light_css():
             "--line:#e1e6ed;--panel:#ffffff;color:var(--text)}"
             ".fq-card{background:var(--surface);border-color:var(--border)}.sub{color:var(--text-3)!important}"
             % (token_vars(LIGHT), SANS, token_vars(LIGHT)))
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
