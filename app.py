@@ -393,7 +393,8 @@ def make_result(m, opts, ext_warn=(), research_err=None, save=True):
     store = q.Store(DATA_DIR)
     f, contribs, pick = q.analyze_match(m, store)
     crit = ["ร้ายแรง: " + x for x in (m.get("critical") or [])]
-    all_w = crit + list(ext_warn) + warns
+    fit_w = q.price_fit_warn(f)                     # ตัวตรวจชั้นที่สอง: ราคาทุกตลาดฟิตเข้ากันยากผิดปกติ (อ่านเครื่องหมาย/ฝั่งผิด)
+    all_w = crit + ([fit_w] if fit_w else []) + list(ext_warn) + warns
     saved = None
     if save:
         saved = q.record_prediction(store, m, f, contribs, pick, all_w)   # เก็บคำเตือนครบ (รวมร้ายแรง/จากการอ่านรูป) เพื่อเปิดรายงานย้อนหลังได้ตรงกัน
@@ -999,6 +1000,32 @@ def clv_saved_view(store_, rec, rd_, c_):
     cloud_warn()
 
 
+def clv_side_preview(rec, L, a, b, L0, a0, b0):
+    """ประโยคยืนยันฝั่งก่อนบันทึกราคาปิดเอง: ชื่อทีม/ฝั่ง + ต่อ/รับ + ค่าน้ำ เทียบกับตอนวิเคราะห์ -> HTML"""
+    fe, mk = rec["features"], rec["pick"]["market"]
+
+    def hd(t, x):
+        return f"{esc(t)} {'ต่อ' if x < 0 else 'รับ' if x > 0 else 'เสมอ'} {q.fmt_line(x) if x else '0'}"
+
+    if mk.startswith("HDP"):
+        me, ot = (fe["home"], fe["away"]) if mk == "HDP_HOME" else (fe["away"], fe["home"])
+        wh = "เจ้าบ้าน" if mk == "HDP_HOME" else "ทีมเยือน"
+        now = f"<b>{hd(me, L)} @{a:.2f}</b> ({wh} · ฝั่งที่แทง) · {hd(ot, -L)} @{b:.2f}"
+        then = f"{hd(me, L0)} @{a0:.2f} · {hd(ot, -L0)} @{b0:.2f}"
+        warn = "ทีมต่อสลับข้าง" if L * L0 < 0 else (f"เรตขยับ {abs(L - L0):.2f} ลูก" if abs(L - L0) > 0.5 else "")
+    else:
+        me, ot = ("สูง", "ต่ำ") if mk == "OU_OVER" else ("ต่ำ", "สูง")
+        now = f"<b>{me} {L:g} @{a:.2f}</b> (ฝั่งที่แทง) · {ot} @{b:.2f}"
+        then = f"{me} {L0:g} @{a0:.2f} · {ot} @{b0:.2f}"
+        warn = f"เส้นขยับ {abs(L - L0):.2f} ลูก" if abs(L - L0) > 0.5 else ""
+    wsw = (a - b) * (a0 - b0) < 0 and abs(a - b) >= 0.15 and abs(a0 - b0) >= 0.15 and L == L0
+    if wsw:
+        warn = (warn + " · " if warn else "") + "ค่าน้ำกลับข้างทั้งที่เรตเดิม (น่าจะใส่ค่าน้ำสลับช่อง)"
+    tag = f' → <b>⚠️ {warn}</b> ตรวจกับรูปอีกครั้ง' if warn else " ✓ ฝั่งตรงกัน"
+    return (f'<div class="res {"lose" if warn else "win"}" style="font-weight:400">จะบันทึก: {now}'
+            f'<br>ตอนวิเคราะห์: {then}{tag}</div>')
+
+
 def clv_panel(store_, rec, kp=""):
     """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)"""
     rid, fe = rec["id"], rec["features"]
@@ -1073,6 +1100,7 @@ def clv_panel(store_, rec, kp=""):
                 cl_line = k1.number_input(l_lab, -10.0, 10.0, float(old_c.get("line", l0)), 0.25, format="%.2f", key=f"{kp}clv_l_{rid}")
                 cl_m = k2.number_input("ค่าน้ำฝั่งที่แทง", 0.3, 2.5, float(old_c.get("w_mine", round(mine0, 2))), 0.01, format="%.2f", key=f"{kp}clv_m_{rid}")
                 cl_o = k3.number_input("ค่าน้ำอีกฝั่ง", 0.3, 2.5, float(old_c.get("w_other", round(oth0, 2))), 0.01, format="%.2f", key=f"{kp}clv_o_{rid}")
+                st.markdown(clv_side_preview(rec, cl_line, cl_m, cl_o, l0, mine0, oth0), unsafe_allow_html=True)
                 prob_m = q.clv_check(rec, cl_line, cl_m, cl_o)      # ตรวจตัวเลขที่กรอกทันที กันกรอกผิดฝั่ง
                 ok_m = True
                 if prob_m:
