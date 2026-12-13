@@ -25,6 +25,24 @@ if st.query_params.get("diag") == "1":
     st.write("ถ้าเห็นหน้านี้ แสดงว่าปัญหาอยู่ที่ส่วนหน้าตา/การแสดงผลของแอปหลัก ไม่ใช่เซิร์ฟเวอร์หรือเครือข่าย")
     st.stop()
 
+
+
+def _fresh_code():
+    """เซิร์ฟเวอร์ดึงโค้ดใหม่ (หลัง merge) แต่ยังจำโมดูลรุ่นเก่าในหน่วยความจำ -> app.py ใหม่เรียกฟังก์ชันที่โมดูลเก่าไม่มี
+    (AttributeError) · โหลดใหม่เฉพาะไฟล์ที่แก้หลังเวลาที่โมดูลถูกโหลด · งานเบื้องหลัง/การล็อกอินคงอยู่ (globals().get)"""
+    import importlib
+    import sys
+    for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
+               "dashboard", "backtest", "access", "story", "story_pages"):
+        m_ = sys.modules.get(nm)
+        try:
+            if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
+                importlib.reload(m_)
+        except Exception:  # noqa
+            pass
+
+
+_fresh_code()
 import football_quant_v58 as q
 import dashboard as d
 import theme as _theme

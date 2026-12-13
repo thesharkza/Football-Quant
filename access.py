@@ -22,7 +22,7 @@ ROLES = ("admin", "user", "local")
 ROLE_TH = {"admin": "Admin", "user": "User", "local": "Local"}
 DEFAULT_LIMITS = {"user": 5, "local": 1}
 TZ = _dt.timezone(_dt.timedelta(hours=7))           # เวลาไทย: โควตารีเซ็ตเที่ยงคืน
-_LOCK = threading.Lock()
+_LOCK = globals().get("_LOCK") or threading.Lock()
 _PULLED = set()
 _PULL_FAIL = {}                                      # โฟลเดอร์ -> เวลาที่ดึงจากคลาวด์ไม่สำเร็จล่าสุด (ลองใหม่ได้ทุก _PULL_RETRY_SEC)
 _PULL_RETRY_SEC = 60
@@ -239,3 +239,5 @@ def reset_usage(data_dir, email, by):
         (acc["usage"].get(today()) or {}).pop(norm(email), None)
         acc["log"].append([q.now_th("%Y-%m-%d %H:%M"), norm(by), "reset", norm(email), ""])
         _save(data_dir, acc)
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

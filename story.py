@@ -599,3 +599,5 @@ def line_chart(series, labels, fmt="{:+.2f}", W=760, H=250, zero=True, ends=None
     a_, b_ = ends or (labels[0][:24], labels[-1][:24])
     xl = f'<div class="s-xl"><span>{e(a_)}</span><span>{e(b_)}</span></div>'
     return (f'{legend}<div class="s-chart" data-chart="{e(json.dumps(data, ensure_ascii=False))}">{"".join(p)}{"".join(yl)}{dots}</div>{xl}')
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
