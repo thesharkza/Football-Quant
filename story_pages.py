@@ -1564,6 +1564,20 @@ def _clv_follow_chapter(history, n):
               f'<div class="d">แทงสุ่มที่ราคาเดียวกันคาดว่า {fs["expected"]:+.2f}</div></div></div>')
     else:
         fk = '<div class="s-empty">ยังไม่มีไม้ใหม่ที่จบ · จะเริ่มนับเมื่อมีคู่ที่ราคาปิดขยับและพบคู่ในอดีตที่ตรงกันทั้ง 10 ช่อง</div>'
+    sp_ = []                                           # แยกผลตามป้าย "แบบจำลองสกอร์ที่ราคาปิด" (แสดงเพิ่มเท่านั้น ไม่เปลี่ยนวิธีนับ/เกณฑ์)
+    for t_, fn_ in (("แบบจำลองบอกคุ้ม", lambda x: x.get("ev") is not None and x["ev"] > 0),
+                    ("แบบจำลองบอกไม่คุ้ม", lambda x: x.get("ev") is not None and x["ev"] <= 0)):
+        xs_ = [x for x in fxs if fn_(x)]
+        if not xs_:
+            sp_.append(f'<div class="s-kpi"><div class="t">{e(t_)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้</div></div>')
+            continue
+        v_ = q._vs_noskill([x["close"] for x in xs_])
+        c_ = "s-up" if v_["profit"] > 0 else "s-down" if v_["profit"] < 0 else ""
+        sp_.append(f'<div class="s-kpi"><div class="t">{e(t_)}</div><div class="v {c_}">{num(v_["profit"], 2, sign=True)}</div>'
+                   f'<div class="d">{v_["n"]} ไม้ · {v_["w"]}-{v_["l"]} · ROI {v_["profit"] / v_["n"]:+.1%} · z {v_["z"]:+.2f}</div></div>')
+    fk += ('<div class="s-note" style="margin-top:10px">แยกตามป้าย “แบบจำลองสกอร์ที่ราคาปิด” (ดูประกอบ ไม่เปลี่ยนวิธีนับ) · '
+           'ย้อนหลังก่อนนับใหม่: คุ้ม 42 ไม้ ROI +24% · ไม่คุ้ม 97 ไม้ +5%</div>'
+           f'<div class="s-kpis">{"".join(sp_)}</div>')
     if len(fxs) >= 2:
         rs, sr, lb = 0.0, [], []
         for x in fxs:

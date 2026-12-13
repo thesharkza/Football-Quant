@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 11
+GROUP_VER = 12
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -419,6 +419,7 @@ def follow_curve(history):
                   "res": 1 if pr > 0 else -1 if pr < 0 else 0}
             if src == "close":
                 it["close"] = _at_close(r, m)
+                it["ev"] = model_ev_close(r, m)        # แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ · แยกผลในการ์ดนับใหม่)
             out.append(it)
         out.sort(key=lambda y: y["t"])
         return out
