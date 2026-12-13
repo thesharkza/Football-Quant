@@ -6197,6 +6197,23 @@ def job_start(job, fn, *args):
     return th
 
 
+def compact_books(m):
+    """ราคารายเจ้าแบบย่อ (เก็บในระเบียน เริ่ม 14 ธ.ค. 2026) ไว้ดูว่าเจ้าที่ราคาหลุดขยับจากราคาเปิดไหม
+    -> [[ชื่อ, แฮนดิแคปเปิด, แฮนดิแคปปัจจุบัน, สูงต่ำเปิด, สูงต่ำปัจจุบัน]] · แต่ละช่อง [เรต, น้ำเจ้าบ้าน/สูง, น้ำเยือน/ต่ำ] หรือ None"""
+    out = []
+    for b in (m.get("books") or [])[:16]:
+        if not isinstance(b, dict):
+            continue
+        row = [str(b.get("name", "?"))[:24]]
+        for key, ks in (("hdp", ("line", "home_water", "away_water")), ("ou", ("line", "over", "under"))):
+            for t in ("open", "current"):
+                x = (b.get(key) or {}).get(t) if isinstance(b.get(key), dict) else None
+                row.append([round(float(x[k]), 3) for k in ks] if isinstance(x, dict) and all(_num(x.get(k)) for k in ks) else None)
+        if any(row[1:]):
+            out.append(row)
+    return out
+
+
 def record_prediction(store, m, f, contribs, pick, warns=None):
     """บันทึกสัญญาณลงประวัติ (สถานะ pending) คืน (id, บันทึกสำเร็จหรือไม่)"""
     mid = m.get("id") or slug(f"{f['home']}-vs-{f['away']}-{now_th('%Y%m%d-%H%M')}")
@@ -6205,7 +6222,8 @@ def record_prediction(store, m, f, contribs, pick, warns=None):
         return mid, False
     store.history.append({"id": mid, "created": now_th("%Y-%m-%d %H:%M"), "status": "pending",
                           "features": f, "contribs": contribs, "pick": pick,
-                          "match": {k: v for k, v in m.items() if k not in ("books", "warnings")},   # ไว้แสดงการ์ดเดิมในหน้าบันทึกผล
+                          "match": dict({k: v for k, v in m.items() if k not in ("books", "warnings")},   # ไว้แสดงการ์ดเดิมในหน้าบันทึกผล
+                                        books_c=compact_books(m)),
                           "warns": list(warns or [])})
     store.save()
     return mid, True
