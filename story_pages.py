@@ -1514,6 +1514,11 @@ def _mix2_chapter(history, n):
     ser = st["series"]
     if len(ser) >= 2:
         cs = [_cum([x[i] for x in ser])[0] for i in (1, 2, 3)]
+        st_ = max(1, len(ser) // 300)                   # ย่อเหลือ ~300 จุด (หน้าเบา) · เก็บจุดสุดท้ายเสมอ
+        ix = list(range(0, len(ser), st_))
+        if ix[-1] != len(ser) - 1:
+            ix.append(len(ser) - 1)
+        ser, cs = [ser[i] for i in ix], [[c[i] for i in ix] for c in cs]
         labs = [f"{x[0]} · V2 {a:+.2f} · มิกซ์ {b:+.2f} · หลัก {c:+.2f}" for x, a, b, c in zip(ser, *cs)]
         g1 = card("กำไรสะสมย้อนหลังทุกคู่ ที่ราคากลาง (ม่วง = มิกซ์ V2 · เขียว = มิกซ์ · เทา = ระบบหลัก)",
                   S.line_chart([("มิกซ์ V2", "#a78bfa", cs[0]), ("ระบบมิกซ์", "#3ddc97", cs[1]), ("ระบบหลัก", "#8b96a8", cs[2])],
