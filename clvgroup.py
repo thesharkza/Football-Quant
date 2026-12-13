@@ -182,10 +182,11 @@ def close_check(history, rec, ms, ln):
 # ---- ตัวยืนยันบนการ์ดราคาปิด (เพิ่ม 13 ธ.ค. 2026 · ดูประกอบเท่านั้น ไม่มีผลต่อการตัดสินหรือนับใหม่)
 # ย้อนหลัง 139 ไม้ "ใช้ผลราคาปิด" (ที่ราคาปิดจริง): แบบจำลองสกอร์คุ้ม 42 ไม้ ROI +24% / ไม่คุ้ม 97 ไม้ +5%
 #   คู่ในอดีตชี้ทางเดียวกันทั้งหมด 128 ไม้ +14% / ไม่ทั้งหมด 11 ไม้ −26% · ยังอยู่ในระดับดวง รอวัดผลกับไม้ใหม่
-def model_ev_close(rec, m):
-    """แบบจำลองสกอร์ (ฟิตจากราคาตอนวิเคราะห์) -> กำไรคาดหมายต่อ 1 หน่วย ถ้าแทงฝั่ง m ที่เรตและค่าน้ำราคาปิด · None = ไม่มีข้อมูล"""
+def model_ev_close(rec, m, c=None):
+    """แบบจำลองสกอร์ (ฟิตจากราคาตอนวิเคราะห์) -> กำไรคาดหมายต่อ 1 หน่วย ถ้าแทงฝั่ง m ที่เรตและค่าน้ำราคาปิด · None = ไม่มีข้อมูล
+    c = ราคาปิดที่ยังไม่บันทึก (ตอนพิมพ์) · ไม่ส่ง = ใช้ที่บันทึกไว้"""
     try:
-        f, c = rec.get("features") or {}, rec.get("clv") or {}
+        f, c = rec.get("features") or {}, c or rec.get("clv") or {}
         mk = (rec.get("pick") or {}).get("market")
         g = (f.get("score_model") or {}).get("grid")
         if not g or m not in (mk, q._PAIR4.get(mk)):
@@ -467,3 +468,20 @@ def model_fwd(its):
     stat = q._vs_noskill([x["close"] for x in xs])
     ok = stat["n"] >= MODEL_FWD_NEED and stat["profit"] > 0 and stat["z"] >= MODEL_FWD_Z
     return {"items": xs, "stat": stat, "pass": ok}
+
+
+def model_lines(rec, c=None):
+    """ป้าย "แบบจำลองสกอร์ที่ราคาปิด" ทั้งสองฝั่ง ใช้กับทุกคู่ที่มีราคาปิด (เพิ่ม 13 ธ.ค. 2026) -> (ข้อความ [], ฝั่งที่นับใหม่ตัวที่ 2 จะแทง | None)"""
+    f, mk = rec.get("features") or {}, (rec.get("pick") or {}).get("market")
+    if mk not in q._PAIR4:
+        return [], None
+    evs = [(m, model_ev_close(rec, m, c)) for m in (mk, q._PAIR4[mk])]
+    if all(v is None for _, v in evs):
+        return [], None
+    parts = [f'{q._side_word(f, m)} ' + ("ไม่มีข้อมูล" if v is None else f'✅ คุ้ม {v:+.1%}' if v > 0 else f'⚠️ ไม่คุ้ม {v:+.1%}')
+             for m, v in evs]
+    ok = [(m, v) for m, v in evs if v is not None and v > 0]
+    bet = max(ok, key=lambda x: x[1])[0] if ok else None
+    tail = (f"นับใหม่ (แบบจำลองสกอร์ล้วน) แทง **{q._side_word(f, bet)}** ที่ราคาปิด" if bet
+            else "นับใหม่ (แบบจำลองสกอร์ล้วน): ไม่มีฝั่งไหนคุ้ม · ข้ามคู่นี้")
+    return ["🧮 แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ): " + " · ".join(parts), tail], bet
