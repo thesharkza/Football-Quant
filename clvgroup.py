@@ -424,3 +424,46 @@ def follow_curve(history):
         out.sort(key=lambda y: y["t"])
         return out
     return q._hist_memo("clvgroup_follow", history, calc, GROUP_VER)
+
+
+# ---- นับใหม่ตัวที่ 2: แบบจำลองสกอร์ล้วน (เพิ่ม 13 ธ.ค. 2026 · ไม่ใช้ 10 ช่อง)
+# ทุกคู่ที่จบแล้วและมีราคาปิด (ไม่น่าสงสัย): คิดกำไรคาดหมายของทั้งสองฝั่งในตลาดของไม้ระบบหลัก ด้วยแบบจำลองสกอร์ (ฟิตจากราคาตอนวิเคราะห์)
+# ที่เรตและค่าน้ำราคาปิด -> แทงฝั่งที่คุ้ม (> 0) 1 หน่วยที่ราคาปิด · ไม่มีฝั่งไหนคุ้ม = ข้าม · คุ้มทั้งคู่ = เลือกฝั่งที่คุ้มกว่า
+# ย้อนหลังก่อนเริ่มนับ (เจอหลังเห็นข้อมูลแล้ว): 512 ไม้ +35.3 z +2.09 แต่กำไรลดลงตามเวลา (ช่วงสุดท้าย −2.1) และมาจากฝั่งรองเป็นหลัก
+MODEL_FWD_FROM = "2026-12-13 16:00"
+MODEL_FWD_NEED, MODEL_FWD_Z = 100, 2.0     # เกณฑ์ที่ตั้งไว้ก่อนเห็นผล: ครบ 100 ไม้ · กำไรบวก · z ≥ 2 (ที่ราคาปิดจริง)
+
+
+def model_curve(history):
+    """-> [{"t", "name", "m", "side", "ev", "close", "profit"}] เรียงตามเวลาใส่ราคาปิด"""
+    def calc():
+        out = []
+        for r in history:
+            c, p, f = r.get("clv") or {}, r.get("pick") or {}, r.get("features") or {}
+            mk = p.get("market")
+            if (r.get("status") != "settled" or not r.get("score") or c.get("clv") is None
+                    or mk not in q._PAIR4 or q.clv_suspect(r)):
+                continue
+            best = None
+            for m in (mk, q._PAIR4[mk]):
+                ev = model_ev_close(r, m)
+                if ev is not None and ev > 0 and (best is None or ev > best[1]):
+                    best = (m, ev)
+            if not best:
+                continue
+            it = _at_close(r, best[0])
+            if not it:
+                continue
+            out.append({"t": _t(c.get("at")) or _t(r.get("created")), "name": f'{f.get("home", "")} vs {f.get("away", "")}',
+                        "m": best[0], "side": q._side_word(f, best[0]), "ev": best[1], "close": it,
+                        "profit": q.profit(it[0], it[1])})
+        out.sort(key=lambda y: y["t"])
+        return out
+    return q._hist_memo("clvgroup_model_curve", history, calc, GROUP_VER)
+
+
+def model_fwd(its):
+    xs = [x for x in its if x["t"] >= MODEL_FWD_FROM]
+    stat = q._vs_noskill([x["close"] for x in xs])
+    ok = stat["n"] >= MODEL_FWD_NEED and stat["profit"] > 0 and stat["z"] >= MODEL_FWD_Z
+    return {"items": xs, "stat": stat, "pass": ok}
