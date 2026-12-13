@@ -3876,8 +3876,17 @@ def clv_summary(history):
     mu = sum(vb) / n                                   # z คิดจาก CLV ที่ราคาที่แทงจริง (ราคาดีสุด)
     sd = math.sqrt(sum((x - mu) ** 2 for x in vb) / (n - 1)) if n > 1 else 0.0
     vs = sorted(vb)
+    sp = {"better": 0, "flat": 0, "worse": 0}           # แยก 3 กลุ่มตามทิศราคา ตอนวิเคราะห์ -> ราคาปิด (ไม่ขยับ = เท่ากัน ไม่ใช่แพ้) · เพิ่ม 13 ธ.ค. 2026
+    for r in ok:
+        try:
+            ln = clv_lean(r)
+        except Exception:  # noqa
+            ln = None
+        d = ln["clv"] if ln else None
+        if d is not None:
+            sp["better" if d >= CLV_LEAN_FLAT else "worse" if d <= -CLV_LEAN_FLAT else "flat"] += 1
     return {"n": n, "mean": sum(v) / n, "mean_best": mu, "median_best": vs[n // 2], "pos": sum(x > 0 for x in vb) / n,
-            "z": (mu / sd * math.sqrt(n)) if sd > 0 else 0.0, "suspect": bad}
+            "z": (mu / sd * math.sqrt(n)) if sd > 0 else 0.0, "suspect": bad, "split": sp}
 
 
 # ----------------------------------------------------------------------------

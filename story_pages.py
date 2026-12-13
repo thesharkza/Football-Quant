@@ -1511,6 +1511,15 @@ def _clv_rel_chapter(history, n):
     return chapter("st-clvrel", n, f"บทที่ {n} · ราคาไหล × ระบบ", "CLV อัตโนมัติ (ราคาเปิด → ปัจจุบัน) ตรง/สวนกับแต่ละระบบ ชนะกี่ %", lead, cards)
 
 
+def _sp3(sp):
+    """CLV แยก 3 กลุ่ม -> "42% / 17% / 41%" (สี ขึ้น/กลาง/ลง)"""
+    t = sum((sp or {}).values())
+    if not t:
+        return "–"
+    return (f'<span class="s-up">{sp["better"] / t:.0%}</span> / <span class="s-mut">{sp["flat"] / t:.0%}</span> / '
+            f'<span class="s-down">{sp["worse"] / t:.0%}</span>')
+
+
 def _clv_follow_chapter(history, n):
     """กำไรสะสมของการแทงตาม "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน 10 ช่อง (ไม่มีผลราคาปิด = ข้าม)"""
     import clvgroup as _CG
@@ -1735,6 +1744,8 @@ def _summary_chapter(history, params, n):
         last = [r["clv"]["clv"] for r in rec[-50:]]
         tiles.append(tile("เทียบราคาปิด (ราคากลาง)", num(cs["mean"] * 100, 2, sign=True, suf="%"), "s-up" if cs["mean"] >= 0 else "s-down",
                           f'{cs["n"]} ไม้ · ราคาดีสุด {cs["mean_best"] * 100:+.2f}% · 50 ไม้ล่าสุด {sum(last) / len(last) * 100:+.2f}% · '
+                          + (lambda sp, t: f'ราคาปิด ดีกว่า/เท่ากัน/แย่กว่า {sp["better"] / t:.0%}/{sp["flat"] / t:.0%}/{sp["worse"] / t:.0%} · '
+                             if t else '')(cs.get("split") or {}, sum((cs.get("split") or {}).values())) +
                           'ไม่ขยับเลย ≈ −3% (ค่าต๋ง)'))
     rk = q.risk_status(history, params)
     if rk.get("n"):
@@ -1787,8 +1798,9 @@ def stats_story(state, history, params):
               f'<div class="d">ถ้าราคาก่อนเตะคือราคาที่ถูกต้อง แต่ละไม้เราได้เปรียบ/เสียเปรียบเท่านี้</div></div>'
               f'<div class="s-kpi"><div class="t">เทียบราคาปิด (ราคาดีสุด)</div><div class="v {"s-up" if cs["mean_best"] >= 0 else "s-down"}">{num(cs["mean_best"] * 100, 2, sign=True, suf="%")}</div>'
               f'<div class="d">ถ้าแทงที่เจ้าที่ให้ราคาดีที่สุด</div></div>'
-              f'<div class="s-kpi"><div class="t">ไม้ที่ได้ราคาดีกว่าราคาปิด</div><div class="v">{num(cs["pos"] * 100, 0, suf="%")}</div>'
-              f'<div class="d">z = {cs["z"]:+.2f}</div></div></div>'
+              f'<div class="s-kpi"><div class="t">ราคาปิดเทียบราคาที่ได้ (ดีกว่า / เท่ากัน / แย่กว่า)</div>'
+              f'<div class="v">{_sp3(cs.get("split"))}</div>'
+              f'<div class="d">ดีกว่า = ราคาไหลมาทางไม้ (≥ 0.5%) · เท่ากัน = แทบไม่ขยับ · z = {cs["z"]:+.2f}</div></div></div>'
               f'<div class="s-note">{e(verdict)} · <b>หมายเหตุ: คิดเทียบราคาปิดที่ตัดค่าต๋งแล้ว ถ้าราคาไม่ขยับเลยจะอยู่ราว −3% (เท่าค่าต๋ง) ไม่ใช่ 0 · ระดับ −2% ถึง −3% จึงเท่ากับแทงสุ่ม ไม่ได้แย่กว่า</b> · ตัวนี้ใช้เวลาพิสูจน์ฝีมือเร็วกว่าดูผลแพ้ชนะมาก เพราะไม่ขึ้นกับดวงของสกอร์'
               f'{(" · ไม่นับ " + str(cs["suspect"]) + " ไม้ที่ราคาปิดน่าจะอ่านผิด") if cs.get("suspect") else ""}</div></div>')
         cov = q.clv_coverage(history) if hasattr(q, "clv_coverage") else {}
