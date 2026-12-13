@@ -555,6 +555,7 @@ def _hero(m, f, pick, res=None):
                     f'ระบบหลักเลือก <b>{e(pick["label"])}</b>' + (" (ข้าม)" if skip else "")
                     + f' · ระบบมิกซ์ {"<b>" + e(_lb(mx_m)) + "</b>" if mx_m else "ข้าม"}'
                     + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
+                    + _mix2_txt(f, pick, mx_m, _lb)
                     + '</div>')
         vote_html = ""
         fst = (res or {}).get("fade_st")
@@ -1479,6 +1480,65 @@ def _fade_chapter(history, n):
     return chapter("st-fade", n, f"บทที่ {n} · ระบบสวนต่อ", "ระบบทดสอบหลัก (หัวการ์ด)", lead, k + g1 + g2)
 
 
+def _mix2_txt(f, pick, mx_m, lb):
+    """บรรทัดเทียบบนการ์ดวิเคราะห์: ไม้ของระบบมิกซ์ V2"""
+    try:
+        import mix2 as _M2
+        d = _M2.decide({"features": f, "pick": pick}, mx_m)
+        if d["m"]:
+            return f'<br>ระบบมิกซ์ V2 <b>{e(lb(d["m"]))}</b> ({e(" · ".join(d["votes"]))}) · แทงที่ราคาดีสุด'
+        return f'<br>ระบบมิกซ์ V2 ข้าม ({e(d["why"])})'
+    except Exception:  # noqa
+        return ""
+
+
+def _mix2_chapter(history, n):
+    """บทระบบมิกซ์ V2: ผลจริงไปข้างหน้า (เกณฑ์ 150 ไม้) + ย้อนหลังทุกคู่ เทียบมิกซ์/ระบบหลัก"""
+    import mix2 as _M2
+    st = _M2.stats(history)
+    fw = st["fwd"]
+
+    def kp(t, x, d=""):
+        if not x["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบ</div></div>'
+        c_ = "s-up" if x["profit"] >= 0 else "s-down"
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
+    prog = min(fw["n"] / _M2.MIX2_NEED, 1.0)
+    done = fw["n"] >= _M2.MIX2_NEED
+    verdict = (("ผ่านเกณฑ์", "ok") if st["pass"] else ("ไม่ผ่าน", "off")) if done else (f'{fw["n"]}/{_M2.MIX2_NEED} ไม้', "acc")
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลจริงตั้งแต่ {e(_M2.MIX2_FROM[:10])} '
+         f'(เกณฑ์: ครบ {_M2.MIX2_NEED} ไม้ · กำไรบวก · z ≥ {_M2.MIX2_Z:g} ที่ราคาดีสุด)</span>{chip(verdict[0], verdict[1])}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
+         f'<div class="s-kpis">{kp("ผลจริง @ราคาดีสุด", fw)}{kp("ผลจริง @ราคากลาง", st["fwd_med"])}</div>')
+    ser = st["series"]
+    if len(ser) >= 2:
+        cs = [_cum([x[i] for x in ser])[0] for i in (1, 2, 3)]
+        st_ = max(1, len(ser) // 300)                   # ย่อเหลือ ~300 จุด (หน้าเบา) · เก็บจุดสุดท้ายเสมอ
+        ix = list(range(0, len(ser), st_))
+        if ix[-1] != len(ser) - 1:
+            ix.append(len(ser) - 1)
+        ser, cs = [ser[i] for i in ix], [[c[i] for i in ix] for c in cs]
+        labs = [f"{x[0]} · V2 {a:+.2f} · มิกซ์ {b:+.2f} · หลัก {c:+.2f}" for x, a, b, c in zip(ser, *cs)]
+        g1 = card("กำไรสะสมย้อนหลังทุกคู่ ที่ราคากลาง (ม่วง = มิกซ์ V2 · เขียว = มิกซ์ · เทา = ระบบหลัก)",
+                  S.line_chart([("มิกซ์ V2", "#a78bfa", cs[0]), ("ระบบมิกซ์", "#3ddc97", cs[1]), ("ระบบหลัก", "#8b96a8", cs[2])],
+                               labs, ends=(ser[0][0][:10], ser[-1][0][:10])))
+    else:
+        g1 = ""
+    wk, wm = st["walk"], st["walk_med"]
+    g2 = card("ทดสอบย้อนหลังทุกคู่",
+              f'<div class="s-kpis">{kp("ราคาดีที่สุด", wk)}{kp("ราคากลาง", wm)}</div>'
+              f'<div class="s-note">แบ่งเวลาเป็น 4 ช่วงเท่า ๆ กัน (ราคาดีสุด): ' + " / ".join(f"{x:+.1f}" for x in st["per"])
+              + ' · <b>กติกานี้ตั้งหลังเห็นข้อมูลชุดนี้ ย้อนหลังจึงดูดีเกินจริง</b> และกำไรมาจากความเอนไปทางรอง/ต่ำเป็นหลัก · '
+              'คู่ก่อน 1 ธ.ค. ไม่มีเสียงตัดสินใจสุดท้าย · ไม้มิกซ์ของคู่ก่อน 4 ธ.ค. ใช้แบบเดินตามเวลา (ไม่รู้อนาคต) · '
+              f'ตัดสินจากผลจริง {_M2.MIX2_NEED} ไม้เท่านั้น</div>', dl=.1)
+    lead = ('รวมข้อดีของแต่ละระบบด้วยกติกาตายตัว ไม่เรียนรู้หรือจูนตามผลล่าสุด · '
+            '<b>4 เสียง</b>: ตัดสินใจสุดท้าย · ระบบมิกซ์ · ระบบสวนต่อ · เอนรอง/ต่ำ (ไม้ระบบหลัก ถ้าเป็นต่อ/สูงกลับเป็นฝั่งตรงข้าม) · '
+            '<b>นับเฉพาะเสียงฝั่งรอง/ต่ำ</b> · ตลาดที่ได้มากสุดและ ≥ 2 เสียง → แทงที่ราคาดีที่สุด · เสียงเท่ากันหรือไม่ถึง 2 → ข้าม · '
+            'ตัดข้อเสีย: ระบบหลักที่เลือกต่อ/สูงแล้วขาดทุนเหลือแค่ทิศ และมิกซ์ที่แกว่งตามผลล่าสุดเป็นแค่หนึ่งเสียง')
+    return chapter("st-mix2", n, f"บทที่ {n} · ระบบมิกซ์ V2", "รวมข้อดีของทุกระบบ (ทดสอบ)", lead, k + g1 + g2)
+
+
 def _clv_rel_chapter(history, n):
     """บทราคาไหล × ระบบ: ไม้ที่ราคาไหล (เปิด -> ปัจจุบัน) "ตรง/สวน" กับฝั่งที่แต่ละระบบเลือก ชนะกี่ %"""
     import blend as _BL
@@ -1832,6 +1892,18 @@ def _summary_chapter(history, params, n):
         tiles.append(tile("ตัดสินใจสุดท้าย", num(ff["profit"], 2, sign=True), "s-up" if ff["profit"] >= 0 else "s-down",
                           f'{ff["n"]} ไม้ · {ff["w"]}-{ff["l"]} · z {ff["z"]:+.2f} · เกณฑ์ z ≥ 2', min(max(ff["z"], 0) / 2, 1),
                           chip("ถึงเกณฑ์", "ok") if ff["z"] >= 2 else chip("ยังไม่ถึง", "acc")))
+    try:
+        import mix2 as _M2
+        m2 = _M2.stats(history)
+        f2 = m2["fwd"]
+        tg = ((chip("ผ่านเกณฑ์", "ok") if m2["pass"] else chip("ไม่ผ่าน", "off")) if f2["n"] >= _M2.MIX2_NEED
+              else chip(f'{f2["n"]}/{_M2.MIX2_NEED} ไม้', "acc"))
+        tiles.append(tile("นับใหม่ · ระบบมิกซ์ V2", num(f2["profit"], 2, sign=True),
+                          "s-up" if f2["profit"] > 0 else "s-down" if f2["profit"] < 0 else "",
+                          (f'{f2["w"]}-{f2["l"]} · z {f2["z"]:+.2f} · ราคาดีสุด' if f2["n"] else "ยังไม่มีไม้ใหม่ที่จบ")
+                          + f' · ย้อนหลัง {m2["walk"]["n"]} ไม้ {m2["walk"]["profit"]:+.1f}', f2["n"] / _M2.MIX2_NEED, tg))
+    except Exception:  # noqa
+        pass
     cs = q.clv_summary(history)
     if cs["n"]:
         rec = [r for r in history if r.get("clv") and not (r.get("pick") or {}).get("skip") and not q.clv_suspect(r)]
@@ -1936,6 +2008,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-blend", "ระบบมิกซ์", _blend_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-mix2", "มิกซ์ V2", _mix2_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     try:

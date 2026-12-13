@@ -487,7 +487,7 @@ def model_lines(rec, c=None):
     return ["🧮 แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ): " + " · ".join(parts), tail], bet
 
 
-SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ฐานเทียบ: รอง/ต่ำทุกคู่")
+SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ระบบมิกซ์ V2", "ฐานเทียบ: รอง/ต่ำทุกคู่")
 
 
 def sys_clv(history):
@@ -496,6 +496,7 @@ def sys_clv(history):
     def calc():
         import blend as B
         import fadefav as F
+        import mix2 as M2
         acc = {s: [] for s in SYS_CLV}
         for r in sorted(history, key=lambda x: str(x.get("created", ""))):
             c = r.get("clv") or {}
@@ -515,6 +516,7 @@ def sys_clv(history):
                   and str(r.get("created", "")) >= B.BLEND_FROM else None,
                   "ตัดสินใจสุดท้าย": (fv or {}).get("market"),
                   "ระบบสวนต่อ": (F.for_record(r) or {}).get("m"),
+                  "ระบบมิกซ์ V2": M2.for_record(history, r).get("m"),
                   "ฐานเทียบ: รอง/ต่ำทุกคู่": dog}
             for s, m in ms.items():
                 if m == mk:
