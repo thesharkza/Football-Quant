@@ -964,13 +964,6 @@ def clv_lean_view(store_, rec, c=None):
                 st.markdown(_CG.bar_html(_cc["info"].get("res")), unsafe_allow_html=True)
     except Exception:  # noqa
         pass
-    try:                                               # แบบจำลองสกอร์ที่ราคาปิด: ทุกคู่ที่มีราคาปิด (รวมราคาปิดแทบไม่ขยับ) · เพิ่ม 13 ธ.ค. 2026
-        import clvgroup as _CG
-        _ml, _mb = _CG.model_lines(rec, c)
-        if _ml:
-            (st.success if _mb else st.info)("\n\n".join(_ml))
-    except Exception:  # noqa
-        pass
     try:
         tr = q.clv_lean_track(store_.history)
         fo, fa = tr["follow"], tr["fade"]
