@@ -963,13 +963,12 @@ def clv_lean_view(store_, rec, c=None):
             if _cc.get("info"):
                 st.markdown(_CG.bar_html(_cc["info"].get("res")), unsafe_allow_html=True)
     except Exception:  # noqa
-        _cc = None
-    try:                                               # ไม่ผ่านเงื่อนไขการ์ด 10 ช่อง (ราคาปิดแทบไม่ขยับ / ไม่พบคู่ / สองฝั่งเท่ากัน) -> แสดงแบบจำลองสกอร์ที่ราคาปิดแทน · 13 ธ.ค. 2026
-        if not (_cc and (_cc.get("confirm") or {}).get("m")):
-            import clvgroup as _CG
-            _ml, _mb = _CG.model_lines(rec, c)
-            if _ml:
-                (st.success if _mb else st.info)("\n\n".join(_ml))
+        pass
+    try:                                               # แบบจำลองสกอร์ที่ราคาปิด: ทุกคู่ที่มีราคาปิด (ทั้งที่ผ่านและไม่ผ่านเงื่อนไขการ์ด 10 ช่อง) · 13 ธ.ค. 2026
+        import clvgroup as _CG
+        _ml, _mb = _CG.model_lines(rec, c)
+        if _ml:
+            (st.success if _mb else st.info)("\n\n".join(_ml))
     except Exception:  # noqa
         pass
     try:
