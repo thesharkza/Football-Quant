@@ -1596,7 +1596,47 @@ def _clv_follow_chapter(history, n):
             'ใช้เฉพาะเมื่อราคาปิดขยับและพบคู่ที่ตรงกันทั้ง 10 ช่อง (รวมเรตราคาปิด) ไม่ว่าเงื่อนไขจะเปลี่ยนหรือไม่ · '
             'ราคาปิดแทบไม่ขยับ ไม่พบคู่ หรือสองฝั่งชนะเท่ากัน = ข้าม (ไม่ใช้ผลของ CLV อัตโนมัติแล้ว เพราะทดสอบแล้วแย่กว่าดวง) · นับเฉพาะคู่ในอดีตที่จบก่อนเวลาตัดสินใจ (ไม่รู้อนาคต) · '
             'แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก · แตะ/ชี้เส้นเพื่อดูแต่ละคู่')
-    return chapter("st-clvfollow", n, f"บทที่ {n} · ตามผลลัพธ์ตามเรต", "กำไรสะสมถ้าแทงตามผลของคู่ในอดีตที่เหมือนกัน", lead, g0 + k + g + g2)
+    return chapter("st-clvfollow", n, f"บทที่ {n} · ตามผลลัพธ์ตามเรต", "กำไรสะสมถ้าแทงตามผลของคู่ในอดีตที่เหมือนกัน", lead,
+                   g0 + _model_fwd_card(history) + k + g + g2)
+
+
+def _model_fwd_card(history):
+    """นับใหม่ตัวที่ 2: แบบจำลองสกอร์ล้วน (แทงฝั่งที่แบบจำลองบอกคุ้มที่ราคาปิด ไม่ใช้ 10 ช่อง)"""
+    import clvgroup as _CG
+    its = _CG.model_curve(history)
+    fw = _CG.model_fwd(its)
+    fs, fxs = fw["stat"], fw["items"]
+    if fs["n"] >= _CG.MODEL_FWD_NEED:
+        verdict = ("ผ่านเกณฑ์", "ok") if fw["pass"] else ("ไม่ผ่าน", "off")
+    else:
+        verdict = (f'{fs["n"]}/{_CG.MODEL_FWD_NEED} ไม้', "acc")
+    if fs["n"]:
+        c_ = "s-up" if fs["profit"] > 0 else "s-down" if fs["profit"] < 0 else ""
+        fk = (f'<div class="s-kpis"><div class="s-kpi"><div class="t">กำไร (ราคาปิดจริง)</div><div class="v {c_}">{num(fs["profit"], 2, sign=True)}</div>'
+              f'<div class="d">{fs["n"]} ไม้ · {fs["w"]}-{fs["l"]} · ROI {fs["profit"] / fs["n"]:+.1%}</div></div>'
+              f'<div class="s-kpi"><div class="t">z เทียบแทงสุ่ม</div><div class="v">{fs["z"]:+.2f}</div>'
+              f'<div class="d">แทงสุ่มที่ราคาเดียวกันคาดว่า {fs["expected"]:+.2f}</div></div></div>')
+    else:
+        fk = '<div class="s-empty">ยังไม่มีไม้ใหม่ที่จบ · จะเริ่มนับเมื่อมีคู่ที่ใส่ราคาปิดแล้วแบบจำลองบอกว่าฝั่งใดฝั่งหนึ่งคุ้ม</div>'
+    if len(fxs) >= 2:
+        rs, sr, lb = 0.0, [], []
+        for x in fxs:
+            rs += x["profit"]
+            sr.append(rs)
+            lb.append(f'{x["t"][:10]} {x["name"]} · แทง{x["side"]} (คุ้ม {x["ev"]:+.1%}) {x["profit"]:+.2f}')
+        fk += S.line_chart([("นับใหม่", "#a78bfa", sr)], lb, ends=(fxs[0]["t"][:10], fxs[-1]["t"][:10]))
+    old = [x for x in its if x["t"] < _CG.MODEL_FWD_FROM]
+    ref = ""
+    if old:
+        vo = q._vs_noskill([x["close"] for x in old])
+        ref = f' · ย้อนหลังก่อนเริ่มนับ: {vo["n"]} ไม้ {vo["profit"]:+.1f} z {vo["z"]:+.2f} (กำไรลดลงตามเวลา และมาจากฝั่งรองเป็นหลัก)'
+    prog = min(fs["n"] / _CG.MODEL_FWD_NEED, 1.0)
+    return (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>นับใหม่ · แบบจำลองสกอร์ล้วน ตั้งแต่ {e(_CG.MODEL_FWD_FROM[:10])}</span>'
+            f'{chip(verdict[0], verdict[1])}</div>'
+            f'<div class="s-note">ทุกคู่ที่ใส่ราคาปิด: แทงฝั่งที่แบบจำลองสกอร์ (ฟิตจากราคาตอนวิเคราะห์) บอกว่าคุ้มที่เรตและค่าน้ำราคาปิด 1 หน่วย '
+            f'ไม่ใช้ 10 ช่อง · ไม่มีฝั่งไหนคุ้ม = ข้าม · คิดกำไรที่ราคาปิดจริง · '
+            f'เกณฑ์ตั้งไว้ก่อนเห็นผล: ครบ {_CG.MODEL_FWD_NEED} ไม้ · กำไรบวก · z ≥ {_CG.MODEL_FWD_Z:g}{e(ref)}</div>'
+            f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div>{fk}</div>')
 
 
 LAB_DEAD_N = 100     # กฎที่ผลจริงครบเท่านี้แล้ว z ยังติดลบ = ตกรอบ (พับไว้ท้ายหน้า)
@@ -1747,6 +1787,16 @@ def _summary_chapter(history, params, n):
                       "s-up" if fs["profit"] > 0 else "s-down" if fs["profit"] < 0 else "",
                       (f'{fs["w"]}-{fs["l"]} · z {fs["z"]:+.2f} · เกณฑ์ {_CG.FWD_NEED} ไม้ z ≥ {_CG.FWD_Z:g}' if fs["n"] else "ยังไม่มีไม้ใหม่ที่จบ"),
                       fs["n"] / _CG.FWD_NEED, tg))
+    mw = _CG.model_fwd(_CG.model_curve(history))
+    ms_ = mw["stat"]
+    if ms_["n"] >= _CG.MODEL_FWD_NEED:
+        tg = chip("ผ่านเกณฑ์", "ok") if mw["pass"] else chip("ไม่ผ่าน", "off")
+    else:
+        tg = chip(f'{ms_["n"]}/{_CG.MODEL_FWD_NEED} ไม้', "acc")
+    tiles.append(tile("นับใหม่ · แบบจำลองสกอร์ล้วน", num(ms_["profit"], 2, sign=True),
+                      "s-up" if ms_["profit"] > 0 else "s-down" if ms_["profit"] < 0 else "",
+                      (f'{ms_["w"]}-{ms_["l"]} · z {ms_["z"]:+.2f} · เกณฑ์ {_CG.MODEL_FWD_NEED} ไม้ z ≥ {_CG.MODEL_FWD_Z:g}' if ms_["n"]
+                       else "ยังไม่มีไม้ใหม่ที่จบ"), ms_["n"] / _CG.MODEL_FWD_NEED, tg))
     ff = _BL.stats(history).get("fwd_fin") or {}
     if ff.get("n"):
         tiles.append(tile("ตัดสินใจสุดท้าย", num(ff["profit"], 2, sign=True), "s-up" if ff["profit"] >= 0 else "s-down",
