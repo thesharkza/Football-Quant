@@ -556,6 +556,7 @@ def _hero(m, f, pick, res=None):
                     + f' · ระบบมิกซ์ {"<b>" + e(_lb(mx_m)) + "</b>" if mx_m else "ข้าม"}'
                     + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
                     + _mix2_txt(f, pick, mx_m, _lb)
+                    + _outlier_txt(f, _lb)
                     + '</div>')
         vote_html = ""
         fst = (res or {}).get("fade_st")
@@ -1492,6 +1493,61 @@ def _mix2_txt(f, pick, mx_m, lb):
         return ""
 
 
+def _outlier_txt(f, lb):
+    """บรรทัดเทียบบนการ์ดวิเคราะห์: ตัวจับราคาหลุด"""
+    try:
+        import outlier as _OL
+        d = _OL.detect(f)
+        if not d:
+            return '<br>ตัวจับราคาหลุด: ไม่มีเจ้าไหนหลุดเกิน 2%'
+        x = d[0]
+        more = f' · หลุดอีก {len(d) - 1} ฝั่ง' if len(d) > 1 else ""
+        warn = " · ⚠️ หลุดเกิน 6% น่าจะอ่านผิดหรือราคาค้าง ตรวจกับรูป" if x["suspect"] else ""
+        return (f'<br>🎯 ราคาหลุด: <b>{e(lb(x["m"]))}</b> ที่ <b>{e(x["book"])} @{x["price"]:.2f}</b> (ราคากลาง @{x["median"]:.2f}) '
+                f'คุ้มกว่าราคายุติธรรม <b>{x["ev_best"]:+.1%}</b>{more}{warn}'
+                '<br><span class="s-mut s-xs">ส่วนใหญ่เป็นเจ้าที่ยังไม่ขยับตามตลาด และราคามักไหลหนีฝั่งนี้ต่อ · ทดสอบอยู่ ยังไม่ใช่สัญญาณให้แทง</span>')
+    except Exception:  # noqa
+        return ""
+
+
+def _outlier_chapter(history, n):
+    """บทตัวจับราคาหลุด: ผลจริงไปข้างหน้า + ย้อนหลัง + CLV ของฝั่งที่หลุด"""
+    import outlier as _OL
+    st = _OL.stats(history)
+    fw = st["fwd"]
+
+    def kp(t, x, d=""):
+        if not x["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบ</div></div>'
+        c_ = "s-up" if x["profit"] >= 0 else "s-down"
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
+    cd = lambda v, n_: f' · CLV ฝั่งนี้ {v * 100:+.2f}% ({n_})' if v is not None else ""
+    prog = min(fw["n"] / _OL.OUT_NEED, 1.0)
+    done = fw["n"] >= _OL.OUT_NEED
+    verdict = (("ผ่านเกณฑ์", "ok") if st["pass"] else ("ไม่ผ่าน", "off")) if done else (f'{fw["n"]}/{_OL.OUT_NEED} ไม้', "acc")
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลจริงตั้งแต่ {e(_OL.OUT_FROM[:10])} '
+         f'(เกณฑ์: ครบ {_OL.OUT_NEED} ไม้ · กำไรบวก · z ≥ {_OL.OUT_Z:g})</span>{chip(verdict[0], verdict[1])}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
+         f'<div class="s-kpis">{kp("ผลจริง @ราคาที่หลุด", fw, cd(st["clv_fwd"], st["clv_fwd_n"]))}'
+         f'{kp("ย้อนหลังทุกคู่ @ราคาที่หลุด", st["walk"], cd(st["clv_walk"], st["clv_walk_n"]))}</div>')
+    ser = st["series"]
+    g1 = ""
+    if len(ser) >= 2:
+        cs = _cum([x[1] for x in ser])[0]
+        g1 = card("กำไรสะสมย้อนหลัง (แทงฝั่งที่หลุดมากสุด 1 หน่วย ที่ราคาที่หลุด)",
+                  S.line_chart([("ราคาหลุด", "#f59e0b", cs)], [f"{x[0]} · {c:+.2f}" for x, c in zip(ser, cs)],
+                               ends=(ser[0][0][:10], ser[-1][0][:10])))
+    g2 = card("ข้อควรรู้",
+              '<div class="s-note">ย้อนหลัง: ไม่ได้ดีขึ้นตามขนาดที่หลุด (หลุด 2–3% ดีสุด · หลุด ≥ 4% ติดลบ) และราคาปิดมักไหลหนีฝั่งที่หลุด '
+              '(CLV ตัดค่าต๋งติดลบ ยิ่งหลุดมากยิ่งติดลบมาก) แปลว่าส่วนใหญ่เป็นเจ้าที่ยังไม่ขยับตามตลาด ไม่ใช่เจ้ามือตั้งราคาพลาด · '
+              'ถ้าผลจริงครบ 150 ไม้ผ่านเกณฑ์ <b>และ</b> CLV ฝั่งที่หลุดไม่ติดลบ จึงถือว่าเป็นของจริง · '
+              'ใช้ได้ทันทีโดยไม่ต้องรอผล: ถ้าจะแทงฝั่งนั้นอยู่แล้ว ให้แทงที่เจ้าที่ราคาดีที่สุด</div>', dl=.1)
+    lead = (f'ไม่ต้องทายผล: เทียบราคาทุกเจ้าในรูปกับราคากลาง (ตัดค่าต๋ง = ราคายุติธรรม) · เจ้าไหนให้ฝั่งใดคุ้มกว่า ≥ {_OL.OUT_TH:.0%} = <b>ราคาหลุด</b> · '
+            f'แทงฝั่งที่หลุดมากสุด 1 หน่วยที่ราคานั้น · หลุด ≥ {_OL.OUT_SUSPECT:.0%} เตือนว่าอาจอ่านผิด · เกณฑ์ 2% เดียวกับกฎ L094 ในห้องทดลอง')
+    return chapter("st-outlier", n, f"บทที่ {n} · ตัวจับราคาหลุด", "เจ้าที่ราคาหลุดจากตลาด (ทดสอบ)", lead, k + g1 + g2)
+
+
 def _mix2_chapter(history, n):
     """บทระบบมิกซ์ V2: ผลจริงไปข้างหน้า (เกณฑ์ 150 ไม้) + ย้อนหลังทุกคู่ เทียบมิกซ์/ระบบหลัก"""
     import mix2 as _M2
@@ -1904,6 +1960,18 @@ def _summary_chapter(history, params, n):
                           + f' · ย้อนหลัง {m2["walk"]["n"]} ไม้ {m2["walk"]["profit"]:+.1f}', f2["n"] / _M2.MIX2_NEED, tg))
     except Exception:  # noqa
         pass
+    try:
+        import outlier as _OL
+        o2 = _OL.stats(history)
+        f2 = o2["fwd"]
+        tg = ((chip("ผ่านเกณฑ์", "ok") if o2["pass"] else chip("ไม่ผ่าน", "off")) if f2["n"] >= _OL.OUT_NEED
+              else chip(f'{f2["n"]}/{_OL.OUT_NEED} ไม้', "acc"))
+        tiles.append(tile("นับใหม่ · ตัวจับราคาหลุด", num(f2["profit"], 2, sign=True),
+                          "s-up" if f2["profit"] > 0 else "s-down" if f2["profit"] < 0 else "",
+                          (f'{f2["w"]}-{f2["l"]} · z {f2["z"]:+.2f}' if f2["n"] else "ยังไม่มีไม้ใหม่ที่จบ")
+                          + f' · ย้อนหลัง {o2["walk"]["n"]} ไม้ {o2["walk"]["profit"]:+.1f}', f2["n"] / _OL.OUT_NEED, tg))
+    except Exception:  # noqa
+        pass
     cs = q.clv_summary(history)
     if cs["n"]:
         rec = [r for r in history if r.get("clv") and not (r.get("pick") or {}).get("skip") and not q.clv_suspect(r)]
@@ -2012,6 +2080,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-mix2", "มิกซ์ V2", _mix2_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-outlier", "ราคาหลุด", _outlier_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     try:
