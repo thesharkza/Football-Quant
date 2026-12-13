@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 10
+GROUP_VER = 11
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -248,8 +248,8 @@ def bar_html(res):
 # ---- ตามผลลัพธ์ตามเรต (เพิ่ม 10 ธ.ค. 2026)
 # ทุกคู่ที่จบแล้ว: ดู "ผลลัพธ์ตามเรต" ของคู่ในอดีตที่ตรงกัน แล้วแทงฝั่งที่ชนะบ่อยกว่า (นับชนะเต็มและชนะครึ่ง ไม่นับคืนทุน)
 #   ราคาปิดขยับ และพบคู่ที่ตรงกันทั้ง 10 ช่อง -> ใช้ผลราคาปิด (ทุกเงื่อนไข · เดิมเฉพาะตอนราคาปิดเปลี่ยนเงื่อนไข ถึง 13 ธ.ค. 2026)
-#   ราคาปิดแทบไม่ขยับ -> ใช้ผลของ CLV อัตโนมัติ เหมือนเดิม
-#   ไม่มี -> ใช้ผลของ CLV อัตโนมัติ (ตรงกันทั้ง 7 ช่อง) · ไม่มีทั้งคู่ หรือสองฝั่งเท่ากัน -> ข้าม
+#   ราคาปิดแทบไม่ขยับ / ไม่พบคู่ / ยังไม่มีราคาปิด -> ข้าม (เดิมใช้ผลของ CLV อัตโนมัติ ถึง 13 ธ.ค. 2026)
+#   สองฝั่งชนะเท่ากัน -> ข้าม
 # ไม่รู้อนาคต: นับเฉพาะคู่ในอดีตที่จบแล้วก่อนเวลาตัดสินใจ (ผลอัตโนมัติ = ตอนวิเคราะห์ · ผลราคาปิด = ตอนใส่ราคาปิด)
 # แทงที่ราคาตอนวิเคราะห์ 1 หน่วย ตลาดเดียวกับไม้ที่ระบบเลือก
 
@@ -290,7 +290,7 @@ def follow_fwd(its):
 
 
 def follow_curve(history):
-    """-> [{"t", "name", "src": "auto"|"close", "m", "pct", "n", "profit", "res"}] เรียงตามเวลาตัดสินใจ"""
+    """-> [{"t", "name", "src": "close", "m", "pct", "n", "profit", "res"}] เรียงตามเวลาตัดสินใจ"""
     def calc():
         import blend as B
         try:
@@ -329,9 +329,8 @@ def follow_curve(history):
             done = _t(r.get("settled_at")) or _t(r.get("created"))
             rows.append({"r": r, "sg": sg, "ck": ck, "same": same, "win": win, "done": done,
                          "t": _t(r.get("created")), "tc": _t(c.get("at")) or _t(r.get("created")), "hv": hv})
-        A, Cc = C.defaultdict(list), C.defaultdict(list)
+        Cc = C.defaultdict(list)
         for x in rows:
-            A[x["sg"]].append((x["done"], x["win"], x["r"].get("id")))
             if x["ck"]:
                 Cc[x["ck"]].append((x["done"], x["win"], x["r"].get("id")))
 
@@ -351,11 +350,7 @@ def follow_curve(history):
                 its = [y for y in Cc.get(x["ck"], []) if y[2] != rid and y[0] < x["tc"]]
                 got = pick_side(its) if its else None
                 src, t = "close", x["tc"]
-            if not got:
-                its = [y for y in A.get(x["sg"], []) if y[2] != rid and y[0] < x["t"]]
-                got = pick_side(its) if its else None
-                src, t = "auto", x["t"]
-            if not got:
+            if not got:                                # ไม่มีผลราคาปิด -> ข้าม (เดิมใช้ผล CLV อัตโนมัติแทน ถึง 13 ธ.ค. 2026: ทดสอบแล้วแย่กว่าดวง)
                 continue
             m, pct, n = got
             f = r.get("features") or {}
