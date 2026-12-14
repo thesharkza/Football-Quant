@@ -10,13 +10,16 @@
 """
 import football_quant_v58 as q
 
-FS_VER = 2
+FS_VER = 3
 FS_FROM = "2026-12-14 17:00"
 FS_NEED, FS_Z = 150, 2.0
 _UNBACKED = ("1X2 นิ่ง", "1X2 สวน")
 # ตารางเก็บสถิติทุกกลุ่ม × ทุกทางแทง (ดูอย่างเดียว ไม่มีเกณฑ์ผ่าน · เพิ่ม 14 ธ.ค. 2026 ตามคำขอ "เก็บสถิติทั้งหมด")
 GRID_GROUPS = (("unbacked", "🟡 1X2 ไม่ยืนยัน"), ("news", "🟢 1X2 ขยับตาม"), ("nox12", "ไหล · ไม่มี 1X2 ให้เทียบ"),
                ("nomove", "แฮนดิแคปไม่ขยับ"))
+SUB_X12 = ("1X2 เห็นด้วย", "1X2 นิ่ง", "1X2 สวน")       # หมวดย่อย: สถานะ 1X2 -> ทิศที่ไหล -> ความแรง
+SUB_SIDES = ("ต่อ", "รอง")
+SUB_BANDS = ("เล็กน้อย", "แรง", "แรงมาก")
 GRID_BETS = (("follow", "ตามการไหล"), ("fade", "สวนการไหล"), ("dog", "ทีมรอง"), ("fav", "ทีมต่อ"))
 
 
@@ -124,9 +127,21 @@ def _calc(history):
     walk, fwd, series, cw, cf = [], [], [], [], []
     grid = {(g, b): {"walk": [], "fwd": [], "cw": [], "cf": []} for g, _ in GRID_GROUPS for b, _ in GRID_BETS}
     gser = {k: [] for k in (("unbacked", "dog"), ("news", "follow"), ("news", "fade"), ("nomove", "dog"))}
+    sub = {}
+
+    def _sub_add(key, which, it_, fwd_):
+        c = sub.setdefault(key, {"follow": {"walk": [], "fwd": []}, "fade": {"walk": [], "fwd": []}})
+        c[which]["walk"].append(it_)
+        if fwd_:
+            c[which]["fwd"].append(it_)
+    import pricestate as PS
     for r in rs:
         d = classify(r)
         g = group_of(d)
+        try:
+            e_ = (PS.classify(r) or {}).get("HDP") or {}
+        except Exception:  # noqa
+            e_ = {}
         is_f = str(r.get("created", "")) >= FS_FROM
         try:
             out_ = q.settle_all(r, *r["score"])
@@ -153,6 +168,12 @@ def _calc(history):
                     cell["cf"].append(v_)
             if (g, b) in gser:
                 gser[(g, b)].append((str(r.get("created", ""))[:16], q.profit(it_[0], it_[1])))
+            if d["lm"] and e_.get("x12") and b in ("follow", "fade"):
+                x_, sd_, bd_ = e_["x12"], e_.get("side"), e_.get("band")
+                for key in ((x_, None, None), (x_, sd_, None), (x_, sd_, bd_)):
+                    _sub_add(key, b, it_, is_f)
+            elif not d["lm"] and b in ("fav", "dog"):
+                _sub_add(("ไม่ขยับ", None, None), "follow" if b == "fav" else "fade", it_, is_f)
         if not d["m"]:
             continue
         try:
@@ -175,7 +196,8 @@ def _calc(history):
     mean = lambda xs: sum(xs) / len(xs) if xs else None
     gout = {k: {"walk": q._vs_noskill(c["walk"]), "fwd": q._vs_noskill(c["fwd"]),
                 "clv_walk": (len(c["cw"]), mean(c["cw"])), "clv_fwd": (len(c["cf"]), mean(c["cf"]))} for k, c in grid.items()}
-    return {"grid": gout, "gseries": gser, "fwd": st_f, "walk": q._vs_noskill(walk), "h1": q._vs_noskill(walk[:h]), "h2": q._vs_noskill(walk[h:]),
+    sout = {k: {w: {"walk": q._vs_noskill(v[w]["walk"]), "fwd": q._vs_noskill(v[w]["fwd"])} for w in v} for k, v in sub.items()}
+    return {"sub": sout, "grid": gout, "gseries": gser, "fwd": st_f, "walk": q._vs_noskill(walk), "h1": q._vs_noskill(walk[:h]), "h2": q._vs_noskill(walk[h:]),
             "clv_walk": (len(cw), mean(cw)), "clv_fwd": (len(cf), mean(cf)), "series": series,
             "pass": st_f["n"] >= FS_NEED and st_f["profit"] > 0 and st_f["z"] >= FS_Z}
 
