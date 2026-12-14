@@ -4920,8 +4920,7 @@ def merge_local_history(cloud, local):
         lr = loc.get(r.get("id"))
         seen.add(r.get("id"))
         ahead = lr is not None and ((lr.get("status") == "settled" and r.get("status") != "settled")
-                                    or (lr.get("clv") and not r.get("clv"))
-                                    or (lr.get("lineups") and not r.get("lineups") and r.get("status") == lr.get("status")))
+                                    or (lr.get("clv") and not r.get("clv")))
         out.append(lr if ahead else r)
         used += bool(ahead)
     for rid, lr in loc.items():
