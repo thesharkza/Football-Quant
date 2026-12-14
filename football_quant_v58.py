@@ -3839,6 +3839,32 @@ def clv_judge(store):
     return changes
 
 
+# ความเสี่ยงร่วมในคู่เดียวกัน (14 ธ.ค. 2026) · วัดจาก 1,794 คู่ที่จบแล้ว (กำไร/ขาดทุนที่ราคาตอนวิเคราะห์):
+# รอง+ต่ำ และ ต่อ+สูง ไปทางเดียวกัน (ρ ≈ +0.21 · แพ้พร้อมกัน 25% เทียบ 20% ถ้าไม่เกี่ยวกัน) -> แทงทั้งสองไม้ = เสี่ยงซ้ำ
+# รอง+สูง และ ต่อ+ต่ำ หักล้างกันบางส่วน (ρ ≈ −0.21) · ไม่เปลี่ยนไม้ของระบบใด แค่เตือนบนการ์ด
+CORR_RHO = 0.21
+CORR_LOSE_BOTH, CORR_LOSE_INDEP = 0.25, 0.20
+CORR_STAKE = round(1 / math.sqrt(1 + CORR_RHO), 2)      # เงินต่อไม้ที่ทำให้ความเสี่ยงรวมเท่ากับ 2 ไม้ที่ไม่เกี่ยวกัน (≈ 0.9)
+_CORR_SAME = {frozenset(("DOG", "UNDER")), frozenset(("FAV", "OVER"))}
+
+
+def corr_note(f, sys_mk):
+    """sys_mk = {ชื่อระบบ: ตลาด} ของคู่เดียวกัน -> ข้อความเตือน หรือ None
+    เตือนเมื่อระบบในคู่นี้ชี้ทั้งแฮนดิแคปและสูง/ต่ำ ในคู่ฝั่งที่ไปทางเดียวกัน (รอง+ต่ำ / ต่อ+สูง)"""
+    hd, ou = {}, {}
+    for nm, m in (sys_mk or {}).items():
+        if m not in _PAIR4:
+            continue
+        (hd if m.startswith("HDP") else ou).setdefault(side_of(f, m), []).append(nm)
+    for a, na in hd.items():
+        for b, nb in ou.items():
+            if frozenset((a, b)) in _CORR_SAME:
+                return (f"ระบบในคู่นี้ชี้ {SIDE_TH[a]} แฮนดิแคป ({', '.join(na)}) และ {SIDE_TH[b]} ({', '.join(nb)}) พร้อมกัน · "
+                        f"สองไม้นี้มักได้/เสียด้วยกัน (แพ้พร้อมกัน {CORR_LOSE_BOTH:.0%} เทียบ {CORR_LOSE_INDEP:.0%} ถ้าไม่เกี่ยวกัน) · "
+                        f"ถ้าจะแทงทั้งสองไม้ ให้ลดเหลือไม้ละ ~{CORR_STAKE:g} หน่วย หรือเลือกไม้เดียว")
+    return None
+
+
 def risk_status(history, P, today=None):
     """สถานะความเสี่ยงของไม้ที่ลงเงินจริง (ไม่นับไม้กระดาษและไม้ที่ระบบข้าม): กำไรรวม, จุดสูงสุด, ช่วงดิ่ง, กำไรวันนี้, เพดาน"""
     today = today or now_th("%Y-%m-%d")
