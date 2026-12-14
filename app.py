@@ -1358,6 +1358,9 @@ with tab3:
                     cf.append(f"เพดานต่อวัน {n_day:g} หน่วย = {n_day * n_unit:,.0f} บาท = {n_day * n_unit / n_bank:.0%} ของทุนในวันเดียว")
                 if cf:
                     st.warning("ค่าที่ตั้งไม่เข้ากับทุน: " + " · ".join(cf) + " — ทุนอาจหมดก่อนระบบจะเตือน")
+            st.caption(f"ความเสี่ยงร่วมในคู่เดียวกัน: รอง+ต่ำ และ ต่อ+สูง มักได้/เสียด้วยกัน (แพ้พร้อมกัน {q.CORR_LOSE_BOTH:.0%} "
+                       f"เทียบ {q.CORR_LOSE_INDEP:.0%} ถ้าไม่เกี่ยวกัน · วัดจาก 1,794 คู่) · ถ้าการ์ดวิเคราะห์ขึ้นเตือนและจะแทงทั้งสองไม้ "
+                       f"ให้ลดเหลือไม้ละ ~{q.CORR_STAKE:g} หน่วย หรือเลือกไม้เดียว")
             if st.button("บันทึกการตั้งค่าความเสี่ยง", key="rk_save"):
                 store.state.setdefault("params", {}).update({"risk_bankroll": float(n_bank), "risk_unit": float(n_unit), "risk_day_limit": float(n_day),
                                               "risk_dd_limit": float(n_dd), "risk_paper_default": bool(n_pp)})

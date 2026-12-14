@@ -89,7 +89,27 @@ def _risk_items(f, contribs, pick):
     if pick.get("move_only"):
         risk.append("ไม้นี้มาจากราคาที่ขยับอย่างเดียว ไม่มีอย่างอื่นช่วยยืนยัน (ระบบเลยลดคะแนนเหลือ 60%)")
     risk += [x for x in (pick.get("skip_reasons") or []) if "ผิดปกติร้ายแรง" not in x]
+    cn = _corr_note(f, pick)
+    if cn:
+        risk.append(cn)
     return risk
+
+
+def _corr_note(f, pick):
+    """เตือนความเสี่ยงร่วม: ระบบในคู่เดียวกันชี้ รอง+ต่ำ หรือ ต่อ+สูง (ได้/เสียด้วยกัน)"""
+    try:
+        import fadefav as _FF
+        import mix2 as _M2
+        rec = {"features": f, "pick": pick}
+        bl = pick.get("blend")
+        mx = bl.get("m") if isinstance(bl, dict) else None
+        fv = q.final_apply(pick.get("final"), f) if pick.get("final") else None
+        mk = {"ระบบหลัก": None if pick.get("skip") else pick.get("market"),
+              "ตัดสินใจสุดท้าย": (fv or {}).get("market"), "ระบบมิกซ์": mx,
+              "ระบบสวนต่อ": (_FF.for_record(rec) or {}).get("m"), "มิกซ์ V2": _M2.decide(rec, mx).get("m")}
+        return q.corr_note(f, mk)
+    except Exception:  # noqa
+        return None
 
 
 def _warn_book(w):
