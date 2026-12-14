@@ -577,6 +577,7 @@ def _hero(m, f, pick, res=None):
                     + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
                     + _mix2_txt(f, pick, mx_m, _lb)
                     + _outlier_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
+                    + _flowsrc_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
                     + '</div>')
         vote_html = ""
         fst = (res or {}).get("fade_st")
@@ -1513,6 +1514,58 @@ def _mix2_txt(f, pick, mx_m, lb):
         return ""
 
 
+def _flowsrc_txt(rec, lb):
+    """บรรทัดเทียบบนการ์ดวิเคราะห์: ที่มาของการไหล (🟢 1X2 ยืนยัน / 🟡 ไม่ยืนยัน) + ไม้ของตัวนับ 1X2 ไม่ยืนยัน"""
+    try:
+        import flowsrc as _FS
+        d = _FS.classify(rec)
+        t = f'<br>ที่มาการไหล: {e(d["text"])}'
+        if d.get("m"):
+            t += f' → ตัวนับ "1X2 ไม่ยืนยัน" แทง <b>{e(lb(d["m"]))}</b> (ทดสอบ)'
+        return t
+    except Exception:  # noqa
+        return ""
+
+
+def _flowsrc_chapter(history, n):
+    """บทที่มาของการไหล: ตัวนับ 1X2 ไม่ยืนยัน -> รอง (ผลจริงไปข้างหน้า + ย้อนหลัง + CLV)"""
+    import flowsrc as _FS
+    st = _FS.stats(history)
+    fw = st["fwd"]
+
+    def kp(t, x, cl=None):
+        d = (f' · CLV {cl[1] * 100:+.2f}% ({cl[0]})' if cl and cl[0] else "")
+        if not x["n"]:
+            return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบ</div></div>'
+        c_ = "s-up" if x["profit"] >= 0 else "s-down"
+        return (f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {c_}">{num(x["profit"], 2, sign=True)}</div>'
+                f'<div class="d">{x["n"]} ไม้ · {x["w"]}-{x["l"]} · ROI {x["profit"] / x["n"]:+.1%} · z {x["z"]:+.2f}{d}</div></div>')
+    prog = min(fw["n"] / _FS.FS_NEED, 1.0)
+    done = fw["n"] >= _FS.FS_NEED
+    verdict = (("ผ่านเกณฑ์", "ok") if st["pass"] else ("ไม่ผ่าน", "off")) if done else (f'{fw["n"]}/{_FS.FS_NEED} ไม้', "acc")
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลจริง "1X2 ไม่ยืนยัน → รอง" ตั้งแต่ {e(_FS.FS_FROM[:10])} '
+         f'(เกณฑ์: ครบ {_FS.FS_NEED} ไม้ · กำไรบวก · z ≥ {_FS.FS_Z:g})</span>{chip(verdict[0], verdict[1])}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
+         f'<div class="s-kpis">{kp("ผลจริง (ไปข้างหน้า)", fw, st["clv_fwd"])}{kp("ย้อนหลังทั้งหมด", st["walk"], st["clv_walk"])}'
+         f'{kp("ย้อนหลัง · ครึ่งแรก", st["h1"])}{kp("ย้อนหลัง · ครึ่งหลัง", st["h2"])}</div>')
+    ser = st["series"]
+    g1 = ""
+    if len(ser) >= 2:
+        cs = _cum([x[1] for x in ser])[0]
+        g1 = card("กำไรสะสมย้อนหลัง · 1X2 ไม่ยืนยัน → รอง (1 หน่วย ที่ราคากลางตอนวิเคราะห์)",
+                  S.line_chart([("1X2 ไม่ยืนยัน", "#14b8a6", cs)], [f"{x[0]} · {c:+.2f}" for x, c in zip(ser, cs)],
+                               ends=(ser[0][0][:10], ser[-1][0][:10])))
+    g2 = card("วิธีแยก และข้อควรรู้",
+              '<div class="s-note"><b>🟢 1X2 ขยับตาม</b> = แฮนดิแคปกับ 1X2 ขยับทางเดียวกัน น่าจะมีข้อมูลจริง (ข่าว ตัวเจ็บ เงินมืออาชีพ) · '
+              'ย้อนหลังแทงตามหรือสวนก็แค่เสียค่าต๋ง เพราะราคาย่อยข่าวไปแล้ว · '
+              '<b>🟡 1X2 นิ่งหรือสวน</b> = แฮนดิแคปขยับโดยไม่มี 1X2 รองรับ (เงินเฉพาะตลาดแฮนดิแคป หรือมหาชน) · ทีมรองชนะทั้งสองทิศ · '
+              'บนการ์ดยังบอกจำนวนเจ้าที่ขยับทางเดียวกัน (ราคารายเจ้า เก็บตั้งแต่ 14 ธ.ค.) และราคาค้างจากตัวจับราคาหลุด · '
+              'แบบนี้เลือกหลังเห็นตารางย้อนหลัง 12 ช่อง จึงต้องพิสูจน์ด้วยผลจริงไปข้างหน้า · ไม่เปลี่ยนไม้ของระบบใด</div>', dl=.1)
+    lead = ("แยกว่าราคาที่ไหลมีข้อมูลจริงรองรับไหม ด้วยการดูว่า 1X2 ขยับตามแฮนดิแคปหรือไม่ · "
+            "ถ้า 1X2 ไม่ยืนยัน ตัวนับแทงทีมรอง 1 หน่วยที่ราคาตอนวิเคราะห์")
+    return chapter("st-flowsrc", n, f"บทที่ {n} · ที่มาของการไหล", "1X2 ไม่ยืนยัน → รอง (ทดสอบ)", lead, k + g1 + g2)
+
+
 def _outlier_txt(rec, lb):
     """บรรทัดเทียบบนการ์ดวิเคราะห์: ตัวจับราคาหลุด (🎯 ราคาหลุด / ⏳ ราคาค้าง)"""
     try:
@@ -2004,6 +2057,18 @@ def _summary_chapter(history, params, n):
                           + f' · ย้อนหลัง {o2["walk"]["n"]} ไม้ {o2["walk"]["profit"]:+.1f}', f2["n"] / _OL.OUT_NEED, tg))
     except Exception:  # noqa
         pass
+    try:
+        import flowsrc as _FS
+        o3 = _FS.stats(history)
+        f3 = o3["fwd"]
+        tg = ((chip("ผ่านเกณฑ์", "ok") if o3["pass"] else chip("ไม่ผ่าน", "off")) if f3["n"] >= _FS.FS_NEED
+              else chip(f'{f3["n"]}/{_FS.FS_NEED} ไม้', "acc"))
+        tiles.append(tile("นับใหม่ · 1X2 ไม่ยืนยัน → รอง", num(f3["profit"], 2, sign=True),
+                          "s-up" if f3["profit"] > 0 else "s-down" if f3["profit"] < 0 else "",
+                          (f'{f3["w"]}-{f3["l"]} · z {f3["z"]:+.2f}' if f3["n"] else "ยังไม่มีไม้ใหม่ที่จบ")
+                          + f' · ย้อนหลัง {o3["walk"]["n"]} ไม้ {o3["walk"]["profit"]:+.1f}', f3["n"] / _FS.FS_NEED, tg))
+    except Exception:  # noqa
+        pass
     cs = q.clv_summary(history)
     if cs["n"]:
         rec = [r for r in history if r.get("clv") and not (r.get("pick") or {}).get("skip") and not q.clv_suspect(r)]
@@ -2116,6 +2181,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-outlier", "ราคาหลุด", _outlier_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-flowsrc", "ที่มาการไหล", _flowsrc_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     try:

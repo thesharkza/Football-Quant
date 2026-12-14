@@ -1,0 +1,133 @@
+"""ที่มาของการไหล + ตัวนับ "1X2 ไม่ยืนยัน → รอง" (เริ่ม 14 ธ.ค. 2026)
+แฮนดิแคปขยับ (ราคาเปิด -> ตอนวิเคราะห์) แล้วดูว่า 1X2 ขยับตามไหม:
+- 🟢 1X2 ขยับทางเดียวกัน = น่าจะมีข้อมูลจริง (ข่าว/ตัวเจ็บ/เงินมืออาชีพ) · ราคาย่อยข่าวไปแล้ว
+- 🟡 1X2 นิ่งหรือสวน = การไหลไม่มีข้อมูลรองรับ (เงินเฉพาะตลาดแฮนดิแคป / มหาชน) -> ตัวนับแทงทีมรอง
++ จำนวนเจ้าที่ขยับทางเดียวกัน (จากราคารายเจ้า เก็บตั้งแต่ 14 ธ.ค.) + ราคาค้าง (จากตัวจับราคาหลุด)
+ย้อนหลัง 1,794 คู่: 1X2 ไม่ยืนยัน -> แทงรอง 283 ไม้ +39.9 z 2.96 (ครึ่งแรก +23.1 · ครึ่งหลัง +16.8)
+  เทียบแทงรองในคู่อื่น 1,511 ไม้ −32.5 · 1X2 ยืนยัน: แทงตาม/สวน ≈ เสียค่าต๋ง
+  (เลือกแบบนี้หลังเห็นตาราง 12 ช่อง -> ต้องพิสูจน์ด้วยผลไปข้างหน้า)
+ไม่เปลี่ยนไม้ของระบบใด · เกณฑ์ (ตั้งไว้ก่อนเห็นผลไปข้างหน้า): ครบ 150 ไม้ · กำไรบวก · z ≥ 2 (ราคาตอนวิเคราะห์)
+"""
+import football_quant_v58 as q
+
+FS_VER = 1
+FS_FROM = "2026-12-14 17:00"
+FS_NEED, FS_Z = 150, 2.0
+_UNBACKED = ("1X2 นิ่ง", "1X2 สวน")
+
+
+def _book_dirs(rec, lm):
+    """จากราคารายเจ้า: (ขยับทางเดียวกัน, สวน, นิ่ง) ของแฮนดิแคป เทียบทิศ lm · None = ไม่มีข้อมูลรายเจ้า"""
+    mt = rec.get("match") or {}
+    rows = mt.get("books_c")
+    if rows is None and mt.get("books"):
+        rows = q.compact_books(mt)
+    if not rows or lm not in ("HDP_HOME", "HDP_AWAY"):
+        return None
+    same = opp = flat = 0
+    for row in rows:
+        o, c = (row[1], row[2]) if len(row) > 2 else (None, None)
+        if not o or not c:
+            continue
+        if abs(c[0] - o[0]) > 1e-9:
+            to_home = c[0] < o[0]                          # เรตเจ้าบ้านติดลบมากขึ้น = เจ้าบ้านแข็งขึ้น
+        elif c[1] < o[1] - 0.01:
+            to_home = True
+        elif c[2] < o[2] - 0.01:
+            to_home = False
+        else:
+            flat += 1
+            continue
+        if to_home == (lm == "HDP_HOME"):
+            same += 1
+        else:
+            opp += 1
+    return (same, opp, flat) if same + opp + flat else None
+
+
+def classify(rec):
+    """-> {"tag": "news" | "unbacked" | None, "lm", "x12", "books", "stale", "m" (ไม้ของตัวนับ), "text"}"""
+    import pricestate as PS
+    f = rec.get("features") or {}
+    try:
+        e = (PS.classify(rec) or {}).get("HDP") or {}
+    except Exception:  # noqa
+        e = {}
+    lm, x12 = e.get("lm"), e.get("x12")
+    out = {"tag": None, "lm": lm, "x12": x12, "books": None, "stale": [], "m": None, "text": ""}
+    if not lm:
+        out["text"] = "แฮนดิแคปไม่ขยับจากราคาเปิด"
+        return out
+    side = q.SIDE_TH.get(q.side_of(f, lm) or "", "")
+    if x12 is None:
+        out["text"] = f"แฮนดิแคปไหลเข้า{side} · ไม่มีราคา 1X2 เปิด/ปัจจุบันให้เทียบ"
+        return out
+    if x12 in _UNBACKED:
+        out.update(tag="unbacked", m=f.get("dog_hdp"))
+        out["text"] = f"🟡 แฮนดิแคปไหลเข้า{side} แต่ {x12} · ไม่มีข้อมูลรองรับ"
+    else:
+        out["tag"] = "news"
+        out["text"] = f"🟢 แฮนดิแคปไหลเข้า{side} และ 1X2 ขยับตาม · น่าจะมีข้อมูลจริง"
+    bd = _book_dirs(rec, lm)
+    if bd:
+        out["books"] = bd
+        out["text"] += f" · เจ้าขยับทางเดียวกัน {bd[0]}/{sum(bd)} (สวน {bd[1]} · นิ่ง {bd[2]})"
+    try:
+        import outlier as OL
+        out["stale"] = [x for x in OL.detect(rec) if x.get("stale")]
+    except Exception:  # noqa
+        out["stale"] = []
+    for x in out["stale"][:1]:
+        out["text"] += f" · ⏳ ราคาค้างที่ {x.get('book')}"
+    return out
+
+
+def stats(history):
+    return q._hist_memo("flowsrc_stats", history, lambda: _calc(history), FS_VER)
+
+
+def _clv(r, m):
+    c = r.get("clv") or {}
+    if c.get("clv") is None or q.clv_suspect(r):
+        return None
+    ln = q.clv_lean(r)
+    mk = (r.get("pick") or {}).get("market")
+    if not ln or ln.get("clv") is None or mk not in q._PAIR4:
+        return None
+    v = float(ln["clv"])
+    return v if m == mk else -v if m == q._PAIR4[mk] else None
+
+
+def _calc(history):
+    """fwd = ผลจริงตั้งแต่ FS_FROM · walk = ย้อนหลังทุกคู่ (+ ครึ่งแรก/หลัง) · clv = CLV ตัดค่าต๋งของไม้ตัวนับ · series = กำไรสะสมย้อนหลัง"""
+    import blend as B
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
+    walk, fwd, series, cw, cf = [], [], [], [], []
+    for r in rs:
+        d = classify(r)
+        if not d["m"]:
+            continue
+        try:
+            it = B._item(r, d["m"], q.settle_all(r, *r["score"]))
+        except Exception:  # noqa
+            it = None
+        if not it:
+            continue
+        walk.append(it)
+        series.append((str(r.get("created", ""))[:16], q.profit(it[0], it[1])))
+        v = _clv(r, d["m"])
+        if v is not None:
+            cw.append(v)
+        if str(r.get("created", "")) >= FS_FROM:
+            fwd.append(it)
+            if v is not None:
+                cf.append(v)
+    h = len(walk) // 2
+    st_f = q._vs_noskill(fwd)
+    mean = lambda xs: sum(xs) / len(xs) if xs else None
+    return {"fwd": st_f, "walk": q._vs_noskill(walk), "h1": q._vs_noskill(walk[:h]), "h2": q._vs_noskill(walk[h:]),
+            "clv_walk": (len(cw), mean(cw)), "clv_fwd": (len(cf), mean(cf)), "series": series,
+            "pass": st_f["n"] >= FS_NEED and st_f["profit"] > 0 and st_f["z"] >= FS_Z}
+
+
+_LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
