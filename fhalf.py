@@ -189,6 +189,8 @@ def stats(history):
             out["pending"] += 1
         if fh.get("line"):
             out["priced"] += 1
+        elif r.get("status") == "pending":
+            out["pend_noprice"] = out.get("pend_noprice", 0) + 1
         if r.get("status") != "settled" or not r.get("score"):
             continue
         if not fh.get("ht"):
