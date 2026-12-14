@@ -2774,3 +2774,105 @@ def users_story(acc, admins, used_today, limit_of, role_th):
     return S.plain(body)
 
 _LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
+
+
+# ---------------------------------------------------------------- แท็บครึ่งแรก (fhalf.py)
+def _fh_line(v):
+    return f"{v:g}" if abs(v * 2 - round(v * 2)) < 1e-9 else f"{v - .25:g}/{v + .25:g}"
+
+
+def fhalf_top(s_, fh):
+    """ส่วนบนของแท็บครึ่งแรก: เกณฑ์ ความคืบหน้า ตัวเลขหลัก งานที่ต้องทำ"""
+    g = s_["groups"]["all"]
+    m = g["money"]
+    need = fh.FH_NEED
+    done = m["n"] >= need
+    verdict = (("ผ่านเกณฑ์", "ok") if s_["pass"] else ("ไม่ผ่าน", "bad")) if done else (f'{m["n"]}/{need} ไม้', "acc")
+    rule = chips([("เจ้าบ้านต่อ ≥ 0.5/1", "off"), ("สูง/ต่ำเต็มเวลา ≥ 3", "off"), ("แทงสูงครึ่งแรก", "off"),
+                  (f"เริ่ม {fh.FH_FROM[:10]}", "off")])
+    head = (f'<div class="s-card s-rv"><div class="s-h"><span>ตัวนับสูงครึ่งแรก</span>{chip(verdict[0], verdict[1])}</div>'
+            f'{rule}<div style="margin:12px 0 6px">{bar(m["n"] / need, "t", "fat")}</div>'
+            f'<div class="s-note">เกณฑ์ผ่าน (ตั้งก่อนเห็นผล): ครบ {need} ไม้ · กำไรเป็นบวก · z ≥ {fh.FH_Z:g} '
+            f'· นับเฉพาะคู่ที่บันทึกราคาครึ่งแรกก่อนเตะ · ไม่เปลี่ยนไม้ของระบบใด</div></div>')
+
+    def kpi(t, v, d, cls=""):
+        return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {cls}">{v}</div><div class="d">{d}</div></div>'
+    if m["n"]:
+        k1 = kpi("กำไร (ราคาจริง)", num(m["profit"], 2, sign=True), f'{m["n"]} ไม้ · {m["w"]}-{m["l"]} · ROI {m["profit"] / m["n"]:+.1%}',
+                 "s-up" if m["profit"] >= 0 else "s-down")
+        k2 = kpi("z เทียบคนแทงสุ่ม", f'{m["z"]:+.2f}', f'ต้องการ ≥ {fh.FH_Z:g}', "s-up" if m["z"] >= fh.FH_Z else "")
+    else:
+        k1 = kpi("กำไร (ราคาจริง)", "–", "ยังไม่มีไม้ที่จบ", "s-mut")
+        k2 = kpi("z เทียบคนแทงสุ่ม", "–", f'ต้องการ ≥ {fh.FH_Z:g}', "s-mut")
+    n5, h5, e5, _z5 = g["h05"]
+    k3 = kpi("คู่เข้าเกณฑ์", f'{s_["qual"]}', f'รอผล {s_["pending"]} · มีราคาครึ่งแรก {s_["priced"]}')
+    k4 = (kpi("ครึ่งแรกมีประตู", f'{h5 / n5:.0%}', f'คาด {e5 / n5:.0%} · {n5} คู่ที่มีสกอร์ครึ่งแรก') if n5
+          else kpi("ครึ่งแรกมีประตู", "–", "ยังไม่มีสกอร์ครึ่งแรก", "s-mut"))
+    kp = f'<div class="s-kpis s-rv" style="--dl:.05s;margin-top:12px">{k1}{k2}{k3}{k4}</div>'
+    pend_np = s_.get("pend_noprice", 0)
+    todo = []
+    if pend_np:
+        todo.append(("warn", f"{pend_np} คู่รอผล ยังไม่มีราคาครึ่งแรก", "ใส่ในช่อง ① ด้านล่างก่อนเตะ ไม่งั้นคู่นั้นไม่นับเงิน"))
+    if s_["need_ht"]:
+        todo.append(("warn", f'{len(s_["need_ht"])} คู่จบแล้ว ยังไม่มีสกอร์ครึ่งแรก', "ใส่ในช่อง ② ด้านล่าง"))
+    if not todo:
+        todo.append(("ok", "ไม่มีงานค้าง", "คู่ใหม่ที่เข้าเกณฑ์จะขึ้นที่นี่หลังวิเคราะห์"))
+    td = "".join(f'<div class="s-cmprow" style="margin-top:8px"><div class="nm"><span>{e(t)}</span>{chip("ต้องทำ" if k == "warn" else "เรียบร้อย", k)}</div>'
+                 f'<div class="sub">{e(sub)}</div></div>' for k, t, sub in todo)
+    return S.plain(head + kp + card("งานที่ต้องทำ", td, dl=.1))
+
+
+def fhalf_bottom(s_, fh):
+    """ส่วนล่างของแท็บครึ่งแรก: เทียบกลุ่ม คู่ล่าสุด ผลศึกษาย้อนหลัง"""
+    body = ""
+    rows = ""
+    for i, (k, lab) in enumerate((("all", "ทั้งหมดที่เข้าเกณฑ์"), ("big", "เจ้าบ้านต่อ ≥ 1"), ("small", "เจ้าบ้านต่อ 0.5/1"))):
+        g = s_["groups"][k]
+        mm, (ng, a, ex) = g["money"], g["goals"][:3]
+        n5, h5, e5 = g["h05"][:3]
+        nums = []
+        if mm["n"]:
+            c_ = "s-up" if mm["profit"] > 0 else "s-down" if mm["profit"] < 0 else "s-mut"
+            nums.append(f'<span>เงิน {mm["n"]} ไม้</span><span class="{c_}">{mm["profit"]:+.2f} ({mm["profit"] / mm["n"]:+.1%})</span>'
+                        f'<span>z {mm["z"]:+.2f}</span>')
+        else:
+            nums.append('<span class="s-mut">ยังไม่มีไม้ที่มีราคา</span>')
+        if ng:
+            nums.append(f'<span>ประตูครึ่งแรก {a} / คาด {ex:.1f}</span><span>มีประตู {h5 / n5:.0%} / คาด {e5 / n5:.0%}</span>')
+        rows += (f'<div class="s-cmprow s-rv{" main" if k == "all" else ""}" style="--dl:{.04 * i:.2f}s;margin-top:8px">'
+                 f'<div class="nm"><span>{e(lab)}</span>{chip(str(g["n"]) + " คู่", "off")}</div>'
+                 f'<div class="nums">{"".join(nums)}</div></div>')
+    body += card("เทียบกลุ่ม", rows + '<div class="s-note" style="margin-top:8px">“คาด” = ประตูคาดหมายจากราคาสูง/ต่ำเต็มเวลา × '
+                 f'{fh.FH_SHARE:.1%} (สัดส่วนครึ่งแรกเฉลี่ย) · ใช้ดูประกอบ ตัดสินจากเงินที่ราคาจริงเท่านั้น</div>')
+    done = s_["groups"]["all"]["rows"]
+    if done:
+        lst = ""
+        for i, x in enumerate(reversed(done[-30:])):
+            r, f_ = x["rec"], x["rec"]["fh"]
+            fe = r["features"]
+            hv = x.get("hv")
+            if hv:
+                p_ = q.profit(hv, f_["over"])
+                res = chip(f'{p_:+.2f}', "ok" if p_ > 0 else "bad" if p_ < 0 else "off")
+                price = f'สูง {_fh_line(f_["line"])} @{f_["over"]:.2f}'
+            else:
+                res, price = chip("ไม่มีราคา", "off"), "ไม่มีราคาครึ่งแรก"
+            sub = (f'ครึ่งแรก {f_["ht"][0]}-{f_["ht"][1]} · จบ {r["score"][0]}-{r["score"][1]} · {price} · '
+                   f'เจ้าบ้านต่อ {abs(fe["line_c"]):g} · เต็มเวลา {fe["ou_c"]:g}' + (f' · คาดครึ่งแรก {x["mdl"]["lam1"]:.2f}' if x["mdl"] else ""))
+            lst += (f'<div class="s-cmprow s-rv" style="--dl:{min(.02 * i, .3):.2f}s;margin-top:8px"><div class="nm">'
+                    f'<span>{e(fe["home"])} vs {e(fe["away"])}</span>{res}</div><div class="sub">{e(sub)}</div></div>')
+        body += card(f"คู่ที่นับแล้ว · ล่าสุด {min(len(done), 30)} คู่", lst, dl=.05)
+    mx = max(x[3] for x in fh.STUDY)
+    st_rows = ""
+    for gname, n_, hit, exc, z in fh.STUDY:
+        main = "เกณฑ์นี้" in gname
+        st_rows += (f'<div class="s-cmprow{" main" if main else ""}" style="margin-top:8px"><div class="nm"><span>{e(gname)}</span>'
+                    f'{chip(f"{exc:+.1%}", "acc" if main else "off")}</div>'
+                    f'<div class="sub">{n_:,} คู่ · ครึ่งแรกมีประตู {hit:.1%} · z {z:+.2f}</div>'
+                    f'<div style="margin-top:6px">{bar(exc / mx, "t" if main else "n", "thin")}</div></div>')
+    body += card("ผลศึกษาย้อนหลัง · ยุโรป 17 ลีก 36,420 คู่",
+                 '<div class="s-note">ป้ายขวา = ครึ่งแรกมีประตูเกินที่ตลาดคาด (ก่อนหักค่าน้ำ)</div>' + st_rows
+                 + '<div class="s-note" style="margin-top:10px">สรุป: เข้าบ่อยจริง แต่ตลาดรู้อยู่แล้วเกือบทั้งหมด · ส่วนเกินมาจากราคาเต็มเวลาสูงเป็นหลัก '
+                   '(ทีมเยือนต่อก็ได้ใกล้กัน) · ส่วนเกิน 4-5% บางกว่าค่าน้ำครึ่งแรกปกติ 5-7% · ข้อมูลชุดนั้นไม่มีราคาครึ่งแรกจริง '
+                   'จึงต้องเก็บราคาจริงก่อนเตะเพื่อพิสูจน์</div>', dl=.1)
+    return S.plain(body)

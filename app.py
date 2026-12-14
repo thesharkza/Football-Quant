@@ -1187,7 +1187,7 @@ def settle_dialog(rid):
     if ht_bad:
         st.warning(ht_bad)
     elif _fq and hth is None:
-        st.caption("★ คู่นี้เต็มเวลา ≥ 3 อยู่ในตัวนับครึ่งแรก · ใส่สกอร์ครึ่งแรกด้วยจะนับได้ (ใส่ทีหลังในแท็บ “ครึ่งแรก” ก็ได้)")
+        st.caption("★ คู่นี้ (เจ้าบ้านต่อ ≥ 0.5/1 · เต็มเวลา ≥ 3) อยู่ในตัวนับครึ่งแรก · ใส่สกอร์ครึ่งแรกด้วยจะนับได้ (ใส่ทีหลังในแท็บ “ครึ่งแรก” ก็ได้)")
     paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
                          value=bool(rec.get("paper", store_.params.get("risk_paper_default", False))), key=f"dlg_paper_{rid}")
     ok_ = st.checkbox("ตรวจแล้ว ชื่อคู่และสกอร์ถูกต้อง", key=f"dlg_ok_{rid}")
@@ -1629,122 +1629,74 @@ with tab_ps:
             st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ ครึ่งแรก (เริ่มเก็บ 14 ธ.ค. 2026)
-def _fh_line(v):
-    return f"{v:g}" if abs(v * 2 - round(v * 2)) < 1e-9 else f"{v - .25:g}/{v + .25:g}"
-
-
 def fh_tab(store_):
     import fhalf as FH
     s_ = FH.stats(store_.history)
-    st.markdown("### สูงครึ่งแรก ในคู่ราคาสูงเต็มเวลา ≥ 3")
-    st.caption(f"หลักที่ทดสอบ: คู่ต่อหนัก (−1 ขึ้นไป) และสูง/ต่ำเต็มเวลา ≥ 3 มักเข้าสูงครึ่งแรก · เริ่มนับ {FH.FH_FROM[:10]} "
-               "· ไม่เปลี่ยนไม้ของระบบใด · นับทุกคู่ที่เต็มเวลา ≥ 3 (แยกต่อ ≥1 / ต่อ <1 ให้ดู)")
-    with st.expander("ผลศึกษาย้อนหลัง (ยุโรป 17 ลีก · 36,420 คู่ · football-data.co.uk)"):
-        st.dataframe([{"กลุ่ม": g, "คู่": f"{n:,}", "ครึ่งแรก 0.5 เข้า": f"{h:.1%}", "เกินที่ตลาดคาด": f"{e:+.1%}", "z": f"{z:+.2f}"}
-                      for g, n, h, e, z in FH.STUDY], hide_index=True, use_container_width=True)
-        st.caption("สรุป: เข้าบ่อยจริง แต่ตลาดรู้อยู่แล้วเกือบทั้งหมด · ส่วนเกินมาจากราคาเต็มเวลาสูง ไม่ใช่แฮนดิแคป "
-                   "(ต่อ <1 ก็ได้เท่ากัน) · ส่วนเกิน 3-5% บางกว่าค่าน้ำครึ่งแรกปกติ 5-7% · ข้อมูลนั้นไม่มีราคาครึ่งแรกจริง "
-                   "จึงต้องเก็บราคาครึ่งแรกจริงก่อนเตะเพื่อพิสูจน์")
+    show(SP.fhalf_top(s_, FH), key="fh_top")
 
-    g_ = s_["groups"]["all"]
-    m_ = g_["money"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("คู่เข้าเกณฑ์ (เต็มเวลา ≥3)", s_["qual"], f"รอผล {s_['pending']}", delta_color="off")
-    c2.metric("มีราคาครึ่งแรก", s_["priced"])
-    c3.metric(f"ไม้ที่นับเงิน / {FH.FH_NEED}", m_["n"], f"{m_['profit']:+.2f} หน่วย" if m_["n"] else None)
-    c4.metric("z (เทียบคนแทงสุ่ม)", f"{m_['z']:+.2f}" if m_["n"] else "—",
-              "ผ่านเกณฑ์" if s_["pass"] else f"เกณฑ์ ≥ {FH.FH_Z:g}", delta_color="normal" if s_["pass"] else "off")
-
-    rows_ = []
-    for k, lab in (("all", "ทั้งหมด (เต็มเวลา ≥3)"), ("big", "ต่อ ≥1"), ("small", "ต่อ <1")):
-        g = s_["groups"][k]
-        mm, (ng, a, e, zg), (n5, h5, e5, z5) = g["money"], g["goals"], g["h05"]
-        rows_.append({"กลุ่ม": lab, "คู่ที่มีสกอร์ครึ่งแรก": g["n"],
-                      "สูงครึ่งแรก ที่ราคาจริง": (f"{mm['n']} ไม้ · {mm['profit']:+.2f} (z {mm['z']:+.2f})" if mm["n"] else "—"),
-                      "ประตูครึ่งแรก จริง/คาด": (f"{a} / {e:.1f} (z {zg:+.2f})" if ng else "—"),
-                      "ครึ่งแรก 0.5 เข้า จริง/คาด": (f"{h5 / n5:.0%} / {e5 / n5:.0%} (z {z5:+.2f})" if n5 else "—")})
-    st.dataframe(rows_, hide_index=True, use_container_width=True)
-    st.caption(f"เกณฑ์ (ตั้งก่อนเห็นผล): แทงสูงครึ่งแรกทุกคู่ที่เต็มเวลา ≥ 3 ที่ราคาที่บันทึกก่อนเตะ · ครบ {FH.FH_NEED} ไม้ · กำไรบวก · z ≥ {FH.FH_Z:g} "
-               f"· “คาด” = ประตูคาดหมายจากราคาสูง/ต่ำเต็มเวลา × {FH.FH_SHARE:.1%} (สัดส่วนครึ่งแรกเฉลี่ย) · ตัวนับนี้ไม่ต้องมีราคาครึ่งแรก แต่ใช้ตัดสินไม่ได้")
-
-    # ---- ใส่ราคาครึ่งแรก (ก่อนเตะ)
-    st.markdown("#### ใส่ราคาสูง/ต่ำครึ่งแรก (ก่อนเตะ)")
+    # ---- ① ราคาครึ่งแรก (ก่อนเตะ)
     pend_ = [r for r in reversed(store_.history) if r.get("status") == "pending" and FH.qualifies(r)]
-    if not pend_:
-        st.caption("ยังไม่มีคู่รอผลที่เต็มเวลา ≥ 3 (วิเคราะห์คู่ใหม่ตั้งแต่วันนี้ คู่ที่เข้าเกณฑ์จะมาโผล่ที่นี่)")
-    else:
-        pmap = {r["id"]: r for r in pend_}
-        pid = st.selectbox("เลือกคู่", list(pmap), key="fh_psel",
-                           format_func=lambda k: (f'{pmap[k]["features"]["home"]} vs '
-                                                  f'{pmap[k]["features"]["away"]} · ต่อ {abs(pmap[k]["features"]["line_c"]):g} · '
-                                                  f'สูงต่ำ {pmap[k]["features"]["ou_c"]:g}'))
-        pr = pmap[pid]
-        md = FH.fh_model(pr) or {}
-        old = pr.get("fh") or {}
-        if md:
-            st.caption(f"ราคาเต็มเวลา → ประตูคาดหมาย {md['lam_ft']:.2f} · ครึ่งแรกคาด {md['lam1']:.2f} · "
-                       f"ราคายุติธรรมโดยประมาณ: สูงครึ่งแรก {_fh_line(md['line'])} @{md['water']:.2f} · โอกาสมีประตูครึ่งแรก {md['p05']:.0%}")
-        k1, k2, k3 = st.columns(3)
-        fl = k1.number_input("เส้นครึ่งแรก", 0.25, 4.0, float(old.get("line") or md.get("line") or 1.25), 0.25, format="%.2f", key=f"fh_l_{pid}")
-        fo = k2.number_input("ค่าน้ำสูง", 0.3, 2.5, float(old.get("over") or 0.9), 0.01, format="%.2f", key=f"fh_o_{pid}")
-        fu = k3.number_input("ค่าน้ำต่ำ", 0.3, 2.5, float(old.get("under") or 0.9), 0.01, format="%.2f", key=f"fh_u_{pid}")
-        prob = FH.check_price(fl, fo, fu)
-        if prob:
-            st.warning(prob)
+    with st.container(border=True):
+        st.markdown("**① ใส่ราคาสูง/ต่ำครึ่งแรก** · ก่อนเตะ")
+        if not pend_:
+            st.caption("ยังไม่มีคู่รอผลที่เข้าเกณฑ์ (เจ้าบ้านต่อ ≥ 0.5/1 และเต็มเวลา ≥ 3)")
         else:
-            mf = FH.fh_model(pr, fl)
-            if mf and mf.get("water"):
-                edge = (1 + fo) / (1 + mf["water"]) - 1
-                st.caption(f"เส้น {_fh_line(fl)}: ค่าน้ำยุติธรรมฝั่งสูงโดยประมาณ {mf['water']:.2f} · ราคาที่ใส่ {fo:.2f} "
-                           f"→ ได้เปรียบโดยประมาณ {edge:+.1%} (ข้อมูลประกอบ ไม่ใช่คำแนะนำให้แทง)")
-        if old.get("line"):
-            st.caption(f"บันทึกไว้แล้ว: {_fh_line(old['line'])} สูง {old['over']:.2f} / ต่ำ {old['under']:.2f} ({old.get('at', '')}) · กดบันทึกอีกครั้งเพื่อแก้")
-        if st.button("บันทึกราคาครึ่งแรก", type="primary", disabled=bool(prob), key=f"fh_go_{pid}"):
-            try:
-                FH.set_price(store_, pid, fl, fo, fu)
-                st.success("บันทึกแล้ว")
-                cloud_warn()
-            except ValueError as ex_:
-                st.error(str(ex_))
+            pmap = {r["id"]: r for r in pend_}
+            pid = st.selectbox("เลือกคู่", list(pmap), key="fh_psel", label_visibility="collapsed",
+                               format_func=lambda k: (f'{pmap[k]["features"]["home"]} vs {pmap[k]["features"]["away"]} · '
+                                                      f'ต่อ {abs(pmap[k]["features"]["line_c"]):g} · สูงต่ำ {pmap[k]["features"]["ou_c"]:g}'))
+            pr = pmap[pid]
+            md = FH.fh_model(pr) or {}
+            old = pr.get("fh") or {}
+            if old.get("line"):
+                st.success(f"บันทึกแล้ว: สูงครึ่งแรก {SP._fh_line(old['line'])} · สูง {old['over']:.2f} / ต่ำ {old['under']:.2f} "
+                           f"({old.get('at', '')}) · แก้แล้วกดบันทึกอีกครั้งได้")
+            k1, k2, k3 = st.columns(3)
+            fl = k1.number_input("เส้น", 0.25, 4.0, float(old.get("line") or md.get("line") or 1.25), 0.25, format="%.2f", key=f"fh_l_{pid}")
+            fo = k2.number_input("น้ำสูง", 0.3, 2.5, float(old.get("over") or 0.9), 0.01, format="%.2f", key=f"fh_o_{pid}")
+            fu = k3.number_input("น้ำต่ำ", 0.3, 2.5, float(old.get("under") or 0.9), 0.01, format="%.2f", key=f"fh_u_{pid}")
+            prob = FH.check_price(fl, fo, fu)
+            if prob:
+                st.warning(prob)
+            else:
+                mf = FH.fh_model(pr, fl)
+                if mf and mf.get("water"):
+                    edge = (1 + fo) / (1 + mf["water"]) - 1
+                    st.caption(f"เส้น {SP._fh_line(fl)} · น้ำยุติธรรมฝั่งสูงโดยประมาณ {mf['water']:.2f} → ราคาที่ใส่ได้เปรียบ {edge:+.1%} "
+                               f"· ครึ่งแรกคาด {mf['lam1']:.2f} ประตู · มีประตู {mf['p05']:.0%} (ข้อมูลประกอบ)")
+            if st.button("บันทึกราคาครึ่งแรก", type="primary", disabled=bool(prob), key=f"fh_go_{pid}", use_container_width=True):
+                try:
+                    FH.set_price(store_, pid, fl, fo, fu)
+                    st.rerun()
+                except ValueError as ex_:
+                    st.error(str(ex_))
 
-    # ---- สกอร์ครึ่งแรกที่ยังขาด
+    # ---- ② สกอร์ครึ่งแรกที่ยังขาด
     need = s_["need_ht"]
-    st.markdown(f"#### ใส่สกอร์ครึ่งแรกที่ยังขาด ({len(need)} คู่)")
-    if not need:
-        st.caption("ครบแล้ว · คู่ใหม่ใส่สกอร์ครึ่งแรกได้ในหน้าต่างใส่ผลจริง")
-    else:
-        nmap = {r["id"]: r for r in reversed(need)}
-        nid = st.selectbox("เลือกคู่", list(nmap), key="fh_hsel",
-                           format_func=lambda k: f'{nmap[k]["features"]["home"]} {nmap[k]["score"][0]}-{nmap[k]["score"][1]} {nmap[k]["features"]["away"]}')
-        nr = nmap[nid]
-        old_ht = (nr.get("fh") or {}).get("ht") or [0, 0]
-        j1, j2 = st.columns(2)
-        hh = j1.number_input(f"ครึ่งแรก {nr['features']['home']}", 0, 30, int(old_ht[0]), key=f"fh_hh_{nid}")
-        ha = j2.number_input(f"ครึ่งแรก {nr['features']['away']}", 0, 30, int(old_ht[1]), key=f"fh_ha_{nid}")
-        bad = FH.ht_problem(nr, int(hh), int(ha))
-        if bad:
-            st.warning(bad)
-        if st.button("บันทึกสกอร์ครึ่งแรก", type="primary", disabled=bool(bad), key=f"fh_hgo_{nid}"):
-            try:
-                FH.set_ht(store_, nid, int(hh), int(ha))
-                st.rerun()
-            except ValueError as ex_:
-                st.error(str(ex_))
+    with st.container(border=True):
+        st.markdown(f"**② ใส่สกอร์ครึ่งแรก** · ยังขาด {len(need)} คู่")
+        if not need:
+            st.caption("ครบแล้ว · คู่ใหม่ใส่สกอร์ครึ่งแรกได้ในหน้าต่างใส่ผลจริง (แท็บบันทึกผล)")
+        else:
+            nmap = {r["id"]: r for r in reversed(need)}
+            nid = st.selectbox("เลือกคู่", list(nmap), key="fh_hsel", label_visibility="collapsed",
+                               format_func=lambda k: f'{nmap[k]["features"]["home"]} {nmap[k]["score"][0]}-{nmap[k]["score"][1]} {nmap[k]["features"]["away"]}')
+            nr = nmap[nid]
+            old_ht = (nr.get("fh") or {}).get("ht") or [0, 0]
+            j1, j2 = st.columns(2)
+            hh = j1.number_input(f"{nr['features']['home']}", 0, 30, int(old_ht[0]), key=f"fh_hh_{nid}")
+            ha = j2.number_input(f"{nr['features']['away']}", 0, 30, int(old_ht[1]), key=f"fh_ha_{nid}")
+            bad = FH.ht_problem(nr, int(hh), int(ha))
+            if bad:
+                st.warning(bad)
+            if st.button("บันทึกสกอร์ครึ่งแรก", type="primary", disabled=bool(bad), key=f"fh_hgo_{nid}", use_container_width=True):
+                try:
+                    FH.set_ht(store_, nid, int(hh), int(ha))
+                    st.rerun()
+                except ValueError as ex_:
+                    st.error(str(ex_))
 
-    # ---- รายการที่นับแล้ว
-    done = g_["rows"]
-    if done:
-        st.markdown("#### คู่ที่นับแล้ว (ล่าสุดก่อน)")
-        tb = []
-        for x in reversed(done[-50:]):
-            r, fh = x["rec"], x["rec"]["fh"]
-            hv = x.get("hv")
-            tb.append({"คู่": f'{r["features"]["home"]} vs {r["features"]["away"]}', "ต่อ": f'{abs(r["features"]["line_c"]):g}',
-                       "เต็มเวลา": f'{r["features"]["ou_c"]:g}', "ครึ่งแรก": f'{fh["ht"][0]}-{fh["ht"][1]}',
-                       "ราคาครึ่งแรก": (f'{_fh_line(fh["line"])} @{fh["over"]:.2f}' if fh.get("line") else "—"),
-                       "ผล": (f'{q.profit(hv, fh["over"]):+.2f}' if hv else "—"),
-                       "ครึ่งแรกคาด": (f'{x["mdl"]["lam1"]:.2f}' if x["mdl"] else "—")})
-        st.dataframe(tb, hide_index=True, use_container_width=True)
+    show(SP.fhalf_bottom(s_, FH), key="fh_bottom")
 
 
 with tab_fh:
