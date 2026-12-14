@@ -1555,6 +1555,7 @@ def _flowsrc_chapter(history, n):
         g1 = card("กำไรสะสมย้อนหลัง · 1X2 ไม่ยืนยัน → รอง (1 หน่วย ที่ราคากลางตอนวิเคราะห์)",
                   S.line_chart([("1X2 ไม่ยืนยัน", "#14b8a6", cs)], [f"{x[0]} · {c:+.2f}" for x, c in zip(ser, cs)],
                                ends=(ser[0][0][:10], ser[-1][0][:10])))
+    g1 += _flowsrc_grid(st, _FS)
     g2 = card("วิธีแยก และข้อควรรู้",
               '<div class="s-note"><b>🟢 1X2 ขยับตาม</b> = แฮนดิแคปกับ 1X2 ขยับทางเดียวกัน น่าจะมีข้อมูลจริง (ข่าว ตัวเจ็บ เงินมืออาชีพ) · '
               'ย้อนหลังแทงตามหรือสวนก็แค่เสียค่าต๋ง เพราะราคาย่อยข่าวไปแล้ว · '
@@ -1564,6 +1565,109 @@ def _flowsrc_chapter(history, n):
     lead = ("แยกว่าราคาที่ไหลมีข้อมูลจริงรองรับไหม ด้วยการดูว่า 1X2 ขยับตามแฮนดิแคปหรือไม่ · "
             "ถ้า 1X2 ไม่ยืนยัน ตัวนับแทงทีมรอง 1 หน่วยที่ราคาตอนวิเคราะห์")
     return chapter("st-flowsrc", n, f"บทที่ {n} · ที่มาของการไหล", "1X2 ไม่ยืนยัน → รอง (ทดสอบ)", lead, k + g1 + g2)
+
+
+def _fs_cell(x, cl=None):
+    if not x or not x["n"]:
+        return '<td class="s-mut" style="text-align:right;padding:4px">–</td>'
+    c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+    v = f'{x["profit"]:+.1f}'
+    v = f"<b>{v}</b>" if x["n"] >= 30 and abs(x["z"]) >= 2 else v
+    sm = lambda t: f'<br><span class="s-mut" style="font-size:.78em">{t}</span>'
+    cl_ = sm(f"CLV {cl[1] * 100:+.2f}% ({cl[0]})") if cl and cl[0] else ""
+    return (f'<td style="text-align:right;white-space:nowrap;padding:4px"><span class="{c_}">{v}</span>'
+            + sm(f'{x["n"]} ไม้ · ROI {x["profit"] / x["n"]:+.1%}') + sm(f'z {x["z"]:+.2f}') + cl_ + '</td>')
+
+
+def _fs_sub_cell(c):
+    x, f = c["walk"], c["fwd"]
+    if not x["n"] and not f["n"]:
+        return '<td class="s-mut" style="text-align:right;padding:4px">–</td>'
+    sm = lambda t: f'<br><span class="s-mut" style="font-size:.78em">{t}</span>'
+    c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
+    v = f'{x["profit"]:+.1f}'
+    v = f"<b>{v}</b>" if x["n"] >= 30 and abs(x["z"]) >= 2 else v
+    fw = sm(f'ใหม่ {f["n"]} · {f["profit"]:+.1f}') if f["n"] else ""
+    return (f'<td style="text-align:right;white-space:nowrap;padding:4px"><span class="{c_}">{v}</span>'
+            + sm(f'{x["n"]} ไม้ · z {x["z"]:+.2f}') + fw + '</td>')
+
+
+def _flowsrc_sub(st, fs_mod):
+    """หมวดย่อย: สถานะ 1X2 -> ทิศที่ไหล -> ความแรง · แทงตามการไหล เทียบ แทงสวน (ดูอย่างเดียว)"""
+    U = st.get("sub") or {}
+    if not U:
+        return ""
+    emo = {"1X2 เห็นด้วย": "🟢", "1X2 นิ่ง": "🟡", "1X2 สวน": "🟡"}
+    body = ""
+
+    def row(key, label, lvl):
+        c = U.get(key)
+        if not c:
+            return ""
+        n_ = max(c["follow"]["walk"]["n"], c["fade"]["walk"]["n"])
+        style = ("border-top:1px solid rgba(127,127,127,.35)", "border-top:1px solid rgba(127,127,127,.18)",
+                 "border-top:1px solid rgba(127,127,127,.08)")[lvl]
+        lab = f"<b>{e(label)}</b>" if lvl == 0 else e(label) if lvl == 1 else f'<span class="s-mut">{e(label)}</span>'
+        return (f'<tr style="{style}"><td style="padding:5px 4px 5px {4 + 12 * lvl}px">{lab}'
+                f'<br><span class="s-mut" style="font-size:.78em">{n_} คู่</span></td>'
+                + _fs_sub_cell(c["follow"]) + _fs_sub_cell(c["fade"]) + '</tr>')
+    for x in fs_mod.SUB_X12:
+        body += row((x, None, None), f"{emo.get(x, '')} {x}", 0)
+        for sd in fs_mod.SUB_SIDES:
+            body += row((x, sd, None), f"ไหลเข้า{sd}", 1)
+            for bd in fs_mod.SUB_BANDS:
+                body += row((x, sd, bd), bd, 2)
+    body += row(("ไม่ขยับ", None, None), "แฮนดิแคปไม่ขยับ (ซ้าย = ทีมต่อ · ขวา = ทีมรอง)", 0)
+    tbl = (f'<table style="width:100%;border-collapse:collapse;font-size:.82em">'
+           f'<tr><th style="text-align:left;padding:4px">หมวด</th><th style="text-align:right;padding:4px">แทงตาม<br>การไหล</th>'
+           f'<th style="text-align:right;padding:4px">แทงสวน<br>การไหล</th></tr>{body}</table>'
+           '<div class="s-note" style="margin-top:6px">ผลย้อนหลังทั้งหมด (1 หน่วยที่ราคากลางตอนวิเคราะห์) · “ใหม่” = ผลจริงตั้งแต่ '
+           f'{e(fs_mod.FS_FROM[:10])} · ไหลเข้าต่อ: ตาม = ทีมต่อ สวน = ทีมรอง · ไหลเข้ารอง: ตาม = ทีมรอง สวน = ทีมต่อ · '
+           'ความแรงจากแผนที่สถานะราคา · ตัวหนา = ≥ 30 ไม้ และ |z| ≥ 2 · ยิ่งแยกย่อย ช่องยิ่งเล็ก ผลยิ่งแกว่งเพราะโชค '
+           '(ดูอย่างเดียว ไม่มีเกณฑ์ผ่าน)</div>')
+    return card("แยกย่อย: สถานะ 1X2 → ทิศที่ไหล → ความแรง", tbl, dl=.05)
+
+
+def _flowsrc_grid(st, fs_mod):
+    """ตารางเก็บสถิติทุกกลุ่ม × ทุกทางแทง (ดูอย่างเดียว) + กราฟเทียบกลุ่มหลัก"""
+    G = st.get("grid") or {}
+    if not G:
+        return ""
+    body = ""
+    for g, gl in fs_mod.GRID_GROUPS:
+        cells = [(b, bl, G.get((g, b))) for b, bl in fs_mod.GRID_BETS]
+        cells = [c for c in cells if c[2] and (c[2]["walk"]["n"] or c[2]["fwd"]["n"])]
+        if cells:
+            body += (f'<tr style="border-top:1px solid rgba(127,127,127,.35)"><td colspan="3" style="padding:8px 4px 2px">'
+                     f'<b>{e(gl)}</b></td></tr>')
+        for b, bl, c in cells:
+            main = " ★" if (g, b) == ("unbacked", "dog") else ""
+            body += (f'<tr style="border-top:1px solid rgba(127,127,127,.12)"><td style="padding:4px 4px" class="s-mut">{e(bl)}{main}</td>'
+                     + _fs_cell(c["fwd"], c["clv_fwd"]) + _fs_cell(c["walk"], c["clv_walk"]) + '</tr>')
+    tbl = (f'<table style="width:100%;border-collapse:collapse;font-size:.82em">'
+           f'<tr><th style="text-align:left;padding:4px">แทง</th>'
+           f'<th style="text-align:right;padding:4px">ผลจริง<br><span class="s-mut" style="font-weight:400">ตั้งแต่ {e(fs_mod.FS_FROM[5:10])}</span></th>'
+           f'<th style="text-align:right;padding:4px">ย้อนหลัง<br><span class="s-mut" style="font-weight:400">ทั้งหมด</span></th></tr>{body}</table>'
+           '<div class="s-note" style="margin-top:6px">แทง 1 หน่วยที่ราคากลางตอนวิเคราะห์ · z เทียบคนแทงสุ่ม (หักค่าต๋งแล้ว) · '
+           'ตัวหนา = ≥ 30 ไม้ และ |z| ≥ 2 · ★ = ตัวนับหลักที่มีเกณฑ์ · ช่องอื่นเก็บไว้ดูอย่างเดียว ไม่มีเกณฑ์ผ่าน '
+           '(ดูหลายช่องพร้อมกัน บางช่องจะดูดีหรือแย่เพราะโชคได้)</div>')
+    out = card("เก็บสถิติทุกกลุ่ม × ทุกทางแทง", tbl, dl=.05)
+    out += _flowsrc_sub(st, fs_mod)
+    gs = st.get("gseries") or {}
+    spec = [(("unbacked", "dog"), "🟡 → รอง", "#14b8a6"), (("news", "follow"), "🟢 → ตามการไหล", "#3ddc97"),
+            (("news", "fade"), "🟢 → สวนการไหล", "#f87171"), (("nomove", "dog"), "ไม่ขยับ → รอง", "#8b96a8")]
+    ev = sorted((t, i, p_) for i, (k, _, _) in enumerate(spec) for t, p_ in gs.get(k, []))
+    if len(ev) >= 2:
+        cum, cols, labs = [0.0] * len(spec), [[] for _ in spec], []
+        for t, i, p_ in ev:
+            cum[i] += p_
+            for j in range(len(spec)):
+                cols[j].append(round(cum[j], 2))
+            labs.append(t)
+        out += card("กำไรสะสมย้อนหลัง · เทียบกลุ่ม (1 หน่วย ที่ราคากลางตอนวิเคราะห์)",
+                    S.line_chart([(nm, col, cols[j]) for j, (_, nm, col) in enumerate(spec)], labs,
+                                 ends=(labs[0][:10], labs[-1][:10])))
+    return out
 
 
 def _outlier_txt(rec, lb):
