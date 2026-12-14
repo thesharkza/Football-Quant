@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "lineups", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1137,6 +1137,41 @@ def clv_panel(store_, rec, kp=""):
             st.caption("ไม้ตลาด 1X2 ยังไม่รองรับ CLV")
 
 
+def lineup_panel(store_, rec, kp=""):
+    """เช็กตัวจริงก่อนเตะ (Gemini + Google Search) · เงา: แสดงตัวหลักที่หายไป + นับผล ไม่เปลี่ยนไม้"""
+    import lineups as LU
+    rid = rec["id"]
+    lu = rec.get("lineups")
+    with st.expander("⚽ เช็กตัวจริงก่อนเตะ · ไม่บังคับ" + (" · เช็กแล้ว" if lu else "")):
+        st.caption("กดตอนใกล้เตะ (ราว 30–60 นาที ตัวจริงมักประกาศ 1 ชม.ก่อนเตะ) ระบบจะค้นรายชื่อตัวจริงที่ประกาศแล้ว "
+                   "และหาตัวหลักที่ไม่อยู่ในตัวจริง · ตอนนี้เป็นเงา: บันทึกและนับผลไปข้างหน้า ไม่เปลี่ยนไม้ของระบบใด · กดซ้ำได้ (เก็บผลล่าสุด)")
+        for ln in LU.lines(rec):
+            st.markdown("- " + esc(ln))
+        opts = get_opts()
+        if not opts.get("api_key"):
+            st.info("ต้องตั้งค่าคีย์ Gemini ก่อน (เหมือนการค้นบริบทแมตช์)")
+            return
+        if st.button("ค้นตัวจริงตอนนี้" if not lu else "ค้นตัวจริงอีกครั้ง", key=f"{kp}lu_go_{rid}"):
+            with st.spinner("กำลังค้นรายชื่อตัวจริง (Google Search) ราว 20–60 วินาที ..."):
+                try:
+                    r_ = next((r for r in store_.history if r["id"] == rid), None)
+                    if r_ is None:
+                        st.warning("ไม่พบรายการนี้แล้ว")
+                        return
+                    r_["lineups"] = LU.check(r_, opts["model_ctx"], opts["api_key"])
+                    store_.save()
+                    ss["dlg_story"] = None
+                    done_ = True
+                except SystemExit as e:
+                    st.error(str(e.code))
+                    done_ = False
+                except Exception as e:  # noqa
+                    st.error(f"ค้นตัวจริงไม่สำเร็จ: {type(e).__name__}: {str(e)[:150]}")
+                    done_ = False
+            if done_:
+                st.rerun()
+
+
 def delete_panel(store_, rid, kp=""):
     with st.expander("ลบรายการนี้ (ถ้าไม่ต้องการ)"):
         sure = st.checkbox("ยืนยันลบรายการที่เลือกอยู่", key=f"{kp}del_{rid}")
@@ -1190,6 +1225,7 @@ def settle_dialog(rid):
         flow_lean_view(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
     except Exception:  # noqa
         pass
+    lineup_panel(store_, rec, kp="dlg_")
     clv_panel(store_, rec, kp="dlg_")
     delete_panel(store_, rid, kp="dlg_")
     st.divider()

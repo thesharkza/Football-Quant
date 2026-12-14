@@ -1647,6 +1647,44 @@ def _sp3(sp):
             f'<span class="s-down">{sp["worse"] / t:.0%}</span>')
 
 
+def _lineup_chapter(history, n):
+    """บทเช็กตัวจริงก่อนเตะ (เงา): จำนวนคู่ที่เช็ก/ยืนยันได้ + ผลสัญญาณที่ราคาปิด + CLV ตัดค่าต๋งของฝั่งสัญญาณ"""
+    import lineups as _LU
+    stt = _LU.stats(history)
+    cs = stt["close"]
+    prog = min(cs["n"] / _LU.LU_NEED, 1.0)
+    done = cs["n"] >= _LU.LU_NEED
+    verdict = (("ผ่านเกณฑ์", "ok") if stt["pass"] else ("ไม่ผ่าน", "off")) if done else (f'{cs["n"]}/{_LU.LU_NEED} ไม้', "acc")
+    cn, cm = stt["clv"]
+    if cs["n"]:
+        c_ = "s-up" if cs["profit"] >= 0 else "s-down"
+        res = (f'<div class="v {c_}">{num(cs["profit"], 2, sign=True)}</div>'
+               f'<div class="d">{cs["n"]} ไม้ · {cs["w"]}-{cs["l"]} · z {cs["z"]:+.2f}</div>')
+    else:
+        res = '<div class="v s-mut">–</div><div class="d">ยังไม่มีไม้ที่จบและมีราคาปิด</div>'
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลจริงของสัญญาณตัวจริง ตั้งแต่ {e(_LU.LU_FROM[:10])} '
+         f'(เกณฑ์: ครบ {_LU.LU_NEED} ไม้ที่ราคาปิด · กำไรบวก · z ≥ {_LU.LU_Z:g})</span>{chip(verdict[0], verdict[1])}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
+         f'<div class="s-kpis"><div class="s-kpi"><div class="t">คู่ที่เช็กตัวจริง</div><div class="v">{stt["checked"]}</div>'
+         f'<div class="d">ยืนยันแหล่งได้ครบสองทีม {stt["confirmed"]} คู่</div></div>'
+         f'<div class="s-kpi"><div class="t">คู่ที่มีสัญญาณ</div><div class="v">{stt["signals"]}</div>'
+         f'<div class="d">ขาดตัวหลักต่างกัน ≥ {_LU.LU_DIFF} คน</div></div>'
+         f'<div class="s-kpi"><div class="t">ผลที่ราคาปิด</div>{res}</div>'
+         f'<div class="s-kpi"><div class="t">CLV ตัดค่าต๋งของฝั่งสัญญาณ</div>'
+         + (f'<div class="v">{cm * 100:+.2f}%</div><div class="d">{cn} ไม้ · บวก = ตลาดปรับราคาตามตัวจริงไปทางสัญญาณ</div>' if cn
+            else '<div class="v s-mut">–</div><div class="d">ยังไม่มีราคาปิด</div>') + '</div></div>')
+    g = card("วิธีใช้ และข้อควรรู้",
+             '<div class="s-note">เปิดหน้าต่างของคู่ที่รอผล → <b>⚽ เช็กตัวจริงก่อนเตะ</b> ตอนใกล้เตะ (ราว 30–60 นาที) · '
+             'ระบบค้นรายชื่อ 11 ตัวจริงที่ประกาศแล้ว (ไม่ใช้ตัวจริงคาดการณ์) และตัวหลักที่ไม่อยู่ในตัวจริง · '
+             'นับสัญญาณเฉพาะเมื่อแหล่งที่ AI อ้างอยู่ในผลค้นหาจริงของ Google ครบสองทีม · '
+             '<b>เป็นเงา</b>: ไม่เปลี่ยนไม้ของระบบใด จนกว่าจะผ่านเกณฑ์ · '
+             'วัดผลที่ราคาปิด เพราะตัวจริงออกหลังเวลาวิเคราะห์ ราคาตอนวิเคราะห์จึงเป็นราคาที่ไม่มีอยู่แล้วตอนรู้ตัวจริง · '
+             'ข้อจำกัด: ตลาดมักปรับราคาภายในไม่กี่นาทีหลังประกาศตัวจริง ความได้เปรียบ (ถ้ามี) จึงอยู่ที่การประเมินผลกระทบได้ดีกว่าตลาด ไม่ใช่ความเร็ว</div>', dl=.1)
+    lead = ("ตัวจริงที่ประกาศก่อนเตะเป็นข้อมูลชิ้นเดียวที่ตลาดยังต้องปรับตามหลังวิเคราะห์ · "
+            f"สัญญาณที่ตั้งไว้ก่อนเห็นผล: ทีมต่อขาดตัวหลักมากกว่าทีมรอง ≥ {_LU.LU_DIFF} คน (หรือขาดผู้รักษาประตูตัวหลัก) → รอง · กลับกัน → ต่อ")
+    return chapter("st-lineup", n, f"บทที่ {n} · เช็กตัวจริงก่อนเตะ", "ตัวหลักที่หายไป (เงา)", lead, k + g)
+
+
 def _sys_clv_card(history):
     """CLV ตัดค่าต๋งแยกตามระบบ: 0 = เสมอตลาด · บวกต่อเนื่อง (z ≥ 2) = ได้ราคาดีกว่าตลาดจริง"""
     import clvgroup as _CG
@@ -2096,6 +2134,10 @@ def stats_story(state, history, params):
         pass
     try:
         chs.append(("st-outlier", "ราคาหลุด", _outlier_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
+        chs.append(("st-lineup", "ตัวจริง", _lineup_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
     try:
