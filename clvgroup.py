@@ -7,7 +7,7 @@ CLV Auto ของระบบสวนต่อ / มิกซ์ / หลั�
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 12
+GROUP_VER = 13
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -487,7 +487,7 @@ def model_lines(rec, c=None):
     return ["🧮 แบบจำลองสกอร์ที่ราคาปิด (ดูประกอบ): " + " · ".join(parts), tail], bet
 
 
-SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ระบบมิกซ์ V2", "ตัวจับราคาหลุด", "ฐานเทียบ: รอง/ต่ำทุกคู่")
+SYS_CLV = ("ระบบหลัก", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบสวนต่อ", "ระบบมิกซ์ V2", "ตัวจับราคาหลุด", "1X2 ไม่ยืนยัน → รอง", "ฐานเทียบ: รอง/ต่ำทุกคู่")
 
 
 def sys_clv(history):
@@ -498,6 +498,7 @@ def sys_clv(history):
         import fadefav as F
         import mix2 as M2
         import outlier as OL
+        import flowsrc as FS
         acc = {s: [] for s in SYS_CLV}
         for r in sorted(history, key=lambda x: str(x.get("created", ""))):
             c = r.get("clv") or {}
@@ -519,6 +520,7 @@ def sys_clv(history):
                   "ระบบสวนต่อ": (F.for_record(r) or {}).get("m"),
                   "ระบบมิกซ์ V2": M2.for_record(history, r).get("m"),
                   "ตัวจับราคาหลุด": None,                    # ใช้ CLV เทียบราคาปิดกลางของทุกเจ้าแทน (ด้านล่าง)
+                  "1X2 ไม่ยืนยัน → รอง": FS.classify(r).get("m"),
                   "ฐานเทียบ: รอง/ต่ำทุกคู่": dog}
             ox = OL.pick(r)
             oc = OL.close_clv(r, ox) if ox else None
