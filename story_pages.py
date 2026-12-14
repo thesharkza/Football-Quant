@@ -577,7 +577,8 @@ def _hero(m, f, pick, res=None):
                     + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
                     + _mix2_txt(f, pick, mx_m, _lb)
                     + _outlier_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
-                    + _flowsrc_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
+                    + _flowsrc_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb,
+                                   (res or {}).get("flow_st"))
                     + '</div>')
         vote_html = ""
         fst = (res or {}).get("fade_st")
@@ -1514,7 +1515,7 @@ def _mix2_txt(f, pick, mx_m, lb):
         return ""
 
 
-def _flowsrc_txt(rec, lb):
+def _flowsrc_txt(rec, lb, fst=None):
     """บรรทัดเทียบบนการ์ดวิเคราะห์: ที่มาของการไหล (🟢 1X2 ยืนยัน / 🟡 ไม่ยืนยัน) + ไม้ของตัวนับ 1X2 ไม่ยืนยัน"""
     try:
         import flowsrc as _FS
@@ -1522,6 +1523,28 @@ def _flowsrc_txt(rec, lb):
         t = f'<br>ที่มาการไหล: {e(d["text"])}'
         if d.get("m"):
             t += f' → ตัวนับ "1X2 ไม่ยืนยัน" แทง <b>{e(lb(d["m"]))}</b> (ทดสอบ)'
+        U = (fst or {}).get("sub") or {}
+        parts = []
+        for key in _FS.sub_keys(rec):
+            c = U.get(key)
+            if not c or not c["follow"]["walk"]["n"]:
+                continue
+            fo, fa = c["follow"]["walk"], c["fade"]["walk"]
+            if key[0] == "ไม่ขยับ":
+                nm, l1, l2 = "แฮนดิแคปไม่ขยับ", "ทีมต่อ", "ทีมรอง"
+            else:
+                nm = f'{key[0]} · เข้า{key[1]}' + (f' · {key[2]}' if key[2] else " (ทุกความแรง)")
+                l1, l2 = (("ตาม (ทีมต่อ)", "สวน (ทีมรอง)") if key[1] == "ต่อ" else ("ตาม (ทีมรอง)", "สวน (ทีมต่อ)"))
+
+            def pc(x):
+                c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else ""
+                return f'<span class="{c_}">{x["profit"] / x["n"]:+.1%}</span>'
+            parts.append(f'{e(nm)} {fo["n"]} คู่: {e(l1)} {pc(fo)} · {e(l2)} {pc(fa)}')
+        if parts:
+            t += ('<br><span class="s-mut s-xs">ย้อนหลังหมวดนี้ (ROI): ' + " | ".join(parts)
+                  + (" · ช่องเล็ก ผลแกว่งเพราะโชคได้มาก" if any(
+                      (U.get(k) or {}).get("follow", {}).get("walk", {}).get("n", 99) < 30 for k in _FS.sub_keys(rec)[:1]) else "")
+                  + '</span>')
         return t
     except Exception:  # noqa
         return ""

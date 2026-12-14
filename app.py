@@ -571,6 +571,8 @@ def add_fade(res, history):
     try:
         import fadefav as _FF
         res["fade_st"] = _FF.stats(history)
+        import flowsrc as _FS
+        res["flow_st"] = _FS.stats(history)              # ผลย้อนหลังของหมวดย่อย -> ต่อท้ายบรรทัดที่มาการไหลบนการ์ด
     except Exception:  # noqa
         pass
 

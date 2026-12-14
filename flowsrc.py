@@ -105,6 +105,21 @@ def _clv(r, m):
     return v if m == mk else -v if m == q._PAIR4[mk] else None
 
 
+def sub_keys(rec):
+    """หมวดย่อยของคู่นี้ [(1X2, ทิศ, ความแรง), (1X2, ทิศ, None)] · แฮนดิแคปไม่ขยับ -> [("ไม่ขยับ", None, None)] · ไม่มีข้อมูล -> []"""
+    import pricestate as PS
+    try:
+        e_ = (PS.classify(rec) or {}).get("HDP") or {}
+    except Exception:  # noqa
+        return []
+    if not e_.get("lm"):
+        return [("ไม่ขยับ", None, None)]
+    if not e_.get("x12"):
+        return []
+    x_, sd_, bd_ = e_["x12"], e_.get("side"), e_.get("band")
+    return [(x_, sd_, bd_), (x_, sd_, None)]
+
+
 def group_of(d):
     if d["tag"]:
         return d["tag"]
