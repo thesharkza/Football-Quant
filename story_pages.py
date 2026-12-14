@@ -577,7 +577,8 @@ def _hero(m, f, pick, res=None):
                     + (f' · ตัดสินใจสุดท้าย <b>{e(_lb(fm2))}</b>' if fm2 else (" · ตัดสินใจสุดท้าย ข้าม" if fin_ok else ""))
                     + _mix2_txt(f, pick, mx_m, _lb)
                     + _outlier_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
-                    + _flowsrc_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb)
+                    + _flowsrc_txt({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick}, _lb,
+                                   (res or {}).get("flow_st"))
                     + '</div>')
         vote_html = ""
         fst = (res or {}).get("fade_st")
@@ -1514,7 +1515,7 @@ def _mix2_txt(f, pick, mx_m, lb):
         return ""
 
 
-def _flowsrc_txt(rec, lb):
+def _flowsrc_txt(rec, lb, fst=None):
     """บรรทัดเทียบบนการ์ดวิเคราะห์: ที่มาของการไหล (🟢 1X2 ยืนยัน / 🟡 ไม่ยืนยัน) + ไม้ของตัวนับ 1X2 ไม่ยืนยัน"""
     try:
         import flowsrc as _FS
@@ -1522,6 +1523,28 @@ def _flowsrc_txt(rec, lb):
         t = f'<br>ที่มาการไหล: {e(d["text"])}'
         if d.get("m"):
             t += f' → ตัวนับ "1X2 ไม่ยืนยัน" แทง <b>{e(lb(d["m"]))}</b> (ทดสอบ)'
+        U = (fst or {}).get("sub") or {}
+        parts = []
+        for key in _FS.sub_keys(rec):
+            c = U.get(key)
+            if not c or not c["follow"]["walk"]["n"]:
+                continue
+            fo, fa = c["follow"]["walk"], c["fade"]["walk"]
+            if key[0] == "ไม่ขยับ":
+                nm, l1, l2 = "แฮนดิแคปไม่ขยับ", "ทีมต่อ", "ทีมรอง"
+            else:
+                nm = f'{key[0]} · เข้า{key[1]}' + (f' · {key[2]}' if key[2] else " (ทุกความแรง)")
+                l1, l2 = (("ตาม (ทีมต่อ)", "สวน (ทีมรอง)") if key[1] == "ต่อ" else ("ตาม (ทีมรอง)", "สวน (ทีมต่อ)"))
+
+            def pc(x):
+                c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else ""
+                return f'<span class="{c_}">{x["profit"] / x["n"]:+.1%}</span>'
+            parts.append(f'{e(nm)} {fo["n"]} คู่: {e(l1)} {pc(fo)} · {e(l2)} {pc(fa)}')
+        if parts:
+            t += ('<br><span class="s-mut s-xs">ย้อนหลังหมวดนี้ (ROI): ' + " | ".join(parts)
+                  + (" · ช่องเล็ก ผลแกว่งเพราะโชคได้มาก" if any(
+                      (U.get(k) or {}).get("follow", {}).get("walk", {}).get("n", 99) < 30 for k in _FS.sub_keys(rec)[:1]) else "")
+                  + '</span>')
         return t
     except Exception:  # noqa
         return ""
@@ -1571,12 +1594,12 @@ def _fs_cell(x, cl=None):
     if not x or not x["n"]:
         return '<td class="s-mut" style="text-align:right;padding:4px">–</td>'
     c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
-    v = f'{x["profit"]:+.1f}'
+    v = f'{x["profit"]:+.1f} ({x["profit"] / x["n"]:+.1%})'
     v = f"<b>{v}</b>" if x["n"] >= 30 and abs(x["z"]) >= 2 else v
     sm = lambda t: f'<br><span class="s-mut" style="font-size:.78em">{t}</span>'
     cl_ = sm(f"CLV {cl[1] * 100:+.2f}% ({cl[0]})") if cl and cl[0] else ""
     return (f'<td style="text-align:right;white-space:nowrap;padding:4px"><span class="{c_}">{v}</span>'
-            + sm(f'{x["n"]} ไม้ · ROI {x["profit"] / x["n"]:+.1%}') + sm(f'z {x["z"]:+.2f}') + cl_ + '</td>')
+            + sm(f'{x["n"]} ไม้ · z {x["z"]:+.2f}') + cl_ + '</td>')
 
 
 def _fs_sub_cell(c):
@@ -1585,9 +1608,9 @@ def _fs_sub_cell(c):
         return '<td class="s-mut" style="text-align:right;padding:4px">–</td>'
     sm = lambda t: f'<br><span class="s-mut" style="font-size:.78em">{t}</span>'
     c_ = "s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"
-    v = f'{x["profit"]:+.1f}'
+    v = f'{x["profit"]:+.1f} ({x["profit"] / x["n"]:+.1%})'
     v = f"<b>{v}</b>" if x["n"] >= 30 and abs(x["z"]) >= 2 else v
-    fw = sm(f'ใหม่ {f["n"]} · {f["profit"]:+.1f}') if f["n"] else ""
+    fw = sm(f'ใหม่ {f["n"]} · {f["profit"]:+.1f} ({f["profit"] / f["n"]:+.0%})') if f["n"] else ""
     return (f'<td style="text-align:right;white-space:nowrap;padding:4px"><span class="{c_}">{v}</span>'
             + sm(f'{x["n"]} ไม้ · z {x["z"]:+.2f}') + fw + '</td>')
 
@@ -1621,7 +1644,7 @@ def _flowsrc_sub(st, fs_mod):
     tbl = (f'<table style="width:100%;border-collapse:collapse;font-size:.82em">'
            f'<tr><th style="text-align:left;padding:4px">หมวด</th><th style="text-align:right;padding:4px">แทงตาม<br>การไหล</th>'
            f'<th style="text-align:right;padding:4px">แทงสวน<br>การไหล</th></tr>{body}</table>'
-           '<div class="s-note" style="margin-top:6px">ผลย้อนหลังทั้งหมด (1 หน่วยที่ราคากลางตอนวิเคราะห์) · “ใหม่” = ผลจริงตั้งแต่ '
+           '<div class="s-note" style="margin-top:6px">ผลย้อนหลังทั้งหมด (1 หน่วยที่ราคากลางตอนวิเคราะห์) · วงเล็บ = ROI (กำไรต่อเงินที่แทง) · “ใหม่” = ผลจริงตั้งแต่ '
            f'{e(fs_mod.FS_FROM[:10])} · ไหลเข้าต่อ: ตาม = ทีมต่อ สวน = ทีมรอง · ไหลเข้ารอง: ตาม = ทีมรอง สวน = ทีมต่อ · '
            'ความแรงจากแผนที่สถานะราคา · ตัวหนา = ≥ 30 ไม้ และ |z| ≥ 2 · ยิ่งแยกย่อย ช่องยิ่งเล็ก ผลยิ่งแกว่งเพราะโชค '
            '(ดูอย่างเดียว ไม่มีเกณฑ์ผ่าน)</div>')
@@ -1648,7 +1671,7 @@ def _flowsrc_grid(st, fs_mod):
            f'<tr><th style="text-align:left;padding:4px">แทง</th>'
            f'<th style="text-align:right;padding:4px">ผลจริง<br><span class="s-mut" style="font-weight:400">ตั้งแต่ {e(fs_mod.FS_FROM[5:10])}</span></th>'
            f'<th style="text-align:right;padding:4px">ย้อนหลัง<br><span class="s-mut" style="font-weight:400">ทั้งหมด</span></th></tr>{body}</table>'
-           '<div class="s-note" style="margin-top:6px">แทง 1 หน่วยที่ราคากลางตอนวิเคราะห์ · z เทียบคนแทงสุ่ม (หักค่าต๋งแล้ว) · '
+           '<div class="s-note" style="margin-top:6px">แทง 1 หน่วยที่ราคากลางตอนวิเคราะห์ · วงเล็บ = ROI · z เทียบคนแทงสุ่ม (หักค่าต๋งแล้ว) · '
            'ตัวหนา = ≥ 30 ไม้ และ |z| ≥ 2 · ★ = ตัวนับหลักที่มีเกณฑ์ · ช่องอื่นเก็บไว้ดูอย่างเดียว ไม่มีเกณฑ์ผ่าน '
            '(ดูหลายช่องพร้อมกัน บางช่องจะดูดีหรือแย่เพราะโชคได้)</div>')
     out = card("เก็บสถิติทุกกลุ่ม × ทุกทางแทง", tbl, dl=.05)
