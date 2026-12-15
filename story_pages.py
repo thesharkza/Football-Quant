@@ -699,7 +699,7 @@ def _hero(m, f, pick, res=None):
     grade_html = ""
     try:                                               # เกรดจัดอันดับ A/B/C ของคู่นี้ (เหมือนการ์ดจัดอันดับในแท็บบันทึกผล)
         import rank as _R
-        g_ = _R.score({"features": f, "pick": pick, "warns": (res or {}).get("warns") or []})
+        g_ = _R.score({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick, "warns": (res or {}).get("warns") or []})
         t_ = g_["tier"]
         gc_ = {"A": "#3ddc97", "B": "#60a5fa", "C": "#f5b942"}.get(t_, "#a9b4c4")
         what_ = (f' · ไม้ของเกรดนี้ <b>{e(g_["label"])}</b> แทงที่ <b>{e(g_["book"] or "")} @{g_["price"]:.2f}</b>'
