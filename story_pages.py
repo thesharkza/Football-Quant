@@ -1659,11 +1659,33 @@ def _rank_chapter(history, n):
         lines = [(f"ชั้น {t}", tone[t], cols[t]) for t in "ABC" if st["series"][t]]
         ch = card("กำไรสะสมแยกชั้นตามเวลา (1 หน่วย ที่ราคาดีที่สุด)",
                   S.line_chart(lines, [x[0] for x in ev_], ends=(ev_[0][0][:10], ev_[-1][0][:10])))
+    sb = ""
+    for d_, dn, ks in _R.SUB_DIMS:
+        sb += f'<div class="s-xs s-mut" style="margin-top:12px;font-weight:700">{e(dn)}</div>'
+        for k_, kn in ks:
+            x = (st.get("sub") or {}).get((d_, k_))
+            if not x:
+                continue
+            f_, w_, cf, cw = x["fwd"], x["walk"], x["clv_fwd"], x["clv_walk"]
+            fw_txt = (f'<span class="{"s-up" if f_["profit"] > 0 else "s-down" if f_["profit"] < 0 else "s-mut"}">ใหม่ {f_["n"]} ไม้ '
+                      f'{f_["profit"]:+.2f} ({f_["profit"] / f_["n"]:+.1%})</span>'
+                      + (f'<span>CLV {cf[1] * 100:+.2f}% ({cf[0]})</span>' if cf[0] else "")
+                      if f_["n"] else '<span class="s-mut">ใหม่ 0 ไม้</span>')
+            wk_txt = (f'<span class="s-mut">ย้อนหลัง {w_["n"]} ไม้ {w_["profit"]:+.1f} ({w_["profit"] / w_["n"]:+.1%})'
+                      + (f' · CLV {cw[1] * 100:+.2f}% ({cw[0]})' if cw[0] else "") + '</span>') if w_["n"] else ""
+            sb += (f'<div class="s-cmprow" style="margin-top:6px"><div class="nm"><span>{e(kn)}</span>'
+                   f'{chip(str(f_["n"]) + "/" + str(_R.SUB_NEED), "acc" if f_["n"] < _R.SUB_NEED else "ok")}</div>'
+                   f'<div class="pg"><i style="width:{min(f_["n"] / _R.SUB_NEED, 1) * 100:.0f}%;background:#3ddc97"></i></div>'
+                   f'<div class="nums">{fw_txt}</div><div class="nums">{wk_txt}</div></div>')
+    sub_card = card("ตัวนับย่อยในชั้น A (ดูอย่างเดียว · ไม่เปลี่ยนกติกาชั้น)", sb
+                    + f'<div class="s-note" style="margin-top:10px">ย้อนหลังพบสัญญาณหลังเห็นข้อมูล: ราคาหลุด CLV ติดลบมาก · '
+                      f'ระบบหลักเห็นด้วยแล้วผลแย่ลง · ทีมต่อผลอ่อน · ตัดสินกลุ่มย่อยเมื่อมีไม้ใหม่ครบ {_R.SUB_NEED} ไม้ '
+                      f'(ดูทั้งกำไรและ CLV)</div>')
     note = card("ชั้นคืออะไร", '<div class="s-note"><b>A</b> = มีเจ้าราคาหลุด หรือเหตุผล ≥ 2 ข้อชี้ฝั่งเดียวกัน · <b>B</b> = เหตุผล 1 ข้อ '
                 '(1X2 ไม่ยืนยัน / ระบบสวนต่อ) · <b>C</b> = มีแค่ระบบหลัก (กลุ่มเทียบ) · ไม่ใช้อัตราชนะ · '
                 'กติกาชั้นตั้งหลังเห็นข้อมูลย้อนหลัง ตัวเลขย้อนหลังจึงดูดีเกินจริง ตัดสินจากผลไปข้างหน้าเท่านั้น</div>')
     lead = "แต่ละชั้นของการจัดอันดับทำได้จริงแค่ไหน เมื่อนับเฉพาะไม้ใหม่หลังตั้งเกณฑ์"
-    return chapter("st-rank", n, f"บทที่ {n} · จัดอันดับไม้", "ผลไปข้างหน้าแยกชั้น", lead, k + ch + note)
+    return chapter("st-rank", n, f"บทที่ {n} · จัดอันดับไม้", "ผลไปข้างหน้าแยกชั้น", lead, k + ch + sub_card + note)
 
 
 def _dpick_chapter(history, n):
