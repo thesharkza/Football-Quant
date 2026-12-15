@@ -18,6 +18,18 @@ RANK_VER = 1
 # ดูประกอบ: ลำดับถูกไหม (ROI ไปข้างหน้า A ≥ B ≥ C)
 RANK_FROM = "2026-12-15 19:10"
 RANK_NEED = {"A": 100, "B": 150, "C": 150}
+# ตัวนับย่อยในแต่ละชั้น (15 ธ.ค. 2026 ผู้ใช้สั่ง · ดูอย่างเดียว ไม่เปลี่ยนกติกาชั้น):
+# ย้อนหลังชั้น A พบ (หลังเห็นข้อมูล ไม่ใช้ตัดสิน): ราคาหลุด CLV −3.75% · ระบบหลักเห็นด้วย 20 ไม้ +1.0 · ทีมต่อ 23 ไม้ +2.3
+# ตัดสินใจเรื่องกลุ่มย่อยเมื่อกลุ่มนั้นมีไม้ใหม่ครบ 100 ไม้ (ดูทั้งกำไรและ CLV)
+SUB_NEED = 100
+_SIDE = ("side", "ฝั่งที่แทง", (("FAV", "ทีมต่อ"), ("DOG", "ทีมรอง"), ("OU", "สูง/ต่ำ")))
+_MAIN = ("main", "ระบบหลัก", (("agree", "เห็นด้วย (เลือกไม้เดียวกัน)"), ("other", "ไม่เห็นด้วย / ข้าม")))
+SUB_DIMS = {
+    "A": (("reason", "ที่มาของเกรด A", (("price", "มีเจ้าราคาหลุด"), ("flow", "เหตุผลการไหล ≥ 2 ข้อ (ไม่มีราคาหลุด)"))), _MAIN, _SIDE),
+    # B เป็นทีมรองแฮนดิแคปทั้งหมดตามนิยาม (1X2 ไม่ยืนยัน / สวนต่อ) จึงไม่แยกฝั่ง · C ระบบหลักระดับต่ำ = ข้ามเสมอ จึงไม่มี
+    "B": (("reason", "เหตุผลข้อเดียวที่มี", (("unbacked", "1X2 ไม่ยืนยัน"), ("fade", "ระบบสวนต่อ"))), _MAIN),
+    "C": (("lvl", "ระดับความมั่นใจของระบบหลัก", (("สูง", "ระดับสูง"), ("กลาง", "ระดับกลาง"))), _SIDE),
+}
 TIERS = {"A": "หลักฐานราคาแข็ง", "B": "มีเหตุผล 1 ข้อ", "C": "มีแค่ระบบหลัก · ไม่มีหลักฐาน value", "D": "ข้าม"}
 _PRICE_NOMS = ("ตัวจับราคาหลุด",)
 
@@ -59,9 +71,17 @@ def score(rec):
         sup = [r for r in d["rows"] if r["ok"] and r["m"] == p2["m"]]
         ev_n = [r for r in sup if r["sys"] != DP.NO_VALUE]
         strong = any(r["sys"] in _PRICE_NOMS for r in ev_n) or len(ev_n) >= 2
-        out.update(tier="A" if strong else "B", pk=p2, why=[r["sys"] for r in sup])
+        side = q.side_of(f, p2["m"]) if str(p2["m"]).startswith("HDP") else "OU"
+        main = "agree" if any(r["sys"] == DP.NO_VALUE for r in sup) else "other"
+        if strong:
+            rsn = "price" if any(r["sys"] in _PRICE_NOMS for r in ev_n) else "flow"
+        else:
+            rsn = "unbacked" if any(r["sys"] == "1X2 ไม่ยืนยัน" for r in ev_n) else "fade"
+        out.update(tier="A" if strong else "B", pk=p2, why=[r["sys"] for r in sup], sub={"reason": rsn, "main": main, "side": side})
     elif p1:
-        out.update(tier="C", pk=p1, why=[p1["sys"]])
+        out.update(tier="C", pk=p1, why=[p1["sys"]],
+                   sub={"lvl": (rec.get("pick") or {}).get("tier"),
+                        "side": q.side_of(f, p1["m"]) if str(p1["m"]).startswith("HDP") else "OU"})
     else:
         out.update(tier="D", pk=None)
     pk = out.pop("pk")
@@ -94,7 +114,7 @@ def rank(pending, now=None):
 
 
 def stats(history):
-    return q._hist_memo("rank_stats", history, lambda: _calc(history), (RANK_VER, 1))
+    return q._hist_memo("rank_stats", history, lambda: _calc(history), (RANK_VER, 3))
 
 
 def _calc(history):
@@ -102,6 +122,7 @@ def _calc(history):
     import flowsrc as FS
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
     acc = {t: {"walk": [], "fwd": [], "cw": [], "cf": []} for t in "ABC"}
+    sub = {(t_, d_, k_): {"walk": [], "fwd": [], "cw": [], "cf": []} for t_, dims in SUB_DIMS.items() for d_, _, ks in dims for k_, _ in ks}
     series = {t: [] for t in "ABC"}
     skip = {"walk": 0, "fwd": 0}
     for r in rs:
@@ -122,14 +143,15 @@ def _calc(history):
         if not it:
             continue
         v = FS._clv(r, s_["m"])
-        a = acc[t]
-        a["walk"].append(it)
-        if v is not None:
-            a["cw"].append(v)
-        if is_f:
-            a["fwd"].append(it)
+        tgt = [acc[t]] + [sub[k_] for k_ in ((t, d_, (s_.get("sub") or {}).get(d_)) for d_, _, _ in SUB_DIMS.get(t, ())) if k_ in sub]
+        for a in tgt:
+            a["walk"].append(it)
             if v is not None:
-                a["cf"].append(v)
+                a["cw"].append(v)
+            if is_f:
+                a["fwd"].append(it)
+                if v is not None:
+                    a["cf"].append(v)
         series[t].append((str(r.get("created", ""))[:16], q.profit(it[0], it[1])))
 
     def clv(xs):
@@ -149,4 +171,6 @@ def _calc(history):
             verdict[t] = "pass" if (f_["profit"] > 0 and c_[1] is not None and c_[1] > 0) else "fail"
     roi = {t: (by[t]["fwd"]["profit"] / by[t]["fwd"]["n"]) if by[t]["fwd"]["n"] else None for t in "ABC"}
     order = None if any(v is None for v in roi.values()) else (roi["A"] >= roi["B"] >= roi["C"])
-    return {"by": by, "series": series, "skip": skip, "verdict": verdict, "order": order}
+    subs = {k_: {"walk": q._vs_noskill(a["walk"]), "fwd": q._vs_noskill(a["fwd"]),
+                 "clv_walk": clv(a["cw"]), "clv_fwd": clv(a["cf"])} for k_, a in sub.items()}
+    return {"by": by, "series": series, "skip": skip, "verdict": verdict, "order": order, "sub": subs}
