@@ -1257,7 +1257,7 @@ with tab2:
             ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
         try:                                               # จัดอันดับไม้ที่ยังไม่เตะ ดีสุดอยู่บน (15 ธ.ค. 2026)
             import rank as _RK
-            rk_html = SP.rank_cards(_RK.rank(pend_list), ss.get("settle_sel"))
+            rk_html = SP.rank_cards(_RK.rank(pend_list), ss.get("settle_sel"), _RK.stats(store.history))
             with st.expander("🏆 จัดอันดับไม้ที่ยังไม่เตะ (ดีสุดอยู่บน)", expanded=True):
                 try:
                     rk_pick = STORY.mount(rk_html, key="rank", on_act=True)

@@ -1603,6 +1603,54 @@ def _dpick_txt(rec, lb):
         return ""
 
 
+def _rank_chapter(history, n):
+    """บทจัดอันดับไม้: ผลไปข้างหน้าแยกชั้น A/B/C (เกณฑ์ตั้งก่อนเห็นผล)"""
+    import rank as _R
+    st = _R.stats(history)
+    tone = {"A": "#3ddc97", "B": "#60a5fa", "C": "#f5b942"}
+
+    def vd(t):
+        v, x = st["verdict"][t], st["by"][t]["fwd"]
+        return {"pass": ("ผ่านเกณฑ์", "ok"), "fail": ("ไม่ผ่าน", "off")}.get(v, (f'{x["n"]}/{_R.RANK_NEED[t]} ไม้', "acc"))
+    rows = ""
+    for i, t in enumerate("ABC"):
+        b = st["by"][t]
+        f_, w_, cf, cw = b["fwd"], b["walk"], b["clv_fwd"], b["clv_walk"]
+        v_ = vd(t)
+        fw_txt = (f'<span class="{"s-up" if f_["profit"] > 0 else "s-down" if f_["profit"] < 0 else "s-mut"}">ใหม่ {f_["n"]} ไม้ '
+                  f'{f_["profit"]:+.2f} ({f_["profit"] / f_["n"]:+.1%})</span><span>z {f_["z"]:+.2f}</span>'
+                  + (f'<span>CLV {cf[1] * 100:+.2f}% ({cf[0]})</span>' if cf[0] else '<span class="s-mut">ยังไม่มีราคาปิด</span>')
+                  if f_["n"] else '<span class="s-mut">ยังไม่มีไม้ใหม่ที่จบ</span>')
+        wk_txt = (f'<span class="s-mut">ย้อนหลัง {w_["n"]} ไม้ {w_["profit"]:+.1f} ({w_["profit"] / w_["n"]:+.1%})'
+                  + (f' · CLV {cw[1] * 100:+.2f}% ({cw[0]})' if cw[0] else "") + '</span>') if w_["n"] else ""
+        rows += (f'<div class="s-cmprow s-rv" style="--dl:{.05 * i:.2f}s;margin-top:10px">'
+                 f'<div class="nm"><span><b style="color:{tone[t]}">ชั้น {t}</b> · {e(_R.TIERS[t])}</span>{chip(v_[0], v_[1])}</div>'
+                 f'<div class="pg"><i style="width:{min(f_["n"] / _R.RANK_NEED[t], 1) * 100:.0f}%;background:{tone[t]}"></i></div>'
+                 f'<div class="nums">{fw_txt}</div><div class="nums">{wk_txt}</div></div>')
+    od = st["order"]
+    od_txt = ("ยังวัดไม่ได้ (ต้องมีไม้ใหม่ครบทุกชั้น)" if od is None else
+              "ลำดับถูก: ROI ไปข้างหน้า A ≥ B ≥ C" if od else "ลำดับยังไม่ตรง: ROI ไปข้างหน้าไม่ได้เรียง A ≥ B ≥ C")
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ผลไปข้างหน้าแยกชั้น ตั้งแต่ {e(_R.RANK_FROM)} '
+         f'(เกณฑ์: A ครบ {_R.RANK_NEED["A"]} ไม้ · B/C ครบ {_R.RANK_NEED["B"]} ไม้ · กำไรบวก · CLV เฉลี่ยบวก)</span></div>'
+         f'{rows}<div class="s-note" style="margin-top:10px">{e(od_txt)} · ข้ามใหม่ {st["skip"]["fwd"]} คู่ (ย้อนหลัง {st["skip"]["walk"]})</div></div>')
+    ch = ""
+    ev_ = sorted((x[0], t, x[1]) for t in "ABC" for x in st["series"][t])     # เส้นเวลาเดียวกันทุกชั้น
+    if len(ev_) >= 2:
+        run, cols = {t: 0.0 for t in "ABC"}, {t: [] for t in "ABC"}
+        for _, t, v in ev_:
+            run[t] += v
+            for u in "ABC":
+                cols[u].append(round(run[u], 2))
+        lines = [(f"ชั้น {t}", tone[t], cols[t]) for t in "ABC" if st["series"][t]]
+        ch = card("กำไรสะสมแยกชั้นตามเวลา (1 หน่วย ที่ราคาดีที่สุด)",
+                  S.line_chart(lines, [x[0] for x in ev_], ends=(ev_[0][0][:10], ev_[-1][0][:10])))
+    note = card("ชั้นคืออะไร", '<div class="s-note"><b>A</b> = มีเจ้าราคาหลุด หรือเหตุผล ≥ 2 ข้อชี้ฝั่งเดียวกัน · <b>B</b> = เหตุผล 1 ข้อ '
+                '(1X2 ไม่ยืนยัน / ระบบสวนต่อ) · <b>C</b> = มีแค่ระบบหลัก (กลุ่มเทียบ) · ไม่ใช้อัตราชนะ · '
+                'กติกาชั้นตั้งหลังเห็นข้อมูลย้อนหลัง ตัวเลขย้อนหลังจึงดูดีเกินจริง ตัดสินจากผลไปข้างหน้าเท่านั้น</div>')
+    lead = "แต่ละชั้นของการจัดอันดับทำได้จริงแค่ไหน เมื่อนับเฉพาะไม้ใหม่หลังตั้งเกณฑ์"
+    return chapter("st-rank", n, f"บทที่ {n} · จัดอันดับไม้", "ผลไปข้างหน้าแยกชั้น", lead, k + ch + note)
+
+
 def _dpick_chapter(history, n):
     """บทตัดสินไม้ต่อไม้: เงื่อนไขตามตรรกะ + EV · วัดด้วย CLV และกำไรที่ราคาดีที่สุด"""
     import dpick as _DP
@@ -2477,6 +2525,10 @@ def stats_story(state, history, params):
     except Exception:  # noqa
         pass
     try:
+        chs.append(("st-rank", "จัดอันดับ", _rank_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
         chs.append(("st-clvfollow", "ตามผลลัพธ์ตามเรต", _clv_follow_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
@@ -2837,7 +2889,7 @@ def pending_cards(pend, sel):
     return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div><div class="s-pickgrid">{items}</div>')
 
 
-def rank_cards(rows, sel=None):
+def rank_cards(rows, sel=None, rst=None):
     """จัดอันดับไม้ที่ยังไม่เตะ ดีสุดอยู่บน (rank.rank) · แตะการ์ดเพื่อเปิดหน้าต่างคู่นั้น"""
     import rank as _R
     if not rows:
@@ -2860,6 +2912,12 @@ def rank_cards(rows, sel=None):
                   + chip("เตะ " + ko, "off") + '</div></button>')
     note = ('เรียงตามชั้นของเหตุผลก่อน แล้วตาม EV ที่ราคาดีที่สุด · ไม่ใช้อัตราชนะ · ราคาที่อาจอ่านผิดอยู่ท้ายชั้น<br>'
             'ย้อนหลัง (ราคาดีสุด): ชั้น A 163 ไม้ +37.1 · ชั้น B 280 ไม้ +30.7 · ชั้น C 763 ไม้ −19.0 · กติกาชั้นตั้งหลังเห็นข้อมูล ยังต้องรอผลไปข้างหน้า')
+    if rst:
+        fw_ = []
+        for t in "ABC":
+            x = rst["by"][t]["fwd"]
+            fw_.append(f'{t} {x["n"]}/{_R.RANK_NEED[t]} ไม้ {x["profit"]:+.2f}' if x["n"] else f'{t} 0/{_R.RANK_NEED[t]}')
+        note += '<br>ผลไปข้างหน้า: ' + " · ".join(fw_) + ' (รายละเอียดในแท็บสถิติ บทจัดอันดับไม้)'
     return S.plain(f'<div class="s-h s-rv"><span>จัดอันดับไม้ที่ยังไม่เตะ {sum(1 for x in rows if x["tier"] != "D")} ไม้ · ดีสุดอยู่บน</span></div>'
                    f'<div class="s-note s-xs" style="margin:0 0 8px">{note}</div><div class="s-pickgrid">{items}</div>')
 
