@@ -1090,13 +1090,15 @@ def clv_panel(store_, rec, kp=""):
             if pend_:                                  # ราคาปิดที่อ่านได้ดูผิดปกติ -> ยังไม่บันทึก ให้ผู้ใช้ตรวจ/ยืนยัน/กรอกเอง
                 why_ = [x for x in (pend_.get("problem"),) if x]
                 if "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in pend_["source"]:
-                    why_.append("มีเจ้าที่ค่าน้ำดูสลับฝั่ง ระบบไม่ได้สลับให้ แต่ตัดเจ้านั้นออก: " + pend_["source"].split("ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง:")[-1].strip())
-                rows_ = "".join(f"<li>{esc(d['book'])} {d['line']:+.2f} · {d['a']:.2f} / {d['b']:.2f}</li>" for d in pend_["detail"][:10])
+                    why_.append("มีเจ้าที่ค่าน้ำดูสลับฝั่ง (หรืออ่านแถวผิด) ระบบไม่ได้สลับให้ แต่ตัดเจ้านั้นออก: " + pend_["source"].split("ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง:")[-1].strip())
+                hdp_ = mk_.startswith("HDP")
+                fl_ = (lambda v: f"{v:+.2f}") if hdp_ else (lambda v: f"{v:g}")     # สูง/ต่ำ: เส้นไม่มีเครื่องหมาย
+                rows_ = "".join(f"<li>{esc(d['book'])} {fl_(d['line'])} · {d['a']:.2f} / {d['b']:.2f}</li>" for d in pend_["detail"][:10])
                 st.markdown(f'<div class="res lose">ราคาปิดที่อ่านได้ดูผิดปกติ ระบบหยุดไว้ก่อน ยังไม่บันทึก'
                             f'<ul style="margin:8px 0 0;padding-left:18px;font-weight:400">{"".join(f"<li>{esc(w)}</li>" for w in why_)}</ul>'
-                            f'<div style="font-weight:400;margin-top:8px">จะบันทึก: เรตฝั่งที่แทง {pend_["line"]:+.2f} @{pend_["w_mine"]:.2f} / '
+                            f'<div style="font-weight:400;margin-top:8px">จะบันทึก: {"เรตฝั่งที่แทง" if hdp_ else "เส้น"} {fl_(pend_["line"])} @{pend_["w_mine"]:.2f} / '
                             f'อีกฝั่ง {pend_["w_other"]:.2f} · {esc(pend_["source"])} · เจ้าในรูปเห็นเรตนี้ {pend_.get("consensus") or 0} เจ้า</div>'
-                            f'<div style="font-weight:400;margin-top:6px">ที่อ่านได้ (เรตมุม{"เจ้าบ้าน · เจ้าบ้าน/เยือน" if mk_.startswith("HDP") else "เส้น · สูง/ต่ำ"}):</div>'
+                            f'<div style="font-weight:400;margin-top:6px">ที่อ่านได้ (เรตมุม{"เจ้าบ้าน · เจ้าบ้าน/เยือน" if hdp_ else "เส้น · สูง/ต่ำ"}):</div>'
                             f'<ul style="margin:4px 0 0;padding-left:18px;font-weight:400">{rows_}</ul></div>', unsafe_allow_html=True)
                 st.caption("เทียบกับรูปทีละเจ้า: ถ้าถูกต้อง (เช่นทีมต่อสลับข้างจริง/ราคาขยับแรงจริง) กดยืนยัน · ถ้าผิด กดไม่บันทึก แล้วติ๊ก “แก้ตัวเลขเอง”")
                 p1_, p2_ = st.columns(2)
