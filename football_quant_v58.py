@@ -1647,17 +1647,19 @@ CLOSING_PROMPT = """รูปนี้คือตารางราคาบอ
 - แถบสีน้ำเงิน = ราคาเปิด (Opening odds) -> ห้ามใช้
 - แถบสีส้ม = ราคาก่อนเตะ / ราคาปัจจุบัน (Pre-match odds) -> ใช้แถวนี้เท่านั้น
 - แถบสีเขียว (ถ้ามี) = ราคาระหว่างแข่ง (Live / In-play) -> ห้ามใช้ แม้จะเป็นแถวล่างสุด
-ให้อ่านเฉพาะ "แถวแถบสีส้ม" ของทุกเจ้ามือที่เห็นในรูป (ดูจากสีแถบ ไม่ใช่ตำแหน่งบน/ล่าง)
+ให้อ่าน "ทุกแถว" ของทุกเจ้ามือที่เห็นในรูป แล้วระบุสีแถบของแต่ละแถวในช่อง "row" (ดูจากสีแถบ ไม่ใช่ตำแหน่งบน/ล่าง):
+"open" = น้ำเงิน, "pre" = ส้ม, "live" = เขียว · ระบบจะใช้เฉพาะแถว "pre" เอง (ระวังอย่าเอาค่าของแถวน้ำเงินมาใส่เป็นแถวส้ม)
 กติกา:
 1. ห้ามเดา อ่านไม่ชัดให้ข้ามเจ้านั้น ถ้ารูปไม่ใช่ตลาด @MARKET@ ของคู่นี้ ให้ตอบ {"ok":false,"reason":"..."}
-   ชื่อเจ้ามือให้อ่านจากโลโก้ (เช่น GK8, 1XBET, bet365, CrownBet, OLE777) ถ้าชื่อซ้ำหลายแถวให้ต่อท้ายตามลำดับจากบนลงล่าง เช่น "1XBET #1", "1XBET #2"
+   ชื่อเจ้ามือให้อ่านจากโลโก้ (เช่น GK8, 1XBET, bet365, CrownBet, OLE777) ถ้าโลโก้เดียวกันมีหลายกล่องให้ต่อท้ายตามลำดับกล่องจากบนลงล่าง เช่น "1XBET #1", "1XBET #2"
+   (ทุกแถวในกล่องเดียวกันใช้ชื่อเดียวกัน)
 2. แปลงเรตเอเชียนเป็นทศนิยม: 0/0.5 -> 0.25, 0.5/1 -> 0.75, 1/1.5 -> 1.25 ; "-0/0.5" = -0.25
 3. แฮนดิแคป: home_line = เรตของเจ้าบ้านตามที่แสดงในคอลัมน์เจ้าบ้าน (ติดลบ = เจ้าบ้านต่อ, บวก = เจ้าบ้านรอง, 0 = เสมอ)
    home_water/away_water = ค่าน้ำแบบฮ่องกง (เช่น 0.92)
 4. สูง/ต่ำ: line = เส้นประตู (เช่น 2.5, "2.5/3" = 2.75), over_water/under_water = ค่าน้ำฝั่งสูง/ต่ำ
 5. ตอบเป็น JSON ล้วน ไม่มีข้อความอื่น:
-แฮนดิแคป: {"ok":true,"market":"hdp","books":[{"book":"GK8","home_line":-0.5,"home_water":0.99,"away_water":0.93}]}
-สูง/ต่ำ: {"ok":true,"market":"ou","books":[{"book":"GK8","line":2.5,"over_water":0.91,"under_water":1.01}]}"""
+แฮนดิแคป: {"ok":true,"market":"hdp","books":[{"book":"GK8","row":"open","home_line":-0.5,"home_water":1.02,"away_water":0.90},{"book":"GK8","row":"pre","home_line":-0.5,"home_water":0.99,"away_water":0.93}]}
+สูง/ต่ำ: {"ok":true,"market":"ou","books":[{"book":"GK8","row":"open","line":2.5,"over_water":0.86,"under_water":1.06},{"book":"GK8","row":"pre","line":2.5,"over_water":0.91,"under_water":1.01}]}"""
 
 
 def _book_key(name):
@@ -1695,7 +1697,19 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     if not js.get("ok", True):
         raise ValueError("รูปไม่ตรง: " + str(js.get("reason") or "ไม่ใช่ตลาดที่แทงไป"))
     rows, fixed = [], []
-    for b in js.get("books") or []:
+    books_ = js.get("books") or []
+    # 15 ธ.ค. 2026: ให้ Gemini ระบุสีแถบทุกแถว แล้วกรองแถวส้ม (pre) เอง · กันอ่านแถวราคาเปิดมาแทน (เคส 1XBET 3/3.5 1.16/0.79)
+    opens = {}
+    if any(isinstance(b, dict) and b.get("row") for b in books_):
+        for b in books_:
+            if str(b.get("row", "")).lower() == "open":
+                try:
+                    opens[_book_key(b.get("book"))] = tuple(float(b[k]) for k in (("home_line", "home_water", "away_water") if is_hdp
+                                                                                  else ("line", "over_water", "under_water")))
+                except (KeyError, TypeError, ValueError):
+                    pass
+        books_ = [b for b in books_ if str(b.get("row", "")).lower() == "pre"]
+    for b in books_:
         try:
             if is_hdp:
                 L, hw, aw = float(b["home_line"]), float(b["home_water"]), float(b["away_water"])
@@ -1723,7 +1737,11 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
             d0, ds = abs(hw - m1) + abs(aw - m2), abs(aw - m1) + abs(hw - m2)
             if d0 >= 0.25 and ds <= d0 - 0.15:
                 bad.add(i)
-                fixed.append(f"{nm} {L:+.2f} {hw:.2f}/{aw:.2f}")
+                o_ = opens.get(_book_key(nm))
+                same_open = bool(o_) and abs(o_[0] - L) < 1e-9 and abs(o_[1] - hw) < 0.006 and abs(o_[2] - aw) < 0.006
+                fixed.append(f"{nm} {L:+.2f} {hw:.2f}/{aw:.2f}" if is_hdp else f"{nm} {L:g} {hw:.2f}/{aw:.2f}")
+                if same_open:
+                    fixed[-1] += " (ตรงกับราคาเปิดของเจ้านี้ = น่าจะอ่านแถวผิด)"
     if bad and len(bad) < len(rows):
         rows = [r for i, r in enumerate(rows) if i not in bad]
     # 1) ใช้เจ้ามือเดียวกับที่ให้ราคาดีที่สุดตอนวิเคราะห์ (ราคาที่แทงจริง) 2) ไม่พบ -> ค่ากลางของเจ้าส่วนใหญ่
