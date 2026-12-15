@@ -1694,7 +1694,7 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     js = parse_json_reply("".join(pt.get("text", "") for pt in cands[0].get("content", {}).get("parts", []) if not pt.get("thought")))
     if not js.get("ok", True):
         raise ValueError("รูปไม่ตรง: " + str(js.get("reason") or "ไม่ใช่ตลาดที่แทงไป"))
-    rows, fixed = [], []
+    rows, fixed, dropped = [], [], []
     books_ = js.get("books") or []
     # 15 ธ.ค. 2026: ให้ Gemini อ่านทุกแถวของแต่ละกล่องเจ้ามือตามลำดับ แล้วเลือกแถวเองจากตำแหน่ง
     # (AiScore เรียง เปิด/ก่อนเตะ/ระหว่างแข่ง เสมอ · Gemini แยกสีแถบไม่น่าเชื่อถือ: เคส 1XBET 3/3.5 1.16/0.79 = แถวราคาเปิด)
@@ -1729,6 +1729,7 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         # ไม่แก้เครื่องหมายเรตตามราคาตอนวิเคราะห์อีกต่อไป (11 ธ.ค. 2026): ทีมต่อสลับข้างก่อนเตะได้จริง
         # (เช่น Tarun Sangha vs Shastri: ตอนวิเคราะห์เจ้าบ้าน -0.5 → ปิด +0.5 ทุกเจ้า) · ใช้เรตที่เจ้าส่วนใหญ่ในรูปเห็นตรงกันแทน
         if excluded_book(b.get("book", "")):
+            dropped.append(str(b.get("book", "")))
             continue                                               # เจ้าที่ตัดทิ้ง (EXCLUDE_BOOKS)
         rows.append((L, hw, aw, b.get("book", "")))
     if not rows:
@@ -1789,6 +1790,8 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         w_mine, w_other = (hw, aw) if mk == "OU_OVER" else (aw, hw)
     if fixed:
         source += " · ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง: " + ", ".join(fixed)
+    if dropped:
+        source += " · ไม่ใช้เจ้าที่อ่านยาก: " + ", ".join(dict.fromkeys(dropped))
     agree = sum(1 for r in rows if abs(r[0] - line) < 1e-9)      # จำนวนเจ้าในรูปที่อยู่เรตเดียวกับที่ใช้ (ยืนยันว่าเรตนี้อ่านถูก)
     return {"line": out_line, "w_mine": round(w_mine, 3), "w_other": round(w_other, 3), "books": len(same), "source": source,
             "consensus": agree,
