@@ -11,6 +11,9 @@ import blend as B
 FADE_VER = 1
 FADE_FROM = "2026-12-07 10:00"      # นับผลจริงเฉพาะไม้ที่บันทึกตอนวิเคราะห์ตั้งแต่เวลานี้
 FADE_NEED = 150
+FADE_Z = 2.0
+# 15 ธ.ค. 2026 (ผู้ใช้สั่งล่วงหน้า): ตัดสินจาก 150 ไม้แรกเท่านั้น (ไม่ขยายเส้นชัย) · เกณฑ์: กำไรบวก · z ≥ 2 · ราคาไหลไม่ติดลบ
+# ไม่ผ่าน -> หัวการ์ดวิเคราะห์เปลี่ยนเป็น "ไม้ต่อไม้ V2" อัตโนมัติ · ระบบสวนต่อย้ายเป็นบรรทัดเทียบ · เก็บผลต่อแบบดูอย่างเดียว
 REF = {"n": 462, "profit": 31.1, "z": 1.90, "median": 24.1}
 
 
@@ -42,13 +45,13 @@ def _sum(its):
 
 
 def stats(history):
-    return q._hist_memo("fadefav_stats", history, lambda: _calc(history), FADE_VER)
+    return q._hist_memo("fadefav_stats", history, lambda: _calc(history), (FADE_VER, 2))
 
 
 def _calc(history):
     """fwd = ไม้ที่บันทึกตอนวิเคราะห์ตั้งแต่ FADE_FROM (ราคาดีสุด/ราคากลาง) + ระบบอื่นในคู่ชุดเดียวกัน · walk = ย้อนหลังทุกคู่"""
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
-    fb, fm, mix, fin, main, clv, series = [], [], [], [], [], [], []
+    fb, fm, mix, fin, main, clv, series, clv150 = [], [], [], [], [], [], [], []
     wb, wm = [], []
     for r in rs:
         f, p = r.get("features") or {}, r.get("pick") or {}
@@ -77,6 +80,8 @@ def _calc(history):
                         ln = q.clv_lean(r)
                         if ln and m in (p.get("market"), q._PAIR4.get(p.get("market"))):
                             clv.append(ln["clv"] if m == p.get("market") else -ln["clv"])
+                            if len(fb) <= FADE_NEED:
+                                clv150.append(clv[-1])
                 except Exception:  # noqa
                     pass
         bl = p.get("blend")
@@ -106,7 +111,13 @@ def _calc(history):
     for j in range(5):
         seg = wb[j * n // 5:(j + 1) * n // 5]
         per.append(q._vs_noskill(seg)["profit"] if seg else 0.0)
-    return {"fwd": _sum(fb), "fwd_med": _sum(fm), "mix": _sum(mix), "fin": _sum(fin), "main": _sum(main),
+    f150 = _sum(fb[:FADE_NEED])
+    c150 = (sum(clv150) / len(clv150)) if clv150 else None
+    if len(fb) < FADE_NEED:
+        verdict = "pending"
+    else:
+        verdict = "pass" if (f150["profit"] > 0 and f150["z"] >= FADE_Z and (c150 or 0) >= 0) else "fail"
+    return {"verdict": verdict, "f150": f150, "clv150": c150, "fwd": _sum(fb), "fwd_med": _sum(fm), "mix": _sum(mix), "fin": _sum(fin), "main": _sum(main),
             "clv": (sum(clv) / len(clv)) if clv else None, "clv_n": len(clv), "series": series,
             "walk": _sum(wb), "walk_med": _sum(wm), "walk_per": per}
 
