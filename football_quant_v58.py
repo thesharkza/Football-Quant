@@ -6603,7 +6603,20 @@ def sanity_checks(m):
         if _num(ho.get("line")) and _num(hc.get("line")) and abs(ho["line"] - hc["line"]) > 1.0:
             warn.append(f"{nm}: เรตแฮนดิแคปขยับมากผิดปกติ ({ho['line']:+g} → {hc['line']:+g}) โปรดตรวจรูป")
         if _num(ho.get("line")) and _num(hc.get("line")) and ho["line"] * hc["line"] < 0 and min(abs(ho["line"]), abs(hc["line"])) >= 0.25:
-            crit.append(f"{nm}: เรตแฮนดิแคปเปลี่ยนฝั่ง ({ho['line']:+g} → {hc['line']:+g}) มักเกิดจากอ่านเครื่องหมายผิด")
+            # 15 ธ.ค. 2026: ทีมต่อสลับข้างได้จริง (Academico Viseu U23 vs Rio Ave U23: เจ้าบ้าน -0.25 → +0.25 และ 1X2 เจ้าบ้าน 2.42 → 3.17)
+            # ถ้า 1X2 (เจ้านี้ หรือเจ้าอื่นในรูปถ้าเจ้านี้ไม่มี) ยืนยันทีมต่อตอนเปิดและตอนนี้ตรงกับเครื่องหมายเรต -> ไม่ใช่อ่านผิด
+            def _fav12(t_):
+                xs_ = [(bb.get("x12") or {}).get(t_) for bb in ([b] + [bb for bb in books if bb is not b])]
+                for x_ in xs_:
+                    if isinstance(x_, list) and len(x_) == 3 and all(_num(v) and v > 1 for v in x_) and abs(x_[0] - x_[2]) > 0.15:
+                        return "home" if x_[0] < x_[2] else "away"
+                return None
+            fo, fc = _fav12("open"), _fav12("current")
+            real = (fo == ("home" if ho["line"] < 0 else "away")) and (fc == ("home" if hc["line"] < 0 else "away"))
+            if real:
+                warn.append(f"{nm}: ทีมต่อสลับข้างจริง ({ho['line']:+g} → {hc['line']:+g}) ราคา 1X2 ยืนยัน")
+            else:
+                crit.append(f"{nm}: เรตแฮนดิแคปเปลี่ยนฝั่ง ({ho['line']:+g} → {hc['line']:+g}) มักเกิดจากอ่านเครื่องหมายผิด")
     if flips:
         crit.append("เรตแฮนดิแคปขัดกับราคา 1X2 (ทีมต่อคนละฝั่ง) ที่: " + ", ".join(flips) + " -> เครื่องหมาย +/- อาจกลับด้าน หรือสลับเหย้า/เยือน")
     return warn, crit
