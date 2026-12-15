@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1255,6 +1255,20 @@ with tab2:
         pend = {r["id"]: r for r in pend_list}
         if ss.get("settle_sel") not in pend:
             ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
+        try:                                               # จัดอันดับไม้ที่ยังไม่เตะ ดีสุดอยู่บน (15 ธ.ค. 2026)
+            import rank as _RK
+            rk_html = SP.rank_cards(_RK.rank(pend_list), ss.get("settle_sel"))
+            with st.expander("🏆 จัดอันดับไม้ที่ยังไม่เตะ (ดีสุดอยู่บน)", expanded=True):
+                try:
+                    rk_pick = STORY.mount(rk_html, key="rank", on_act=True)
+                except Exception:  # noqa
+                    st.markdown(rk_html, unsafe_allow_html=True)
+                    rk_pick = None
+            if rk_pick and rk_pick in pend:
+                ss["settle_sel"] = rk_pick
+                _dlg_open(rk_pick)
+        except Exception as ex_:  # noqa
+            st.caption(f"จัดอันดับไม่สำเร็จ: {ex_}")
         st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
         cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
         try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
