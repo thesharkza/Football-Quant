@@ -1559,9 +1559,13 @@ def _dpick_txt(rec, lb):
         pk = d["pick"]
         if pk:
             head = (f'<br>🧭 ตัดสินไม้ต่อไม้: <b>{e(lb(pk["m"]))}</b> ที่ <b>{e(pk["book"])} @{pk["price"]:.2f}</b> '
-                    f'(EV {pk["ev"]:+.1%}) · จาก {e(pk["sys"])}')
+                    f'(EV {pk["ev"]:+.1%}) · จาก {e(pk["sys"])}'
+                    + (' · <span class="s-warn">⚠️ ไม่มีหลักฐาน value</span>' if pk["sys"] == _DP.NO_VALUE else ""))
         else:
             head = '<br>🧭 ตัดสินไม้ต่อไม้: <b>ข้าม</b> · ไม่มีระบบไหนเงื่อนไขครบ'
+        p2 = d.get("pick2")
+        head += ('<br>🧭 V2 (ไม่ใช้ระบบหลัก): ' + (f'<b>{e(lb(p2["m"]))}</b> ที่ <b>{e(p2["book"])} @{p2["price"]:.2f}</b> '
+                                                   f'(EV {p2["ev"]:+.1%}) · จาก {e(p2["sys"])}' if p2 else '<b>ข้าม</b>'))
         items = []
         for r in d["rows"]:
             mk = "✅" if r["ok"] else "▫️"
@@ -1623,6 +1627,26 @@ def _dpick_chapter(history, n):
         g1 += card("กำไรสะสมย้อนหลัง · ตัดสินไม้ต่อไม้ (1 หน่วย ที่ราคาดีที่สุด)",
                    S.line_chart([("ไม้ต่อไม้", "#60a5fa", cs)], [f"{x[0]} · {c:+.2f}" for x, c in zip(ser, cs)],
                                 ends=(ser[0][0][:10], ser[-1][0][:10])))
+    V = st["by"]["v2"]
+    f2, c2 = V["fwd"], V["clv_fwd"]
+    d2 = f2["n"] >= _DP.DP_NEED
+    vd2 = (("ผ่านเกณฑ์", "ok") if st["pass2"] else ("ไม่ผ่าน", "off")) if d2 else (f'{f2["n"]}/{_DP.DP_NEED} ไม้', "acc")
+    cv2 = f"{c2[1] * 100:+.2f}%" if c2[0] else "–"
+    cc2 = "s-up" if (c2[1] or 0) > 0 else "s-down" if c2[1] else "s-mut"
+    g1 += (f'<div class="s-card s-rv" style="margin:12px 0"><div class="s-h"><span>V2 · ไม่ใช้ระบบหลัก · ผลจริงตั้งแต่ {e(_DP.DP2_FROM[:16])} '
+           f'(เกณฑ์เดียวกัน)</span>{chip(vd2[0], vd2[1])}</div>'
+           f'<div class="s-cmprow"><div class="pg"><i style="width:{min(f2["n"] / _DP.DP_NEED, 1) * 100:.0f}%"></i></div></div>'
+           f'<div class="s-note" style="margin-top:8px">ระบบหลักไม่ได้เสนอไม้ เพราะไม้จากระบบหลักไม่มีหลักฐาน value แม้เงินไหลเข้า · '
+           f'คิดหลังเห็นผลย้อนหลัง ตัวเลขย้อนหลังจึงดูดีเกินจริง ตัดสินจากผลไปข้างหน้าเท่านั้น</div></div>'
+           f'<div class="s-kpis">{kp("V2 ผลจริง (ไปข้างหน้า)", f2, c2)}{kp("V2 ย้อนหลังทั้งหมด", V["walk"], V["clv_walk"])}'
+           f'<div class="s-kpi"><div class="t">V2 CLV ไปข้างหน้า</div><div class="v {cc2}">{cv2}</div>'
+           f'<div class="d">{c2[0]} ไม้ที่มีราคาปิด' + (f' · t {c2[2]:+.2f}' if c2[2] is not None else "") + '</div></div></div>')
+    s2 = st.get("series2") or []
+    if len(s2) >= 2:
+        cs2 = _cum([x[1] for x in s2])[0]
+        g1 += card("กำไรสะสมย้อนหลัง · V2 ไม่ใช้ระบบหลัก (1 หน่วย ที่ราคาดีที่สุด)",
+                   S.line_chart([("V2", "#3ddc97", cs2)], [f"{x[0]} · {c:+.2f}" for x, c in zip(s2, cs2)],
+                                ends=(s2[0][0][:10], s2[-1][0][:10])))
     g2 = card("เงื่อนไขของแต่ละระบบ (ตรรกะ ไม่ใช่ผลงาน)",
               '<div class="s-note"><b>ตัวจับราคาหลุด</b> = เจ้าให้ราคาดีกว่าราคากลาง (ไม่ใช่ราคาค้าง) · '
               '<b>1X2 ไม่ยืนยัน</b> = แฮนดิแคปขยับโดยไม่มี 1X2 รองรับ → ทีมรอง · '
@@ -2293,6 +2317,15 @@ def _summary_chapter(history, params, n):
                           (f'{f4["w"]}-{f4["l"]} · CLV {c4[1] * 100:+.2f}% ({c4[0]})' if f4["n"] and c4[0] else
                            f'{f4["w"]}-{f4["l"]}' if f4["n"] else "ยังไม่มีไม้ใหม่ที่จบ")
                           + f' · ย้อนหลัง {a4["walk"]["n"]} ไม้ {a4["walk"]["profit"]:+.1f}', f4["n"] / _DP.DP_NEED, tg))
+        a5 = o4["by"]["v2"]
+        f5, c5 = a5["fwd"], a5["clv_fwd"]
+        tg5 = ((chip("ผ่านเกณฑ์", "ok") if o4["pass2"] else chip("ไม่ผ่าน", "off")) if f5["n"] >= _DP.DP_NEED
+               else chip(f'{f5["n"]}/{_DP.DP_NEED} ไม้', "acc"))
+        tiles.append(tile("นับใหม่ · ไม้ต่อไม้ V2 (ไม่ใช้ระบบหลัก)", num(f5["profit"], 2, sign=True),
+                          "s-up" if f5["profit"] > 0 else "s-down" if f5["profit"] < 0 else "",
+                          (f'{f5["w"]}-{f5["l"]} · CLV {c5[1] * 100:+.2f}% ({c5[0]})' if f5["n"] and c5[0] else
+                           f'{f5["w"]}-{f5["l"]}' if f5["n"] else "ยังไม่มีไม้ใหม่ที่จบ")
+                          + f' · ย้อนหลัง {a5["walk"]["n"]} ไม้ {a5["walk"]["profit"]:+.1f}', f5["n"] / _DP.DP_NEED, tg5))
     except Exception:  # noqa
         pass
     cs = q.clv_summary(history)
