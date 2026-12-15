@@ -16,6 +16,11 @@ import football_quant_v58 as q
 DP_VER = 1
 DP_FROM = "2026-12-15 11:00"
 DP_NEED = 150
+# v2 (15 ธ.ค. 2026 ผู้ใช้สั่ง): เหมือน v1 แต่ระบบหลักไม่ได้เสนอไม้ (ไม้จากระบบหลักไม่มีหลักฐาน value แม้เงินไหลเข้า)
+# คิดหลังเห็นว่าระบบหลักติดลบ -> ย้อนหลังดูดีเกินจริง (414 ไม้ +66.7 z 3.65 · CLV −0.64% 156 ไม้) · ตัดสินด้วยผลไปข้างหน้าเท่านั้น
+# เกณฑ์เดียวกับ v1: ครบ 150 ไม้ · CLV เฉลี่ยเป็นบวก · กำไรเป็นบวก
+DP2_FROM = "2026-12-15 11:30"
+NO_VALUE = "ระบบหลัก"
 SOURCES = ("ตัวจับราคาหลุด", "1X2 ไม่ยืนยัน", "ระบบสวนต่อ", "ระบบหลัก")
 
 
@@ -80,25 +85,44 @@ def evaluate(rec):
             add(SOURCES[3], pm, True, "ข้อมูลทีมไม่ขัดกับการไหลที่มีข่าว")
     ok = [r for r in rows if r["ok"] and r["ev"] is not None]
     pk = max(ok, key=lambda r: r["ev"]) if ok else None
-    return {"rows": rows, "pick": pk, "news_side": news_side}
+    ok2 = [r for r in ok if r["sys"] != NO_VALUE]
+    pk2 = max(ok2, key=lambda r: r["ev"]) if ok2 else None
+    return {"rows": rows, "pick": pk, "pick2": pk2, "news_side": news_side}
 
 
 def stats(history):
-    return q._hist_memo("dpick_stats", history, lambda: _calc(history), DP_VER)
+    return q._hist_memo("dpick_stats", history, lambda: _calc(history), (DP_VER, 2))
 
 
 def _calc(history):
     import blend as B
     import flowsrc as FS
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
-    acc = {k: {"walk": [], "fwd": [], "cw": [], "cf": []} for k in ("all",) + SOURCES}
-    series, skip_w, skip_f = [], 0, 0
+    acc = {k: {"walk": [], "fwd": [], "cw": [], "cf": []} for k in ("all", "v2") + SOURCES}
+    series, series2, skip_w, skip_f = [], [], 0, 0
     for r in rs:
         is_f = str(r.get("created", "")) >= DP_FROM
         try:
             ev = evaluate(r)
         except Exception:  # noqa
             continue
+        p2 = ev.get("pick2")
+        if p2:
+            try:
+                it2 = B._item_best(r, p2["m"], q.settle_all(r, *r["score"]))
+            except Exception:  # noqa
+                it2 = None
+            if it2:
+                v2 = FS._clv(r, p2["m"])
+                a = acc["v2"]
+                a["walk"].append(it2)
+                if v2 is not None:
+                    a["cw"].append(v2)
+                if str(r.get("created", "")) >= DP2_FROM:
+                    a["fwd"].append(it2)
+                    if v2 is not None:
+                        a["cf"].append(v2)
+                series2.append((str(r.get("created", ""))[:16], q.profit(it2[0], it2[1])))
         pk = ev["pick"]
         if not pk:
             skip_w += 1
@@ -130,10 +154,11 @@ def _calc(history):
         return (len(xs), m, m / (sd / len(xs) ** .5) if sd > 0 else None)
     out = {k: {"walk": q._vs_noskill(a["walk"]), "fwd": q._vs_noskill(a["fwd"]),
                "clv_walk": clv(a["cw"]), "clv_fwd": clv(a["cf"])} for k, a in acc.items()}
-    fa = out["all"]
-    cf = fa["clv_fwd"]
-    return {"by": out, "series": series, "skip_walk": skip_w, "skip_fwd": skip_f,
-            "pass": fa["fwd"]["n"] >= DP_NEED and cf[1] is not None and cf[1] > 0 and fa["fwd"]["profit"] > 0}
+    def ok_(k):
+        x = out[k]
+        return x["fwd"]["n"] >= DP_NEED and x["clv_fwd"][1] is not None and x["clv_fwd"][1] > 0 and x["fwd"]["profit"] > 0
+    return {"by": out, "series": series, "series2": series2, "skip_walk": skip_w, "skip_fwd": skip_f,
+            "pass": ok_("all"), "pass2": ok_("v2")}
 
 
 _LOADED_AT = __import__("time").time()  # เวลาที่โหลดโมดูลนี้เสร็จ · app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
