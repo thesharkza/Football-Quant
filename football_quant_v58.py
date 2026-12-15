@@ -1643,23 +1643,21 @@ def clv_compute(rec, line, w_mine, w_other):
 
 
 CLOSING_PROMPT = """รูปนี้คือตารางราคาบอลก่อนเตะ (เช่นจาก AiScore) ของคู่ @HOME@ (เจ้าบ้าน) vs @AWAY@ (ทีมเยือน) ตลาด @MARKET@
-แต่ละเจ้ามือ (bookmaker) มี 2 หรือ 3 แถว แยกด้วยสีของแถบแนวตั้งด้านซ้ายของแถว:
-- แถบสีน้ำเงิน = ราคาเปิด (Opening odds) -> ห้ามใช้
-- แถบสีส้ม = ราคาก่อนเตะ / ราคาปัจจุบัน (Pre-match odds) -> ใช้แถวนี้เท่านั้น
-- แถบสีเขียว (ถ้ามี) = ราคาระหว่างแข่ง (Live / In-play) -> ห้ามใช้ แม้จะเป็นแถวล่างสุด
-ให้อ่าน "ทุกแถว" ของทุกเจ้ามือที่เห็นในรูป แล้วระบุสีแถบของแต่ละแถวในช่อง "row" (ดูจากสีแถบ ไม่ใช่ตำแหน่งบน/ล่าง):
-"open" = น้ำเงิน, "pre" = ส้ม, "live" = เขียว · ระบบจะใช้เฉพาะแถว "pre" เอง (ระวังอย่าเอาค่าของแถวน้ำเงินมาใส่เป็นแถวส้ม)
+แต่ละเจ้ามือ (bookmaker) เป็น "กล่อง" ที่มีโลโก้ทางซ้าย และมีราคา 1-3 แถวเรียงจากบนลงล่างเสมอ:
+แถวบน = ราคาเปิด (แถบน้ำเงิน) · แถวกลาง = ราคาก่อนเตะ (แถบส้ม) · แถวล่าง (ถ้ามี) = ราคาระหว่างแข่ง (แถบเขียว)
+ให้อ่าน "ทุกแถว" ของทุกกล่องตามลำดับจากบนลงล่าง ใส่ไว้ใน "rows" ของกล่องนั้น (ห้ามข้ามแถว ห้ามสลับลำดับ ห้ามแยกแถวเป็นกล่องใหม่)
+ระบบจะเลือกแถวที่ใช้เองจากตำแหน่ง
 กติกา:
 1. ห้ามเดา อ่านไม่ชัดให้ข้ามเจ้านั้น ถ้ารูปไม่ใช่ตลาด @MARKET@ ของคู่นี้ ให้ตอบ {"ok":false,"reason":"..."}
    ชื่อเจ้ามือให้อ่านจากโลโก้ (เช่น GK8, 1XBET, bet365, CrownBet, OLE777) ถ้าโลโก้เดียวกันมีหลายกล่องให้ต่อท้ายตามลำดับกล่องจากบนลงล่าง เช่น "1XBET #1", "1XBET #2"
-   (ทุกแถวในกล่องเดียวกันใช้ชื่อเดียวกัน)
+   (นับตามกล่อง ไม่ใช่ตามแถว · กล่องหนึ่งมีได้ถึง 3 แถว)
 2. แปลงเรตเอเชียนเป็นทศนิยม: 0/0.5 -> 0.25, 0.5/1 -> 0.75, 1/1.5 -> 1.25 ; "-0/0.5" = -0.25
 3. แฮนดิแคป: home_line = เรตของเจ้าบ้านตามที่แสดงในคอลัมน์เจ้าบ้าน (ติดลบ = เจ้าบ้านต่อ, บวก = เจ้าบ้านรอง, 0 = เสมอ)
    home_water/away_water = ค่าน้ำแบบฮ่องกง (เช่น 0.92)
 4. สูง/ต่ำ: line = เส้นประตู (เช่น 2.5, "2.5/3" = 2.75), over_water/under_water = ค่าน้ำฝั่งสูง/ต่ำ
 5. ตอบเป็น JSON ล้วน ไม่มีข้อความอื่น:
-แฮนดิแคป: {"ok":true,"market":"hdp","books":[{"book":"GK8","row":"open","home_line":-0.5,"home_water":1.02,"away_water":0.90},{"book":"GK8","row":"pre","home_line":-0.5,"home_water":0.99,"away_water":0.93}]}
-สูง/ต่ำ: {"ok":true,"market":"ou","books":[{"book":"GK8","row":"open","line":2.5,"over_water":0.86,"under_water":1.06},{"book":"GK8","row":"pre","line":2.5,"over_water":0.91,"under_water":1.01}]}"""
+แฮนดิแคป: {"ok":true,"market":"hdp","books":[{"book":"GK8","rows":[{"home_line":-0.5,"home_water":1.02,"away_water":0.90},{"home_line":-0.5,"home_water":0.99,"away_water":0.93}]}]}
+สูง/ต่ำ: {"ok":true,"market":"ou","books":[{"book":"GK8","rows":[{"line":2.5,"over_water":0.86,"under_water":1.06},{"line":2.5,"over_water":0.91,"under_water":1.01},{"line":2.25,"over_water":1.01,"under_water":0.91}]}]}"""
 
 
 def _book_key(name):
@@ -1698,17 +1696,23 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         raise ValueError("รูปไม่ตรง: " + str(js.get("reason") or "ไม่ใช่ตลาดที่แทงไป"))
     rows, fixed = [], []
     books_ = js.get("books") or []
-    # 15 ธ.ค. 2026: ให้ Gemini ระบุสีแถบทุกแถว แล้วกรองแถวส้ม (pre) เอง · กันอ่านแถวราคาเปิดมาแทน (เคส 1XBET 3/3.5 1.16/0.79)
+    # 15 ธ.ค. 2026: ให้ Gemini อ่านทุกแถวของแต่ละกล่องเจ้ามือตามลำดับ แล้วเลือกแถวเองจากตำแหน่ง
+    # (AiScore เรียง เปิด/ก่อนเตะ/ระหว่างแข่ง เสมอ · Gemini แยกสีแถบไม่น่าเชื่อถือ: เคส 1XBET 3/3.5 1.16/0.79 = แถวราคาเปิด)
+    # 2-3 แถว -> แถวที่ 2 (ก่อนเตะ) · 1 แถว -> ไม่รู้ว่าแถวไหน ไม่ใช้ · รูปแบบเก่า (ไม่มี rows) ใช้ตามเดิม
     opens = {}
-    if any(isinstance(b, dict) and b.get("row") for b in books_):
+    if any(isinstance(b, dict) and isinstance(b.get("rows"), list) for b in books_):
+        flat = []
         for b in books_:
-            if str(b.get("row", "")).lower() == "open":
-                try:
-                    opens[_book_key(b.get("book"))] = tuple(float(b[k]) for k in (("home_line", "home_water", "away_water") if is_hdp
-                                                                                  else ("line", "over_water", "under_water")))
-                except (KeyError, TypeError, ValueError):
-                    pass
-        books_ = [b for b in books_ if str(b.get("row", "")).lower() == "pre"]
+            rr = b.get("rows") if isinstance(b, dict) else None
+            if not isinstance(rr, list) or len(rr) < 2 or not all(isinstance(x, dict) for x in rr):
+                continue
+            try:
+                opens[_book_key(b.get("book"))] = tuple(float(rr[0][k]) for k in (("home_line", "home_water", "away_water") if is_hdp
+                                                                                 else ("line", "over_water", "under_water")))
+            except (KeyError, TypeError, ValueError):
+                pass
+            flat.append(dict(rr[1], book=b.get("book", "")))
+        books_ = flat
     for b in books_:
         try:
             if is_hdp:
