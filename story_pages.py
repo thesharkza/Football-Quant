@@ -2837,6 +2837,33 @@ def pending_cards(pend, sel):
     return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div><div class="s-pickgrid">{items}</div>')
 
 
+def rank_cards(rows, sel=None):
+    """จัดอันดับไม้ที่ยังไม่เตะ ดีสุดอยู่บน (rank.rank) · แตะการ์ดเพื่อเปิดหน้าต่างคู่นั้น"""
+    import rank as _R
+    if not rows:
+        return S.plain('<div class="s-empty">ไม่มีคู่ที่รอเตะ · วิเคราะห์หลายคู่แล้วระบบจะจัดอันดับให้ที่นี่</div>')
+    tone = {"A": "ok", "B": "acc", "C": "warn", "D": "off"}
+    items, rk = "", 0
+    for i, s_ in enumerate(rows):
+        r, fe, t = s_["rec"], s_["rec"]["features"], s_["tier"]
+        play = t != "D"
+        rk += 1 if play else 0
+        num_ = f'<span style="display:inline-block;min-width:1.9em;font-weight:900;font-size:1.05rem;color:{"#2dd4bf" if t == "A" else "#a9b4c4"}">#{rk}</span>' if play else '<span class="s-mut">–</span> '
+        pk_ = (f'<b>{e(s_["label"])}</b> · แทงที่ <b>{e(s_["book"] or "")} @{s_["price"]:.2f}</b> · EV {s_["ev"]:+.1%}' if play and s_["price"]
+               else "ข้าม · ไม่มีระบบไหนเงื่อนไขครบ")
+        ko = s_["ko"].strftime("%d/%m %H:%M") if s_["ko"] else "ไม่รู้เวลาเตะ"
+        items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s{";opacity:.55" if not play else ""}" data-act="{e(r["id"])}">'
+                  f'<div class="tm">{num_}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div>'
+                  f'<div class="pk">{pk_}</div><div class="s-chips">{chip(_R.TIERS[t], tone[t])}'
+                  + "".join(chip(w, "off") for w in s_["why"] if play)
+                  + (chip("⚠️ " + s_["flag"], "bad") if s_["flag"] else "")
+                  + chip("เตะ " + ko, "off") + '</div></button>')
+    note = ('เรียงตามชั้นของเหตุผลก่อน แล้วตาม EV ที่ราคาดีที่สุด · ไม่ใช้อัตราชนะ · ราคาที่อาจอ่านผิดอยู่ท้ายชั้น<br>'
+            'ย้อนหลัง (ราคาดีสุด): ชั้น A 163 ไม้ +37.1 · ชั้น B 280 ไม้ +30.7 · ชั้น C 763 ไม้ −19.0 · กติกาชั้นตั้งหลังเห็นข้อมูล ยังต้องรอผลไปข้างหน้า')
+    return S.plain(f'<div class="s-h s-rv"><span>จัดอันดับไม้ที่ยังไม่เตะ {sum(1 for x in rows if x["tier"] != "D")} ไม้ · ดีสุดอยู่บน</span></div>'
+                   f'<div class="s-note s-xs" style="margin:0 0 8px">{note}</div><div class="s-pickgrid">{items}</div>')
+
+
 def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes):
     k = "w" if r > 0 else "l" if r < 0 else "p"
     word = q.result_word(r)
