@@ -573,6 +573,8 @@ def add_fade(res, history):
         res["fade_st"] = _FF.stats(history)
         import flowsrc as _FS
         res["flow_st"] = _FS.stats(history)              # ผลย้อนหลังของหมวดย่อย -> ต่อท้ายบรรทัดที่มาการไหลบนการ์ด
+        import dpick as _DP
+        res["dp_st"] = _DP.stats(history)                # ระบบสวนต่อไม่ผ่าน -> หัวการ์ดใช้ไม้ต่อไม้ V2
     except Exception:  # noqa
         pass
 

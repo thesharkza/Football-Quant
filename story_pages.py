@@ -601,6 +601,31 @@ def _hero(m, f, pick, res=None):
                     f'ผลตอบแทนคาดหมาย <b>{bp2["ev_best"]:+.1%}</b> (ที่ราคากลาง {bp2["ev_med"]:+.1%})</div>')
         else:
             best = ""
+        if (fst or {}).get("verdict") == "fail":            # ระบบสวนต่อครบ 150 ไม้แล้วไม่ผ่าน -> หัวการ์ดเป็นไม้ต่อไม้ V2 (ผู้ใช้สั่งล่วงหน้า 15 ธ.ค.)
+            import dpick as _DP
+            dv = _DP.evaluate({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick})
+            p2 = dv.get("pick2")
+            head_k = "🧭 ไม้ต่อไม้ V2 · ไม่ใช้ระบบหลัก (ทดสอบ)"
+            head_lb = _lb(p2["m"]) if p2 else "ข้ามคู่นี้"
+            cls_ = "" if p2 else "skip"
+            f150 = fst.get("f150") or fst["fwd"]
+            sys_line = sys_line.replace(
+                '<div class="s-sysline">',
+                '<div class="s-sysline"><span class="s-mut">' + (f'จาก {e(p2["sys"])} · ' if p2 else "ไม่มีระบบไหนเงื่อนไขครบ · ")
+                + f'ระบบสวนต่อครบ {_FF.FADE_NEED} ไม้แล้วไม่ผ่าน ({f150["profit"]:+.1f} · z {f150["z"]:+.2f}) จึงย้ายลงเป็นบรรทัดเทียบ</span><br>'
+                + f'ระบบสวนต่อ (ไม่ผ่าน) {"<b>" + e(_lb(fd_m)) + "</b>" if fd_m else "ข้าม"} · ', 1)
+            dst = (res or {}).get("dp_st")
+            if dst:
+                v2 = dst["by"]["v2"]
+                fw2, wk2 = v2["fwd"], v2["walk"]
+                side_stat = (f'<div class="s-statline"{tipattr("ผลจริงของไม้ต่อไม้ V2 (ราคาดีที่สุด)")}>'
+                             f'<div class="v {"s-up" if fw2["profit"] > 0 else "s-down" if fw2["profit"] < 0 else "s-mut"}">{fw2["profit"]:+.1f}</div>'
+                             f'<div class="t">ผลจริง {fw2["n"]}/{_DP.DP_NEED} ไม้ {fw2["w"]}-{fw2["l"]}</div></div>')
+                stats = (f'<div class="s-statline"{tipattr("ย้อนหลัง (คิดหลังเห็นผล ดูดีเกินจริง)")}>'
+                         f'<div class="v {"s-up" if wk2["profit"] > 0 else "s-down"}">{wk2["profit"]:+.1f}</div>'
+                         f'<div class="t">ย้อนหลัง {wk2["n"]} ไม้</div></div>')
+            best = (f'<div class="best">แทงที่ <b>{e(p2["book"])} @{p2["price"]:.2f}</b> (ราคาดีที่สุด) · '
+                    f'ผลตอบแทนคาดหมาย <b>{p2["ev"]:+.1%}</b></div>') if p2 else ""
     except Exception:  # noqa
         pass
     pr_ = pick.get("probe")
@@ -1475,10 +1500,11 @@ def _fade_chapter(history, n):
     med_d = f' · ที่ราคากลาง {st["fwd_med"]["profit"]:+.2f}' if st["fwd_med"]["n"] else ""
     prog = min(fw["n"] / _FF.FADE_NEED, 1.0)
     passed = fw["n"] >= _FF.FADE_NEED
-    verdict = ("ครบแล้ว · " + ("ผ่านเกณฑ์" if fw["profit"] > 0 and fw["z"] >= 2 and (st["clv"] or 0) >= 0
-                               else "ไม่ผ่าน (z < 1 = หยุด)" if fw["z"] < 1 else "ก้ำกึ่ง = ไม่ผ่าน")) if passed else f'{fw["n"]}/{_FF.FADE_NEED} ไม้'
+    vd_ = st.get("verdict")
+    verdict = ("ครบแล้ว · " + ("ผ่านเกณฑ์" if vd_ == "pass" else "ไม่ผ่าน → หัวการ์ดเปลี่ยนเป็นไม้ต่อไม้ V2 · เก็บผลต่อแบบดูอย่างเดียว")
+               ) if passed else f'{fw["n"]}/{_FF.FADE_NEED} ไม้'
     k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>ความคืบหน้า (เกณฑ์: กำไรบวก · z ≥ 2 · ราคาไหลไม่ติดลบ)</span>'
-         f'{chip(verdict, "ok" if passed and fw["z"] >= 2 else "acc")}</div>'
+         f'{chip(verdict, "ok" if vd_ == "pass" else "off" if vd_ == "fail" else "acc")}</div>'
          f'<div class="s-cmprow"><div class="pg"><i style="width:{prog * 100:.0f}%"></i></div></div></div>'
          f'<div class="s-kpis">{kp("ระบบสวนต่อ @ราคาดีสุด", fw, med_d + clv_d)}{kp("ระบบมิกซ์ (คู่ชุดเดียวกัน)", st["mix"])}'
          f'{kp("ตัดสินใจสุดท้าย (คู่ชุดเดียวกัน)", st["fin"])}{kp("ระบบหลัก ไม่ข้าม (คู่ชุดเดียวกัน)", st["main"])}</div>')
