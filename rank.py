@@ -11,6 +11,13 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
+RANK_VER = 1
+# ตัวนับผลไปข้างหน้าแต่ละชั้น (15 ธ.ค. 2026 ผู้ใช้สั่ง · เกณฑ์ตั้งก่อนเห็นผลไปข้างหน้า ห้ามเลื่อน):
+# ผ่าน = ครบจำนวนไม้ · กำไรเป็นบวก (1 หน่วย ที่ราคาดีที่สุด) · CLV เฉลี่ยเป็นบวก
+# ชั้น A เกิดน้อย (~9% ของคู่) จึงใช้ 100 ไม้ · B/C 150 ไม้ · C คือกลุ่มเทียบ (คาดว่าไม่ผ่าน)
+# ดูประกอบ: ลำดับถูกไหม (ROI ไปข้างหน้า A ≥ B ≥ C)
+RANK_FROM = "2026-12-15 19:10"
+RANK_NEED = {"A": 100, "B": 150, "C": 150}
 TIERS = {"A": "หลักฐานราคาแข็ง", "B": "มีเหตุผล 1 ข้อ", "C": "มีแค่ระบบหลัก · ไม่มีหลักฐาน value", "D": "ข้าม"}
 _PRICE_NOMS = ("ตัวจับราคาหลุด",)
 
@@ -84,3 +91,62 @@ def rank(pending, now=None):
     rows.sort(key=lambda s: (s["tier"], s["flag"] is not None, -(s["ev"] if s["ev"] is not None else -9),
                              s["ko"] or datetime.max))
     return rows
+
+
+def stats(history):
+    return q._hist_memo("rank_stats", history, lambda: _calc(history), (RANK_VER, 1))
+
+
+def _calc(history):
+    import blend as B
+    import flowsrc as FS
+    rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
+    acc = {t: {"walk": [], "fwd": [], "cw": [], "cf": []} for t in "ABC"}
+    series = {t: [] for t in "ABC"}
+    skip = {"walk": 0, "fwd": 0}
+    for r in rs:
+        is_f = str(r.get("created", "")) >= RANK_FROM
+        try:
+            s_ = score(r)
+        except Exception:  # noqa
+            continue
+        t = s_["tier"]
+        if t == "D" or not s_["m"]:
+            skip["walk"] += 1
+            skip["fwd"] += is_f
+            continue
+        try:
+            it = B._item_best(r, s_["m"], q.settle_all(r, *r["score"]))
+        except Exception:  # noqa
+            it = None
+        if not it:
+            continue
+        v = FS._clv(r, s_["m"])
+        a = acc[t]
+        a["walk"].append(it)
+        if v is not None:
+            a["cw"].append(v)
+        if is_f:
+            a["fwd"].append(it)
+            if v is not None:
+                a["cf"].append(v)
+        series[t].append((str(r.get("created", ""))[:16], q.profit(it[0], it[1])))
+
+    def clv(xs):
+        if not xs:
+            return (0, None, None)
+        m = sum(xs) / len(xs)
+        sd = (sum((x - m) ** 2 for x in xs) / len(xs)) ** .5
+        return (len(xs), m, m / (sd / len(xs) ** .5) if sd > 0 else None)
+    by = {t: {"walk": q._vs_noskill(a["walk"]), "fwd": q._vs_noskill(a["fwd"]),
+              "clv_walk": clv(a["cw"]), "clv_fwd": clv(a["cf"])} for t, a in acc.items()}
+    verdict = {}
+    for t, x in by.items():
+        f_, c_ = x["fwd"], x["clv_fwd"]
+        if f_["n"] < RANK_NEED[t]:
+            verdict[t] = "pending"
+        else:
+            verdict[t] = "pass" if (f_["profit"] > 0 and c_[1] is not None and c_[1] > 0) else "fail"
+    roi = {t: (by[t]["fwd"]["profit"] / by[t]["fwd"]["n"]) if by[t]["fwd"]["n"] else None for t in "ABC"}
+    order = None if any(v is None for v in roi.values()) else (roi["A"] >= roi["B"] >= roi["C"])
+    return {"by": by, "series": series, "skip": skip, "verdict": verdict, "order": order}
