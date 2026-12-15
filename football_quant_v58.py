@@ -1728,6 +1728,8 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
             continue
         # ไม่แก้เครื่องหมายเรตตามราคาตอนวิเคราะห์อีกต่อไป (11 ธ.ค. 2026): ทีมต่อสลับข้างก่อนเตะได้จริง
         # (เช่น Tarun Sangha vs Shastri: ตอนวิเคราะห์เจ้าบ้าน -0.5 → ปิด +0.5 ทุกเจ้า) · ใช้เรตที่เจ้าส่วนใหญ่ในรูปเห็นตรงกันแทน
+        if excluded_book(b.get("book", "")):
+            continue                                               # เจ้าที่ตัดทิ้ง (EXCLUDE_BOOKS)
         rows.append((L, hw, aw, b.get("book", "")))
     if not rows:
         raise ValueError("อ่านราคาจากรูปไม่ได้ ลองแคปให้เห็นตารางชัด ๆ หรือกรอกเอง")
@@ -7381,9 +7383,37 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+# เจ้ามือที่ตัดทิ้งตั้งแต่นำเข้า (15 ธ.ค. 2026 ผู้ใช้สั่ง: เจ้าไหนอ่านยากให้ตัดทิ้ง) · (ชื่อฐาน, กล่องที่ / None = ทุกกล่อง)
+# 1XBET #2: ค่าต๋งสูง ทำให้ขึ้นเตือนแดงในครึ่งหนึ่งของทุกคู่ (1,360 ครั้ง) · ราคาดีสุดแค่ 3% · ทำให้อ่านแถวสับสน
+# CrownBet: ค่าต๋งสูง/เรตแปลก เตือนแดง 1,188 ครั้ง · ราคาดีสุดแค่ 6% · ราคาหลุดจากเจ้านี้ 22 ไม้ +0.2 CLV −7.1%
+# เก็บ 1XBET #1 ไว้ (ราคาดีสุด 34% · ราคาหลุด 59 ไม้ +25.7)
+EXCLUDE_BOOKS = (("1xbet", 2), ("crownbet", None))
+
+
+def excluded_book(name):
+    try:
+        base, idx = _book_key(name)
+    except Exception:  # noqa
+        return False
+    return any(base == b and (i is None or idx == i) for b, i in EXCLUDE_BOOKS)
+
+
+def drop_excluded_books(m):
+    """ตัดเจ้าที่อ่านยากออกจาก m["books"] (เหลืออย่างน้อย 2 เจ้า) -> ข้อความ/None"""
+    books = [b for b in (m.get("books") or []) if isinstance(b, dict)]
+    keep = [b for b in books if not excluded_book(b.get("name"))]
+    if len(keep) == len(books) or len(keep) < 2:
+        return None
+    m["books"] = keep
+    return "ตัดเจ้าที่อ่านยากออก (ไม่ใช้คำนวณ): " + ", ".join(str(b.get("name", "?")) for b in books if b not in keep)
+
+
 def validate_match(m):
     """ตรวจ/แก้ข้อมูลที่สกัดได้ คืน (m, warnings) หรือ raise ValueError ถ้าขาดข้อมูลหลัก"""
     w = list(m.get("warnings") or [])
+    dx = drop_excluded_books(m)
+    if dx:
+        w.append(dx)
     sw, sc_ = sanity_checks(m)
     w += sw
     m["critical"] = sc_
