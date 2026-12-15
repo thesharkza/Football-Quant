@@ -696,8 +696,23 @@ def _hero(m, f, pick, res=None):
             + (("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in soft_flags) + "</div>") if soft_flags else "")
             + extra)
     n_more = more.count('class="s-al') + more.count("<li") + more.count('class="sc"')
+    grade_html = ""
+    try:                                               # เกรดจัดอันดับ A/B/C ของคู่นี้ (เหมือนการ์ดจัดอันดับในแท็บบันทึกผล)
+        import rank as _R
+        g_ = _R.score({"features": f, "pick": pick, "warns": (res or {}).get("warns") or []})
+        t_ = g_["tier"]
+        gc_ = {"A": "#3ddc97", "B": "#60a5fa", "C": "#f5b942"}.get(t_, "#a9b4c4")
+        what_ = (f' · ไม้ของเกรดนี้ <b>{e(g_["label"])}</b> แทงที่ <b>{e(g_["book"] or "")} @{g_["price"]:.2f}</b>'
+                 if t_ != "D" and g_["price"] else "")
+        grade_html = (f'<div style="margin:10px 0 2px;font-size:.88rem;line-height:1.6">'
+                      f'<span style="display:inline-block;margin-right:6px;padding:0 9px;border-radius:7px;font-weight:900;'
+                      f'color:#0b0f14;background:{gc_}">{"เกรด " + t_ if t_ != "D" else "ข้าม"}</span>'
+                      f'{e(_R.TIERS[t_]) if t_ != "D" else "ไม่มีระบบไหนเงื่อนไขครบ"}{what_}'
+                      + (f' · <span class="s-warn">⚠️ {e(g_["flag"])}</span>' if g_["flag"] else "") + '</div>')
+    except Exception:  # noqa
+        grade_html = ""
     pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s"><div class="k">{e(head_k)}</div>'
-          f'<div class="lb">{e(head_lb)}</div>{vote_html}{sys_line}'
+          f'<div class="lb">{e(head_lb)}</div>{grade_html}{vote_html}{sys_line}'
           f'<div class="row">{side_stat}{stats}</div>'
           f'{neg_band}{_alert_box(red_, [], top=3) if red_ else ""}'
           f'{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in bad_flags) + "</div>") if bad_flags else ""}'
@@ -2875,11 +2890,28 @@ def pending_cards(pend, sel):
     if not pend:
         return S.plain('<div class="s-empty">ยังไม่มีสัญญาณที่รอผล — วิเคราะห์ในแท็บแรกโดยเปิด “บันทึกสัญญาณลงประวัติ”</div>')
     items = ""
+    try:
+        import rank as _R
+    except Exception:  # noqa
+        _R = None
     for i, r in enumerate(pend):
         fe, pk = r["features"], r["pick"]
         tier = pk.get("tier", "")
+        gb, gl = "", ""
+        try:                                           # เกรดจัดอันดับ A/B/C (เหมือนกล่องจัดอันดับ)
+            g_ = _R.score(r) if _R else None
+            t_ = g_["tier"] if g_ else None
+            if g_ and t_ != "D" and g_["m"] and (g_["m"] != pk.get("market") or pk.get("skip")):
+                gl = (f'<div class="s-xs" style="margin:-4px 0 8px;color:#a9b4c4">ไม้ของเกรด: <b>{e(g_["label"])}</b>'
+                      + (f' · แทงที่ {e(g_["book"] or "")} @{g_["price"]:.2f}' if g_["price"] else "") + '</div>')
+            if t_:
+                gc_ = {"A": "#3ddc97", "B": "#60a5fa", "C": "#f5b942"}.get(t_, "#a9b4c4")
+                gb = (f'<span style="display:inline-block;margin-right:8px;padding:0 7px;border-radius:7px;font-weight:900;font-size:.85rem;'
+                      f'color:#0b0f14;background:{gc_}">{t_ if t_ != "D" else "ข้าม"}</span>')
+        except Exception:  # noqa
+            gb = ""
         items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s" data-act="{e(r["id"])}">'
-                  f'<div class="tm">{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>'
+                  f'<div class="tm">{gb}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>{gl}'
                   f'<div class="s-chips">{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
                   f'{chip("ข้าม", "warn") if pk.get("skip") else ""}'
                   + ((chip("มีราคาปิดแล้ว", "ok") if r.get("clv") else chip("ยังไม่มีราคาปิด", "warn"))
