@@ -1735,8 +1735,11 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     # -> ตัดเจ้านั้นออกจากการคำนวณ และหยุดให้ผู้ใช้ตรวจก่อนบันทึก
     bad = set()
     for i, (L, hw, aw, nm) in enumerate(rows):
-        oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9]
-        if len(oth) >= 2:
+        # เทียบกับเจ้าอื่นจริง ๆ อย่างน้อย 2 เจ้า (15 ธ.ค. 2026: 1XBET #1/#2 = เจ้าเดียวกัน ค่าน้ำแนวเดียวกัน
+        # เคย Genoa U20: CrownBet -0.75 0.86/0.98 ถูกตัดเพราะเทียบกับ 1XBET สองกล่องที่ให้ 1.07/0.86, 1.00/0.80)
+        own = _book_key(nm)[0]
+        oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9 and _book_key(r[3])[0] != own]
+        if len({_book_key(r[3])[0] for r in oth}) >= 2:
             m1, m2 = _st.median([r[1] for r in oth]), _st.median([r[2] for r in oth])
             d0, ds = abs(hw - m1) + abs(aw - m2), abs(aw - m1) + abs(hw - m2)
             if d0 >= 0.25 and ds <= d0 - 0.15:
@@ -1759,7 +1762,19 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         line, hw, aw = hit[0], hit[1], hit[2]
         same, source = [hit], f"เจ้าเดิม {hit[3]}"
     else:
-        line = _st.median_low([r[0] for r in rows])                # เรตที่เจ้าส่วนใหญ่ใช้
+        # เรตที่เจ้า (ไม่ซ้ำ) ใช้มากที่สุด · เสมอกัน -> ใกล้เรตตอนวิเคราะห์ · ไม่มีเรตตอนวิเคราะห์ -> ค่ากลางล่าง (เดิม)
+        # (15 ธ.ค. 2026: เดิมใช้ค่ากลางล่างของทุกแถว ตลาดแยก 2 เรตแล้วเอียงไปเรตติดลบกว่าเสมอ และ 1XBET สองกล่องนับซ้ำ)
+        cnt = {}
+        for r in rows:
+            cnt.setdefault(round(r[0] * 4) / 4, set()).add(_book_key(r[3])[0])
+        top = max(len(v) for v in cnt.values())
+        cands = sorted(k for k, v in cnt.items() if len(v) == top)
+        try:
+            l0 = float(f["line_c"] if is_hdp else f["ou_c"])
+        except (KeyError, TypeError, ValueError):
+            l0 = None
+        line = (min(cands, key=lambda k: (abs(k - l0), k)) if l0 is not None
+                else _st.median_low([r[0] for r in rows if round(r[0] * 4) / 4 in cands]))
         same = [r for r in rows if abs(r[0] - line) < 1e-6]
         hw, aw = _st.median([r[1] for r in same]), _st.median([r[2] for r in same])
         source = (f"ไม่พบ {want} ในรูป · ใช้ค่ากลาง {len(same)} เจ้า" if want else f"ค่ากลาง {len(same)} เจ้า")
