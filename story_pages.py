@@ -711,8 +711,22 @@ def _hero(m, f, pick, res=None):
                       + (f' · <span class="s-warn">⚠️ {e(g_["flag"])}</span>' if g_["flag"] else "") + '</div>')
     except Exception:  # noqa
         grade_html = ""
+    reg_html = ""
+    try:                                               # ตัวแยกสถานการณ์ราคา: คู่นี้อยู่ช่องไหน ใช้ระบบไหน
+        import regime as _G
+        rr_ = {"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick, "warns": (res or {}).get("warns") or []}
+        c_ = _G.classify(rr_)
+        nm_, sy_, why_ = _G.REGIMES[c_["k"]]
+        bet_ = (f' → <b>{e(_G.label(rr_, c_))}</b> แทงที่ <b>{e(c_["book"] or "")} @{c_["price"]:.2f}</b>'
+                if c_["m"] and c_["price"] else ' → <b>ข้าม</b>')
+        reg_html = (f'<div style="margin:6px 0 2px;font-size:.88rem;line-height:1.6">'
+                    f'<span style="display:inline-block;margin-right:6px;padding:0 9px;border-radius:7px;font-weight:900;'
+                    f'border:1px solid #60a5fa;color:#93c5fd">ช่อง {_G.NUM[c_["k"]]}</span>'
+                    f'{e(nm_)} · ระบบ: {e(sy_)}{bet_}<div class="s-xs s-mut">{e(why_)} · ทดสอบ</div></div>')
+    except Exception:  # noqa
+        reg_html = ""
     pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s"><div class="k">{e(head_k)}</div>'
-          f'<div class="lb">{e(head_lb)}</div>{grade_html}{vote_html}{sys_line}'
+          f'<div class="lb">{e(head_lb)}</div>{grade_html}{reg_html}{vote_html}{sys_line}'
           f'<div class="row">{side_stat}{stats}</div>'
           f'{neg_band}{_alert_box(red_, [], top=3) if red_ else ""}'
           f'{("<div class=s-chips style=margin-top:12px>" + "".join(chip(t, k) for t, k in bad_flags) + "</div>") if bad_flags else ""}'
@@ -1616,6 +1630,63 @@ def _dpick_txt(rec, lb):
         return head + '<br><span class="s-mut s-xs">' + "<br>".join(items) + '<br>ทดสอบ · ไม่เปลี่ยนไม้ของระบบใด</span>'
     except Exception:  # noqa
         return ""
+
+
+def _regime_chapter(history, n):
+    """บทตัวแยกสถานการณ์ราคา: 1 คู่ = 1 ช่อง = 1 ระบบ · ผลไปข้างหน้าแยกช่อง"""
+    import regime as _G
+    st = _G.stats(history)
+    by, cnt = st["by"], st["count"]
+
+    def line_(x, cl):
+        if not x["n"]:
+            return '<span class="s-mut">ยังไม่มีไม้ที่จบ</span>'
+        return (f'<span class="{"s-up" if x["profit"] > 0 else "s-down" if x["profit"] < 0 else "s-mut"}">{x["n"]} ไม้ '
+                f'{x["profit"]:+.2f} ({x["profit"] / x["n"]:+.1%})</span><span>z {x["z"]:+.2f}</span>'
+                + (f'<span>CLV {cl[1] * 100:+.2f}% ({cl[0]})</span>' if cl[0] else ""))
+
+    def vd(k):
+        v, x = st["verdict"].get(k), by[k]["fwd"]
+        return {"pass": ("ผ่านเกณฑ์", "ok"), "fail": ("ไม่ผ่าน", "off")}.get(v, (f'{x["n"]}/{_G.REG_NEED[k]} ไม้', "acc"))
+    A = by["all"]
+    va = vd("all")
+    k = (f'<div class="s-card s-rv" style="margin-bottom:12px"><div class="s-h"><span>รวมทุกช่องที่แทง · ผลจริงตั้งแต่ {e(_G.REG_FROM)} '
+         f'(เกณฑ์: ครบ {_G.REG_NEED["all"]} ไม้ · กำไรบวก · CLV เฉลี่ยบวก)</span>{chip(va[0], va[1])}</div>'
+         f'<div class="s-cmprow"><div class="pg"><i style="width:{min(A["fwd"]["n"] / _G.REG_NEED["all"], 1) * 100:.0f}%"></i></div>'
+         f'<div class="nums">ใหม่: {line_(A["fwd"], A["clv_fwd"])}</div>'
+         f'<div class="nums"><span class="s-mut">ย้อนหลัง:</span> {line_(A["walk"], A["clv_walk"])}</div></div></div>')
+    rows = ""
+    for i, (rk, (nm, sy, why)) in enumerate(_G.REGIMES.items()):
+        c_ = cnt[rk]
+        if rk in _G.BET:
+            b = by[rk]
+            v_ = vd(rk)
+            body = (f'<div class="pg"><i style="width:{min(b["fwd"]["n"] / _G.REG_NEED[rk], 1) * 100:.0f}%"></i></div>'
+                    f'<div class="nums">ใหม่: {line_(b["fwd"], b["clv_fwd"])}</div>'
+                    f'<div class="nums"><span class="s-mut">ย้อนหลัง:</span> {line_(b["walk"], b["clv_walk"])}</div>')
+            tag_ = chip(v_[0], v_[1])
+        else:
+            sh = [("ถ้าตามการไหล", "3_follow"), ("ถ้าใช้ระบบหลัก", "3_main")] if rk == "3" else [("ถ้าใช้ระบบหลัก", "5_main")]
+            body = "".join(f'<div class="nums"><span class="s-mut">{e(t)} (ดูอย่างเดียว) ใหม่:</span> {line_(by[x]["fwd"], by[x]["clv_fwd"])}</div>'
+                           f'<div class="nums"><span class="s-mut">{e(t)} ย้อนหลัง:</span> {line_(by[x]["walk"], by[x]["clv_walk"])}</div>'
+                           for t, x in sh)
+            tag_ = chip("ข้าม", "off")
+        rows += (f'<div class="s-cmprow s-rv" style="--dl:{.04 * i:.2f}s;margin-top:10px"><div class="nm">'
+                 f'<span><b>ช่อง {_G.NUM[rk]}</b> {e(nm)} → <b>{e(sy)}</b></span>{tag_}</div>'
+                 f'<div class="s-xs s-mut" style="margin:2px 0 4px">{e(why)} · คู่ที่เข้าช่องนี้: ใหม่ {c_["fwd"]} · ย้อนหลัง {c_["walk"]}</div>'
+                 f'{body}</div>')
+    g1 = card("แต่ละช่อง (ช่องแรกที่เข้าเงื่อนไข ①→⑤ · ระบบกำหนดจากเหตุผล ไม่ใช่ผลงาน)", rows)
+    ser = st["series"]
+    if len(ser) >= 2:
+        cs = _cum([x[2] for x in ser])[0]
+        g1 += card("กำไรสะสมย้อนหลัง · ทุกช่องที่แทง (1 หน่วย ที่ราคาดีที่สุด)",
+                   S.line_chart([("ตัวแยกช่อง", "#60a5fa", cs)], [f"{x[0]} · ช่อง {_G.NUM[x[1]]} · {c:+.2f}" for x, c in zip(ser, cs)],
+                                ends=(ser[0][0][:10], ser[-1][0][:10])))
+    g1 += card("หมายเหตุ", '<div class="s-note">74% ของคู่อยู่ช่อง ③ ที่ตลาดตั้งราคาถูกแล้ว จึงข้าม · ระบบหลัก/มิกซ์ไม่มีหลักฐาน value '
+               'จึงไม่ได้เป็นระบบของช่องไหน · การจับคู่ช่อง ② ตั้งหลังเห็นข้อมูลย้อนหลัง ตัวเลขย้อนหลังจึงดูดีเกินจริง ตัดสินจากผลไปข้างหน้าเท่านั้น '
+               f'· เกณฑ์ช่อง: ① {_G.REG_NEED["1"]} · ② {_G.REG_NEED["2"]} · ④ {_G.REG_NEED["4"]} ไม้ (กำไรบวก · CLV เฉลี่ยบวก)</div>')
+    lead = "แต่ละคู่เข้าได้ช่องเดียวตามสถานการณ์ราคา และแต่ละช่องมีระบบเดียวที่เหตุผลตรงกับราคาแบบนั้น"
+    return chapter("st-regime", n, f"บทที่ {n} · ตัวแยกสถานการณ์ราคา", "1 คู่ = 1 ช่อง = 1 ระบบ (ทดสอบ)", lead, k + g1)
 
 
 def _rank_chapter(history, n):
@@ -2571,6 +2642,10 @@ def stats_story(state, history, params):
     except Exception:  # noqa
         pass
     try:
+        chs.append(("st-regime", "แยกช่องราคา", _regime_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
         chs.append(("st-clvfollow", "ตามผลลัพธ์ตามเรต", _clv_follow_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
@@ -2937,9 +3012,16 @@ def pending_cards(pend, sel):
                       f'color:#0b0f14;background:{gc_}">{t_ if t_ != "D" else "ข้าม"}</span>')
         except Exception:  # noqa
             gb = ""
+        rg = ""
+        try:
+            import regime as _G
+            c_ = _G.classify(r)
+            rg = chip(f'ช่อง {_G.NUM[c_["k"]]} · ' + (_G.label(r, c_) if c_["m"] else "ข้าม"), "acc" if c_["m"] else "off")
+        except Exception:  # noqa
+            rg = ""
         items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s" data-act="{e(r["id"])}">'
                   f'<div class="tm">{gb}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>{gl}'
-                  f'<div class="s-chips">{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
+                  f'<div class="s-chips">{rg}{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
                   f'{chip("ข้าม", "warn") if pk.get("skip") else ""}'
                   + ((chip("มีราคาปิดแล้ว", "ok") if r.get("clv") else chip("ยังไม่มีราคาปิด", "warn"))
                      if str(pk.get("market", ""))[:2] in ("HD", "OU") else "")
