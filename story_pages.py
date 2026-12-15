@@ -2900,13 +2900,16 @@ def rank_cards(rows, sel=None, rst=None):
         r, fe, t = s_["rec"], s_["rec"]["features"], s_["tier"]
         play = t != "D"
         rk += 1 if play else 0
-        num_ = f'<span style="display:inline-block;min-width:1.9em;font-weight:900;font-size:1.05rem;color:{"#2dd4bf" if t == "A" else "#a9b4c4"}">#{rk}</span>' if play else '<span class="s-mut">–</span> '
+        gc = {"A": "#3ddc97", "B": "#60a5fa", "C": "#f5b942"}.get(t, "#a9b4c4")
+        num_ = (f'<span style="display:inline-block;min-width:1.9em;font-weight:900;font-size:1.05rem;color:{"#2dd4bf" if t == "A" else "#a9b4c4"}">#{rk}</span>'
+                f'<span style="display:inline-block;margin-right:8px;padding:0 7px;border-radius:7px;font-weight:900;font-size:.85rem;'
+                f'color:#0b0f14;background:{gc}">{t}</span>') if play else '<span class="s-mut">–</span> '
         pk_ = (f'<b>{e(s_["label"])}</b> · แทงที่ <b>{e(s_["book"] or "")} @{s_["price"]:.2f}</b> · EV {s_["ev"]:+.1%}' if play and s_["price"]
                else "ข้าม · ไม่มีระบบไหนเงื่อนไขครบ")
         ko = s_["ko"].strftime("%d/%m %H:%M") if s_["ko"] else "ไม่รู้เวลาเตะ"
         items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s{";opacity:.55" if not play else ""}" data-act="{e(r["id"])}">'
                   f'<div class="tm">{num_}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div>'
-                  f'<div class="pk">{pk_}</div><div class="s-chips">{chip(_R.TIERS[t], tone[t])}'
+                  f'<div class="pk">{pk_}</div><div class="s-chips">{chip(("เกรด " + t + " · " if t != "D" else "") + _R.TIERS[t], tone[t])}'
                   + "".join(chip(w, "off") for w in s_["why"] if play)
                   + (chip("⚠️ " + s_["flag"], "bad") if s_["flag"] else "")
                   + chip("เตะ " + ko, "off") + '</div></button>')
