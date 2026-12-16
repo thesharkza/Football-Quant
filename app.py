@@ -1085,7 +1085,7 @@ def clv_panel(store_, rec, kp="", alt_m=None):
                     try:
                         with st.spinner("กำลังอ่านราคาจากรูป ..."):
                             rd_ = q.read_closing_image(rec, up_.getvalue(), up_.type or "image/png", o_["model_clv"], o_["api_key"])
-                        prob_ = q.clv_check(rec, rd_["line"], rd_["w_mine"], rd_["w_other"])
+                        prob_ = q.clv_check(rec, rd_["line"], rd_["w_mine"], rd_["w_other"], rd_.get("consensus"))
                         if prob_ or "ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง" in rd_["source"]:
                             ss[f"{kp}clv_pend_{rid}"] = dict(rd_, problem=prob_)     # หยุดไว้ก่อนบันทึก ให้ตรวจ (เหมือนหน้าวิเคราะห์)
                         else:
