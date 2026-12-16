@@ -1655,11 +1655,9 @@ CLOSING_PROMPT = """รูปนี้คือตารางราคาบอ
 3. แฮนดิแคป: home_line = เรตของเจ้าบ้านตามที่แสดงในคอลัมน์เจ้าบ้าน (ติดลบ = เจ้าบ้านต่อ, บวก = เจ้าบ้านรอง, 0 = เสมอ)
    home_water/away_water = ค่าน้ำแบบฮ่องกง (เช่น 0.92)
 4. สูง/ต่ำ: line = เส้นประตู (เช่น 2.5, "2.5/3" = 2.75), over_water/under_water = ค่าน้ำฝั่งสูง/ต่ำ
-5. สถานะเกม: ดูส่วนหัวของรูป ถ้าเห็นสกอร์ (เช่น 1-4), "Full Time", "FT", "HT", นาทีแข่ง (เช่น 63') หรือผู้ทำประตู
-   ให้ใส่ "match_state":"finished" (จบแล้ว) หรือ "live" (กำลังแข่ง) และ "state_text" เป็นข้อความที่เห็น · ถ้ายังไม่เริ่มเตะ/ไม่เห็นส่วนหัว ใส่ "pre"
-6. ตอบเป็น JSON ล้วน ไม่มีข้อความอื่น:
-แฮนดิแคป: {"ok":true,"match_state":"pre","market":"hdp","books":[{"book":"GK8","rows":[{"home_line":-0.5,"home_water":1.02,"away_water":0.90},{"home_line":-0.5,"home_water":0.99,"away_water":0.93}]}]}
-สูง/ต่ำ: {"ok":true,"match_state":"pre","market":"ou","books":[{"book":"GK8","rows":[{"line":2.5,"over_water":0.86,"under_water":1.06},{"line":2.5,"over_water":0.91,"under_water":1.01},{"line":2.25,"over_water":1.01,"under_water":0.91}]}]}"""
+5. ตอบเป็น JSON ล้วน ไม่มีข้อความอื่น:
+แฮนดิแคป: {"ok":true,"market":"hdp","books":[{"book":"GK8","rows":[{"home_line":-0.5,"home_water":1.02,"away_water":0.90},{"home_line":-0.5,"home_water":0.99,"away_water":0.93}]}]}
+สูง/ต่ำ: {"ok":true,"market":"ou","books":[{"book":"GK8","rows":[{"line":2.5,"over_water":0.86,"under_water":1.06},{"line":2.5,"over_water":0.91,"under_water":1.01},{"line":2.25,"over_water":1.01,"under_water":0.91}]}]}"""
 
 
 def _book_key(name):
@@ -1696,14 +1694,6 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     js = parse_json_reply("".join(pt.get("text", "") for pt in cands[0].get("content", {}).get("parts", []) if not pt.get("thought")))
     if not js.get("ok", True):
         raise ValueError("รูปไม่ตรง: " + str(js.get("reason") or "ไม่ใช่ตลาดที่แทงไป"))
-    # 16 ธ.ค. 2026 (QPR U21 vs Swansea U21): รูปแคปหลังจบเกม (FT 1-4) ตารางเป็นราคาช่วงท้ายเกม (เส้น 4 ทุกเจ้า) ไม่ใช่ราคาปิด
-    # -> ไม่อ่านต่อ · CLV ต้องใช้รูปที่แคปก่อนเตะเท่านั้น
-    ms_ = str(js.get("match_state") or "pre").strip().lower()
-    if ms_ in ("live", "finished", "ft", "ended", "in_play", "inplay"):
-        raise ValueError("รูปนี้แคปหลังเริ่มเตะแล้ว (" + ("จบเกม" if ms_ in ("finished", "ft", "ended") else "กำลังแข่ง")
-                         + (" · " + str(js.get("state_text"))[:40] if js.get("state_text") else "")
-                         + ") ราคาในตารางเป็นราคาระหว่างแข่ง/ท้ายเกม ไม่ใช่ราคาปิด · ใช้รูปที่แคปก่อนเตะ 5–15 นาทีเท่านั้น"
-                         " ถ้าไม่มี ข้ามการบันทึก CLV ของคู่นี้ไปได้เลย (ไม่บังคับ)")
     rows, fixed, dropped = [], [], []
     books_ = js.get("books") or []
     # 15 ธ.ค. 2026: ให้ Gemini อ่านทุกแถวของแต่ละกล่องเจ้ามือตามลำดับ แล้วเลือกแถวเองจากตำแหน่ง
