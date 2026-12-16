@@ -1,0 +1,19 @@
+# Football-Quant: rules for future changes
+
+## One-verdict summary (verdict.py), required for every new system
+
+The top of the analysis card holds one summary box ("📌 บทสรุป"). It reads every system and warning for the match and gives one answer (bet / skip / check the price first) with reasons. The owner asked for this on 16 Dec 2026, and asked that every future system be added to it.
+
+When you add a new system, filter, router, grade, or warning to the analysis card:
+
+1. Add a source function to `verdict.SOURCES` that returns `{"name", "role", "m", "note"}`.
+   - `role="compare"` by default. The system then shows as agree/disagree but doesn't change the decision.
+   - Only change the decision rule (`decide()`) when the owner asks for it. Write the new rule down before seeing forward results, bump `VERD_VER`, and start a new `VERD_FROM` so the forward count stays honest.
+2. If the new item questions whether the data is correct (misread price, swapped teams, critical sanity issue), add it to `_data_problems()` / `_book_flag()`. The verdict then becomes "ตรวจราคาก่อนแทง".
+3. If a system's forward test fails, keep it as `compare` and say so in its `note`.
+
+## Other conventions
+
+- Reply to the owner in Thai.
+- Prices and CLV come first. Decisions are based on reasoning and price, not win-rate statistics. Write the pass criteria down before forward counting starts, and don't move the goalposts later.
+- Bookmakers that are hard to read are excluded in `football_quant_v58.EXCLUDE_BOOKS`.
