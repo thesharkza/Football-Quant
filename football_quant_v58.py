@@ -5013,6 +5013,8 @@ def _flag_empty_cloud(data_):
 
 
 class Store:
+    _CORRUPT = set()      # ไฟล์ในเครื่องที่อ่านไม่ได้ในรอบนี้ -> ต้องดึงจากชีตใหม่เสมอ
+
     def __init__(self, d):
         self.dir = d
         os.makedirs(d, exist_ok=True)
@@ -5028,8 +5030,7 @@ class Store:
             st_, hi = _valid_remote(data_)
             for path, obj in ((self.state_p, st_), (self.hist_p, hi)):
                 if obj is not None:
-                    with open(path, "w", encoding="utf-8") as fh:
-                        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+                    self._write(path, obj)
         self.state = self._load(self.state_p, {
             "weights": dict(DEFAULT_WEIGHTS), "rule_stats": {}, "learned_rules": [],
             "params": {}, "meta": {"next_learned": 1, "schema": "6.0"}, "lifecycle": {}})
@@ -5044,6 +5045,10 @@ class Store:
                 for c in r.get("contribs", []):
                     if c.get("rule") in ren:
                         c["rule"] = ren[c["rule"]]
+        bad_ = {os.path.abspath(self.state_p), os.path.abspath(self.hist_p)} & Store._CORRUPT
+        if bad_:                                          # ไฟล์ในเครื่องเสีย -> ดึงจากชีตใหม่ (แม้เคยดึงแล้วในรอบนี้)
+            Store._CORRUPT.difference_update(bad_)
+            _PULL_TRIED.discard(key_)
         if remote_backend() and key_ not in _PULL_TRIED:  # มีไฟล์ในเครื่องอยู่แล้ว (อาจว่าง/เก่า) -> ยังต้องดึงจากชีตครั้งแรกของรอบนี้ แล้วรวมกัน
             _PULL_TRIED.add(key_)
             if not self.pull_remote():
@@ -5069,15 +5074,34 @@ class Store:
 
     @staticmethod
     def _load(p, default):
+        """ไฟล์ในเครื่องเสีย (เช่นเขียนไม่จบตอนแอปรีสตาร์ท 15 ธ.ค. 2026) -> ย้ายไฟล์เสียไปเป็น .bad แล้วใช้ค่าเริ่มต้น
+        ข้อมูลจริงอยู่ในชีต: ถ้ามีคลาวด์ ระบบดึงจากชีตต่อทันที (ดึงไม่สำเร็จ = ล็อกไม่ให้ส่งทับชีต)"""
         if os.path.exists(p):
-            with open(p, "r", encoding="utf-8") as fh:
-                return json.load(fh)
+            try:
+                with open(p, "r", encoding="utf-8") as fh:
+                    return json.load(fh)
+            except (ValueError, UnicodeDecodeError):
+                Store._CORRUPT.add(os.path.abspath(p))
+                try:
+                    os.replace(p, p + ".bad")
+                except OSError:
+                    pass
+                return default
         return default
+
+    @staticmethod
+    def _write(p, obj):
+        """เขียนไฟล์แบบไม่ทิ้งไฟล์ครึ่ง ๆ: เขียนลงไฟล์ชั่วคราวให้จบก่อน แล้วค่อยแทนที่"""
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
 
     def save(self, push=True):
         for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
-            with open(p, "w", encoding="utf-8") as fh:
-                json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+            self._write(p, obj)
         if push:
             remote_push(self.state, self.history)       # ล้มเหลวได้ (ข้อมูลในเครื่องยังอยู่) ดูสถานะที่ REMOTE_STATE
 
