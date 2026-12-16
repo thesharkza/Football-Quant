@@ -726,7 +726,7 @@ def _hero(m, f, pick, res=None):
     except Exception:  # noqa
         reg_html = ""
     verd_html = _verdict_html({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick,
-                               "warns": (res or {}).get("warns") or []}, (res or {}).get("verd_st"))
+                               "warns": (res or {}).get("warns") or []}, (res or {}).get("verd_st"), (res or {}).get("score_bias"))
     pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s">{verd_html}<div class="k">{e(head_k)}</div>'
           f'<div class="lb">{e(head_lb)}</div>{grade_html}{reg_html}{vote_html}{sys_line}'
           f'<div class="row">{side_stat}{stats}</div>'
@@ -1608,11 +1608,11 @@ def _flowsrc_txt(rec, lb, fst=None):
         return ""
 
 
-def _verdict_html(rec, vst=None):
+def _verdict_html(rec, vst=None, bias=None):
     """บทสรุปไม้เดียว (verdict.py): รวมทุกระบบและคำเตือนของคู่นี้ เหลือคำตอบเดียวพร้อมเหตุผล"""
     try:
         import verdict as _V
-        d = _V.decide(rec)
+        d = _V.decide(rec, bias)
     except Exception:  # noqa
         return ""
     col = {"bet": "#3ddc97", "check": "#f5b942", "skip": "#a9b4c4"}[d["act"]]
@@ -1627,7 +1627,7 @@ def _verdict_html(rec, vst=None):
     if d.get("ind"):                                   # ตัวชี้วัดราคารายเจ้า (แสดงเทียบ ไม่เปลี่ยนคำตอบ)
         icon = {"for": "🟢", "against": "🔴", "mixed": "🟡", "flat": "⚪", "tight": "🟢", "mid": "🟡", "wide": "🔴", "none": "⚪"}
         rows_i = ""
-        for ik, nm_ in (("move", "ราคารายเจ้าขยับ"), ("disp", "ราคาแต่ละเจ้า")):
+        for ik, nm_ in (("move", "ราคารายเจ้าขยับ"), ("disp", "ราคาแต่ละเจ้า"), ("score", "สกอร์จริงเทียบที่ตลาดคาด")):
             iv = d["ind"].get(ik)
             if not iv:
                 continue
@@ -1668,6 +1668,76 @@ def _verdict_html(rec, vst=None):
             f'<div style="font-size:.78rem;letter-spacing:.04em;opacity:.8">📌 บทสรุป (รวมทุกระบบและคำเตือนของคู่นี้)</div>'
             f'<div style="font-size:1.15rem;font-weight:800;margin:2px 0 6px"><span style="color:{col}">{act}</span>'
             f'{" · " + what if what else ""}</div>{body}{cmp_}{fw}</div>')
+
+
+def review_card(rec):
+    """ทบทวนนัดที่จบแล้ว (review.py): ตัดสินใจดีไหม (ราคาปิด) แยกจากผลออกมาดีไหม (โชค) + สกอร์จริงเทียบที่ตลาดคาด"""
+    try:
+        import review as _RV
+        x = _RV.review(rec)
+    except Exception:  # noqa
+        return ""
+    if not x:
+        return ""
+    qk = x.get("q")
+    nm, why = (_RV.QUAD.get(qk) or _RV.SKIPQ.get(qk) or ("", ""))
+    col = {"good_win": "#3ddc97", "good_loss": "#3ddc97", "bad_win": "#f5b942", "bad_loss": "#ff6b6b",
+           "skip_right": "#3ddc97", "skip_miss": "#f5b942"}.get(qk, "#a9b4c4")
+    rw = lambda r: q.result_word(r) if r is not None else "-"
+    cl = lambda v: f"{v * 100:+.1f}%" if v is not None else "ไม่มี"
+    if x.get("m"):
+        head = (f'ไม้บทสรุป <b>{e(x["label"])}</b> · ผล <b>{e(rw(x["r"]))}</b> · ราคาปิด {e(cl(x["clv"]))}')
+    elif x.get("main_m"):
+        head = f'บทสรุปให้ข้าม · ไม้ระบบหลัก {e(q.pick_label(None, rec["features"], x["main_m"])[1])} ผล {e(rw(x["r"]))} · ราคาปิด {e(cl(x["clv"]))}'
+    else:
+        head = "บทสรุปให้ข้าม · ระบบหลักก็ข้าม"
+    body = (f'<div style="font-size:1.05rem;font-weight:800;color:{col}">{e(nm)}</div>'
+            f'<div class="s-sm">{head}</div><div class="s-xs s-mut">{e(why)}</div>')
+    if x.get("systems"):
+        li = "".join(f'<div class="s-xs">{"✅" if (sy["r"] or 0) > 0 else "❌" if (sy["r"] or 0) < 0 else "➖"} {e(sy["name"])} → '
+                     f'{e(q.pick_label(None, rec["features"], sy["m"])[1])} · ผล {e(rw(sy["r"]))} · ราคาปิด {e(cl(sy["clv"]))}</div>'
+                     for sy in x["systems"])
+        body += f'<div class="s-xs" style="margin-top:8px">ระบบที่เสนอไม้ในคู่นี้:</div>{li}'
+    rs_ = x.get("resid")
+    if rs_:
+        body += (f'<div class="s-xs" style="margin-top:8px">สกอร์จริง {rs_["hg"]}-{rs_["ag"]} · ตลาดคาด {rs_["lh"]:.2f}-{rs_["la"]:.2f} '
+                 f'→ ประตูรวม{"มากกว่า" if rs_["dt"] > 0 else "น้อยกว่า"}ที่คาด {abs(rs_["dt"]):.1f} ลูก · '
+                 f'{e(rec["features"]["home"])} {"ทำได้ดีกว่า" if rs_["ds"] > 0 else "ทำได้แย่กว่า"}ที่คาด {abs(rs_["ds"]):.1f} ลูก</div>')
+    if x.get("checks"):
+        body += "".join(f'<div class="s-xs s-warn">⚠️ {e(c)}</div>' for c in x["checks"])
+    return card("ทบทวนนัดนี้ · ตัดสินใจดีไหม (ราคาปิด) แยกจากผล (โชค)", body)
+
+
+def _review_chapter(history, n):
+    """บทเรียนนัดต่อนัด: จำนวนแต่ละแบบ + นัดล่าสุด + สกอร์จริงเทียบที่ตลาดคาด แยกกลุ่ม"""
+    import review as _RV
+    st = _RV.stats(history)
+    cnt = st["count"]
+    rows = ""
+    for k, (nm, why) in list(_RV.QUAD.items()) + list(_RV.SKIPQ.items()):
+        c = cnt.get(k) or {"walk": 0, "fwd": 0}
+        rows += (f'<div class="s-kv"><span>{e(nm)} <span class="s-mut s-xs">{e(why)}</span></span>'
+                 f'<b>{c["fwd"]} <span class="s-mut s-xs">(ย้อนหลัง {c["walk"]})</span></b></div>')
+    k1 = card(f"การตัดสินใจของบทสรุป แยกตามราคาปิด · นับใหม่ตั้งแต่ {_RV.REV_FROM[:10]}", rows)
+    li = ""
+    for _, h, a, x in st["last"]:
+        nm, _w = (_RV.QUAD.get(x.get("q")) or _RV.SKIPQ.get(x.get("q")) or ("", ""))
+        sc = x.get("score") or ("", "")
+        li += (f'<div class="s-kv"><span>{e(h)} {sc[0]}-{sc[1]} {e(a)}'
+               + (f' <span class="s-mut s-xs">· {e(x.get("label") or "")}</span>' if x.get("label") else "")
+               + f'</span><b class="s-xs">{e(nm)}</b></div>')
+    k2 = card("นัดล่าสุด (นัดต่อนัด)", li or '<span class="s-mut">ยังไม่มี</span>', dl=.05)
+    sg = ""
+    for s_ in st["segs"][:14]:
+        hi = max(abs(s_["zt"]), abs(s_["zs"])) >= _RV.BIAS_Z
+        sg += (f'<div class="s-kv"><span>{e(s_["name"])} <span class="s-mut s-xs">{s_["n"]} นัด</span></span>'
+               f'<b class="s-xs{" s-warn" if hi else ""}">ประตูรวม {s_["dt"]:+.2f} (z {s_["zt"]:+.1f}) · เจ้าบ้าน {s_["ds"]:+.2f} (z {s_["zs"]:+.1f})</b></div>')
+    k3 = card("สกอร์จริงต่างจากที่ตลาดคาดเฉลี่ยกี่ลูก (แยกกลุ่ม · ลีกที่มี ≥ 20 นัด)",
+              (sg or '<span class="s-mut">ยังไม่มี</span>')
+              + f'<div class="s-xs s-mut" style="margin-top:6px">z น้อยกว่า ±{_RV.BIAS_Z:g} = ต่างจากโชคไม่ได้ (ตลาดคาดแม่น) · ใช้เป็นตัวชี้วัดในบทสรุปเท่านั้น</div>', dl=.1)
+    lead = ("เรียนรู้ทีละนัดโดยแยก \"ตัดสินใจดีไหม\" (ราคาปิดเข้าข้างไม้ไหม · โชคปนน้อย) ออกจาก \"ผลออกมาดีไหม\" (โชคปนมาก) "
+            "และดูว่าสกอร์จริงต่างจากที่ราคาตลาดคาดไว้ไปทางไหน · ดูอย่างเดียว ไม่เปลี่ยนไม้ของระบบใด")
+    return chapter("st-review", n, f"บทที่ {n} · บทเรียนนัดต่อนัด", "ตัดสินใจดีไหม แยกจากโชค", lead, k1 + k2 + k3)
 
 
 def _dpick_txt(rec, lb):
@@ -2710,6 +2780,10 @@ def stats_story(state, history, params):
     except Exception:  # noqa
         pass
     try:
+        chs.append(("st-review", "นัดต่อนัด", _review_chapter(history, len(chs) + 1)))
+    except Exception:  # noqa
+        pass
+    try:
         chs.append(("st-clvfollow", "ตามผลลัพธ์ตามเรต", _clv_follow_chapter(history, len(chs) + 1)))
     except Exception:  # noqa
         pass
@@ -3108,7 +3182,7 @@ def pending_cards(pend, sel):
     return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div>{need_h}<div class="s-pickgrid">{items}</div>')
 
 
-def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes):
+def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes, review=""):
     k = "w" if r > 0 else "l" if r < 0 else "p"
     word = q.result_word(r)
     skp = ' <span class="s-chip warn">ไม้เงา · ไม่นับเป็นไม้ที่เล่น</span>' if pick.get("skip") else ""
@@ -3132,7 +3206,7 @@ def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes)
         body += card("Rule ใหม่ที่ระบบสร้าง (เริ่มเป็นเงา)", "".join(
             f'<div class="s-kv"><span><b>{e(r_["id"])}</b> {e(" + ".join(r_["tags"]))} → {e(q.ROLE_TH[r_["role"]])}</span>'
             f'<b>ชนะ {r_["wr"]:.0%} จาก {r_["n"]} นัด</b></div>' for r_ in new), dl=.2)
-    return S.plain(hero + f'<div class="s-grid">{body}</div>')
+    return S.plain(hero + f'<div class="s-grid">{review}{body}</div>')
 
 
 def record_card(er):

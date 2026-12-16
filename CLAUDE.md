@@ -13,6 +13,10 @@ When you add a new system, filter, router, grade, or warning to the analysis car
 3. If a system's forward test fails, keep it as `compare` and say so in its `note`.
 4. Price indicators that don't pick a side (for example per-book movement `move_agree` or price spread `dispersion`) go in `verdict.indicators()`. They are shown as "ตัวชี้วัดราคา (ดูเทียบ)" with their own forward counter per value (`IND_NEED`), and they don't change the answer until the owner approves a rule.
 
+## Match-by-match learning (review.py)
+
+After each settled match, `review.review()` separates decision quality from luck. Decision quality comes from the closing price (CLV) of the summary's bet; luck is the result against the line. `_review_chapter` shows the counts, and the settle page shows the review card. The score-vs-market residual (`score_ind`) is a verdict indicator. Systems added later show up in the review automatically, because it reads `verdict.decide()` sources.
+
 ## Other conventions
 
 - Reply to the owner in Thai.
