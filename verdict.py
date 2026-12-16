@@ -311,6 +311,28 @@ def decide(rec):
     return out
 
 
+# ----------------------------------------------------------------------------- ราคาปิดที่ต้องส่ง (การ์ดรอผล)
+def closing_need(rec, now=None):
+    """คู่ที่บทสรุปบอกแทง/ตรวจราคา แต่ยังไม่มีราคาปิดของตลาดไม้นั้น -> {"label", "market_th", "alt", "when"} หรือ None
+    CLV คือตัววัดหลักของบทสรุป: ไม้ที่ไม่มีราคาปิด = พิสูจน์ไม่ได้"""
+    from datetime import datetime, timedelta
+    import rank as R
+    d = decide(rec)
+    if d["act"] == "skip" or not d["m"] or d["m"][:2] not in ("HD", "OU"):
+        return None
+    alt = q.needs_alt_clv(rec, d["m"])
+    have = (rec.get("clv_alt") or {}).get("m", "")[:2] == d["m"][:2] if alt else bool(rec.get("clv"))
+    if have:
+        return None
+    ko = R.kickoff(rec)
+    now = now or datetime.strptime(q.now_th("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
+    if ko and now < ko - timedelta(minutes=60):
+        when = f'แคปช่วง {(ko - timedelta(minutes=15)).strftime("%H:%M")}–{(ko - timedelta(minutes=5)).strftime("%H:%M")}'
+    else:
+        when = "แคปได้เลย (หลังจบเกมก็ใช้ได้ ระบบอ่านแถวราคาก่อนเตะ)"
+    return {"label": d["label"], "market_th": "แฮนดิแคป" if d["m"].startswith("HDP") else "สูง/ต่ำ", "alt": alt, "when": when}
+
+
 # ----------------------------------------------------------------------------- ผลไปข้างหน้า
 def stats(history):
     return q._hist_memo("verdict_stats", history, lambda: _calc(history), (VERD_VER, 2))

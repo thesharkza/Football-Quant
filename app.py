@@ -1051,10 +1051,14 @@ def clv_side_preview(rec, L, a, b, L0, a0, b0):
             f'<br>ตอนวิเคราะห์: {then}{tag}</div>')
 
 
-def clv_panel(store_, rec, kp=""):
-    """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)"""
+def clv_panel(store_, rec, kp="", alt_m=None):
+    """ราคาปิดก่อนเตะ (CLV): ส่งรูปให้ระบบอ่าน หรือกรอกเอง · kp = คำนำหน้า key (ใช้ทั้งในหน้าและในหน้าต่างใส่ผล)
+    alt_m = ไม้ของบทสรุปที่อยู่คนละตลาดกับระบบหลัก -> แผงแยก บันทึกลง clv_alt (16 ธ.ค. 2026)"""
+    if alt_m:
+        rec, kp = q.alt_view(rec, alt_m), kp + "alt_"
     rid, fe = rec["id"], rec["features"]
-    with st.expander("ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ" + (" · บันทึกแล้ว" if rec.get("clv") else "")):
+    title_ = (f"📌 ราคาปิดของไม้บทสรุป ({rec['pick']['label']})" if alt_m else "ราคาปิดก่อนเตะ (CLV) · ไม่บังคับ")
+    with st.expander(title_ + (" · บันทึกแล้ว" if rec.get("clv") else "")):
         pk_ = rec["pick"]
         mk_ = pk_["market"]
         if mk_.startswith("HDP") or mk_.startswith("OU"):
@@ -1085,7 +1089,7 @@ def clv_panel(store_, rec, kp=""):
                         else:
                             clv_saved_view(store_, rec, rd_, q.set_clv(store_, rid, rd_["line"], rd_["w_mine"], rd_["w_other"],
                                                                        source=rd_["source"], books=rd_.get("detail"),
-                                                                       consensus=rd_.get("consensus")))
+                                                                       consensus=rd_.get("consensus"), market=alt_m))
                     except (ValueError, SystemExit) as ex_:
                         st.error(str(ex_))
             pend_ = ss.get(f"{kp}clv_pend_{rid}")
@@ -1108,7 +1112,7 @@ def clv_panel(store_, rec, kp=""):
                     ss.pop(f"{kp}clv_pend_{rid}", None)
                     clv_saved_view(store_, rec, pend_, q.set_clv(store_, rid, pend_["line"], pend_["w_mine"], pend_["w_other"],
                                                                  source=pend_["source"] + " · ผู้ใช้ยืนยัน", books=pend_.get("detail"),
-                                                                 consensus=pend_.get("consensus"), confirmed=True))
+                                                                 consensus=pend_.get("consensus"), confirmed=True, market=alt_m))
                 if p2_.button("✕ ไม่บันทึก", key=f"{kp}clv_pend_no_{rid}"):
                     ss.pop(f"{kp}clv_pend_{rid}", None)
                     st.rerun()
@@ -1135,7 +1139,7 @@ def clv_panel(store_, rec, kp=""):
                                "· ค่าน้ำฝั่งที่แทงต้องเป็นของฝั่งที่แทงจริง)")
                     ok_m = st.checkbox("ตรวจแล้ว ตัวเลขถูกต้อง (เช่นทีมต่อสลับข้างจริง)", key=f"{kp}clv_mok_{rid}")
                 if st.button("บันทึกราคาปิด", key=f"{kp}clv_go_{rid}", disabled=not ok_m):
-                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง", confirmed=True)
+                    c_ = q.set_clv(store_, rid, cl_line, cl_m, cl_o, source="กรอกเอง", confirmed=True, market=alt_m)
                     if c_:
                         st.success(f"บันทึกแล้ว · CLV {c_['clv_best'] * 100:+.2f}% ที่ราคาที่แทง (ราคากลาง {c_['clv'] * 100:+.2f}%)")
                         clv_lean_view(store_, rec, c_)
@@ -1218,6 +1222,13 @@ def settle_dialog(rid):
     except Exception:  # noqa
         pass
     clv_panel(store_, rec, kp="dlg_")
+    try:                                            # ไม้ของบทสรุปอยู่คนละตลาดกับระบบหลัก -> ต้องส่งรูปตลาดนั้นด้วย
+        import verdict as _V
+        vd_ = _V.decide(rec)
+        if vd_["act"] in ("bet", "check") and q.needs_alt_clv(rec, vd_["m"]):
+            clv_panel(store_, rec, kp="dlg_", alt_m=vd_["m"])
+    except Exception:  # noqa
+        pass
     delete_panel(store_, rid, kp="dlg_")
     st.divider()
     st.markdown("**ข้อมูลคู่นี้** (รายงานตอนวิเคราะห์)")
