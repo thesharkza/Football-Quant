@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -577,6 +577,8 @@ def add_fade(res, history):
         res["dp_st"] = _DP.stats(history)                # ระบบสวนต่อไม่ผ่าน -> หัวการ์ดใช้ไม้ต่อไม้ V2
         import verdict as _V
         res["verd_st"] = _V.stats(history)               # ผลจริงของบทสรุปไม้เดียว (หัวการ์ด)
+        import review as _RV
+        res["score_bias"] = _RV.bias_map(history)        # สกอร์จริงเทียบที่ตลาดคาด แยกกลุ่ม (ตัวชี้วัดในบทสรุป)
     except Exception:  # noqa
         pass
 
@@ -1208,7 +1210,12 @@ def settle_dialog(rid):
             _FH.apply_ht(rec, int(hth), int(hta), (int(hg), int(ag)))
         with st.spinner("กำลังบันทึกและให้ระบบเรียนรู้..."):
             outcomes, r, pf, changes, new = q.do_settle(store_, rec, int(hg), int(ag))
-        ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [])
+        try:                                            # ทบทวนนัดนี้: ตัดสินใจดีไหม (ราคาปิด) แยกจากผล (โชค)
+            rv_ = SP.review_card(next((x for x in store_.history if x["id"] == rid), rec))
+        except Exception:  # noqa
+            rv_ = ""
+        ss["settle_html"] = SP.settle_result(fe, rec["pick"], int(hg), int(ag), outcomes, r, pf, changes, new, rec.get("life_changes") or [],
+                                             review=rv_)
         ss.pop("settle_sel", None)
         _dlg_clear()
         st.rerun()

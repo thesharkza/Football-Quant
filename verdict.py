@@ -203,8 +203,12 @@ def fake_move(rec):
     return " · ".join(out) or None
 
 
-def indicators(rec, m, book=None):
-    return {"move": move_agree(rec, m), "disp": dispersion(rec, m, book)}
+def indicators(rec, m, book=None, bias=None):
+    out = {"move": move_agree(rec, m), "disp": dispersion(rec, m, book)}
+    if bias is not None:                             # สกอร์จริงเทียบที่ตลาดคาด ในกลุ่มของคู่นี้ (review.py · 16 ธ.ค. 2026)
+        import review as RV
+        out["score"] = RV.score_ind(rec, m, bias)
+    return out
 
 
 SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow)
@@ -242,7 +246,7 @@ def _lab(rec, m):
     return re.sub(r"\s*@\s*[0-9.]+\s*$", "", str(t))
 
 
-def decide(rec):
+def decide(rec, bias=None):
     """-> {"act": "bet"/"skip"/"check", "m", "label", "book", "price", "ev", "conf", "why": [..], "against": [..],
            "checks": [..], "agree": [...], "disagree": [...], "silent": [...], "sources": [...]}"""
     ctx = {}
@@ -294,7 +298,7 @@ def decide(rec):
     if not m:
         out["checks"] = [x for x in _data_problems(rec, ctx) if "เรตกลางขยับ" in x]   # ข้ามอยู่แล้ว แต่บอกว่าช่องอาจผิดเพราะเรตขยับปลอม
         return out
-    out["ind"] = indicators(rec, m, book)
+    out["ind"] = indicators(rec, m, book, bias)
     out.update(act="bet", m=m, label=_lab(rec, m), book=book, price=price, ev=ev,
                conf="หนักแน่น" if (gm == m and c.get("m") == m) else "ปกติ")
     if gm == m and c.get("m") == m:
@@ -335,7 +339,7 @@ def closing_need(rec, now=None):
 
 # ----------------------------------------------------------------------------- ผลไปข้างหน้า
 def stats(history):
-    return q._hist_memo("verdict_stats", history, lambda: _calc(history), (VERD_VER, 2))
+    return q._hist_memo("verdict_stats", history, lambda: _calc(history), (VERD_VER, 3))
 
 
 def _calc(history):
@@ -344,11 +348,15 @@ def _calc(history):
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
     walk, fwd, cw, cf = [], [], [], []
     sub = {}                                         # (ตัวชี้วัด, ค่า) -> ไม้/CLV ย้อนหลังและไปข้างหน้า (ดูอย่างเดียว)
+    import review as RV
+    bias = RV.bias_new()                             # สะสมทีละนัดตามเวลา (ใช้เฉพาะนัดก่อนหน้า ไม่เห็นอนาคต)
     for r in rs:
         try:
-            d = decide(r)
+            d = decide(r, bias)
         except Exception:  # noqa
+            RV.bias_add(bias, r)
             continue
+        RV.bias_add(bias, r)
         if d["act"] != "bet":
             continue
         try:
