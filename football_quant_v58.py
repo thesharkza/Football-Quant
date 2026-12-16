@@ -1793,7 +1793,8 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         source += " · ตัดเจ้าที่ค่าน้ำดูสลับฝั่ง: " + ", ".join(fixed)
     if dropped:
         source += " · ไม่ใช้เจ้าที่อ่านยาก: " + ", ".join(dict.fromkeys(dropped))
-    agree = sum(1 for r in rows if abs(r[0] - line) < 1e-9)      # จำนวนเจ้าในรูปที่อยู่เรตเดียวกับที่ใช้ (ยืนยันว่าเรตนี้อ่านถูก)
+    # จำนวนเจ้าในรูปที่อยู่เรตเดียวกับที่ใช้ (ยืนยันว่าเรตนี้อ่านถูก) · นับแหล่งราคาไม่ซ้ำ (16 ธ.ค. 2026: GK8/OLE777 = 1)
+    agree = len({source_key(r[3])[0] for r in rows if abs(r[0] - line) < 1e-9})
     return {"line": out_line, "w_mine": round(w_mine, 3), "w_other": round(w_other, 3), "books": len(same), "source": source,
             "consensus": agree,
             "detail": [{"book": r[3], "line": r[0], "a": r[1], "b": r[2]} for r in rows]}
@@ -1970,11 +1971,17 @@ def close_swap(rec, c=None):
     return None
 
 
-def clv_check(rec, line, w_mine, w_other):
-    """ตรวจราคาปิดก่อนบันทึก (ทั้งอ่านจากรูปและกรอกเอง) โดยไม่เชื่อใจอะไรล่วงหน้า -> เหตุผลที่ควรตรวจ หรือ None
-    ผิดรูป/ค่าต๋งแปลก · เรตสลับเครื่องหมาย/กระโดด · เรตหรือค่าน้ำขัดกับราคา 1X2/สูงต่ำตอนวิเคราะห์ (น่าจะสลับฝั่ง)"""
+def clv_check(rec, line, w_mine, w_other, consensus=None):
+    """ตรวจราคาปิดก่อนบันทึก (ทั้งอ่านจากรูปและกรอกเอง) -> เหตุผลที่ควรตรวจ หรือ None
+    ผิดรูป/ค่าต๋งแปลก · เรตสลับเครื่องหมาย/กระโดด · เรตหรือค่าน้ำขัดกับราคา 1X2/สูงต่ำตอนวิเคราะห์ (น่าจะสลับฝั่ง)
+    consensus = แหล่งราคาไม่ซ้ำในรูปที่เห็นเรตเดียวกัน (16 ธ.ค. 2026: ใช้เกณฑ์เดียวกับตอนเก็บแล้ว · ≥3 แหล่ง = เชื่อว่าราคาขยับจริง
+    เคย Persinga Ngawi: วิเคราะห์ +0.5 @0.93 -> ปิด 0 @0.84 ทุกเจ้า แต่หยุดเพราะเทียบ 1X2 ตอนวิเคราะห์ที่เก่าแล้ว ·
+    ค่าน้ำผิดรูป/ค่าต๋งแปลกยังตรวจเสมอ · กรอกเองไม่มี consensus จึงตรวจครบทุกข้อเหมือนเดิม)"""
     try:
-        return clv_suspect(rec, {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other), "clv": 0.0})
+        c = {"line": float(line), "w_mine": float(w_mine), "w_other": float(w_other), "clv": 0.0}
+        if consensus:
+            c["consensus"] = int(consensus)
+        return clv_suspect(rec, c)
     except Exception:  # noqa
         return None
 
