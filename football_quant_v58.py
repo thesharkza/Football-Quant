@@ -6555,7 +6555,10 @@ def consolidate_books(m):
     return w
 
 
-SANITY_MIN_OK = 3        # ตัดแถวที่ผิดรูปของเจ้าเดียวทิ้ง (แทนการนับเป็นร้ายแรง) เมื่อเจ้าอื่นที่ปกติในตลาด/ช่วงเวลาเดียวกันเหลือ ≥ ค่านี้
+SANITY_MIN_OK = 2        # ตัดแถวที่ผิดรูปของเจ้าเดียวทิ้ง (แทนการนับเป็นร้ายแรง) เมื่อเจ้าอื่นที่ปกติในตลาด/ช่วงเวลาเดียวกันเหลือ ≥ ค่านี้
+# (16 ธ.ค. 2026: เดิม 3 · หลังตัด 1XBET #2/CrownBet และนับ GK8=OLE777 เป็นเจ้าเดียว รูปปกติเหลือ 3 เจ้า -> แถวแปลกเจ้าเดียว
+#  ตัดไม่ได้แล้วหยุดวิเคราะห์ทั้งคู่ เช่น Gamba Osaka vs Kashiwa: 1XBET แฮนดิแคปเปิด 0 @1.88/0.49 ตามรูปจริง (ราคาขยะของเจ้านั้น)
+#  · 2 เจ้าที่ปกติ (แหล่งราคาต่างกัน) และมากกว่าแถวที่แปลก พอให้ตัดแถวแปลกทิ้งได้ · การตัดคือไม่ใช้ข้อมูล ไม่ได้สร้างข้อมูลใหม่)
 
 
 def _row_problem(b, key, t):
@@ -6608,7 +6611,7 @@ def drop_bad_rows(m):
             bad = [(b, _row_problem(b, key, t)) for b in books]
             bad = [(b, msg) for b, msg in bad if msg]
             n_ok = sum(1 for b in books if _row_valid(b, key, t) and not _row_problem(b, key, t))
-            if bad and n_ok >= SANITY_MIN_OK:
+            if bad and n_ok >= SANITY_MIN_OK and n_ok > len(bad):
                 for b, msg in bad:
                     b[key] = dict(b[key]) if isinstance(b.get(key), dict) else {}
                     b[key][t] = None
