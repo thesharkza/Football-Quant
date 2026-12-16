@@ -1740,9 +1740,9 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     for i, (L, hw, aw, nm) in enumerate(rows):
         # เทียบกับเจ้าอื่นจริง ๆ อย่างน้อย 2 เจ้า (15 ธ.ค. 2026: 1XBET #1/#2 = เจ้าเดียวกัน ค่าน้ำแนวเดียวกัน
         # เคย Genoa U20: CrownBet -0.75 0.86/0.98 ถูกตัดเพราะเทียบกับ 1XBET สองกล่องที่ให้ 1.07/0.86, 1.00/0.80)
-        own = _book_key(nm)[0]
-        oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9 and _book_key(r[3])[0] != own]
-        if len({_book_key(r[3])[0] for r in oth}) >= 2:
+        own = source_key(nm)[0]
+        oth = [r for j, r in enumerate(rows) if j != i and abs(r[0] - L) < 1e-9 and source_key(r[3])[0] != own]
+        if len({source_key(r[3])[0] for r in oth}) >= 2:
             m1, m2 = _st.median([r[1] for r in oth]), _st.median([r[2] for r in oth])
             d0, ds = abs(hw - m1) + abs(aw - m2), abs(aw - m1) + abs(hw - m2)
             if d0 >= 0.25 and ds <= d0 - 0.15:
@@ -1760,7 +1760,8 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
     if want:
         wk = _book_key(want)
         hit = next((r for r in rows if _book_key(r[3]) == wk), None) or \
-            next((r for r in rows if _book_key(r[3])[0] == wk[0]), None)
+            next((r for r in rows if _book_key(r[3])[0] == wk[0]), None) or \
+            next((r for r in rows if source_key(r[3])[0] == source_key(want)[0]), None)   # แทงที่ OLE777 -> ใช้ GK8 ได้ (แหล่งเดียวกัน)
     if hit:
         line, hw, aw = hit[0], hit[1], hit[2]
         same, source = [hit], f"เจ้าเดิม {hit[3]}"
@@ -1769,7 +1770,7 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
         # (15 ธ.ค. 2026: เดิมใช้ค่ากลางล่างของทุกแถว ตลาดแยก 2 เรตแล้วเอียงไปเรตติดลบกว่าเสมอ และ 1XBET สองกล่องนับซ้ำ)
         cnt = {}
         for r in rows:
-            cnt.setdefault(round(r[0] * 4) / 4, set()).add(_book_key(r[3])[0])
+            cnt.setdefault(round(r[0] * 4) / 4, set()).add(source_key(r[3])[0])
         top = max(len(v) for v in cnt.values())
         cands = sorted(k for k, v in cnt.items() if len(v) == top)
         try:
@@ -1798,13 +1799,44 @@ def read_closing_image(rec, image_bytes, mime, model, api_key):
             "detail": [{"book": r[3], "line": r[0], "a": r[1], "b": r[2]} for r in rows]}
 
 
-def set_clv(store, rid, line, w_mine, w_other, source=None, books=None, consensus=None, confirmed=False):
+def alt_view(rec, m):
+    """ระเบียนจำลองที่ "ไม้" เป็นตลาด m (16 ธ.ค. 2026: ไม้ของบทสรุปอยู่คนละตลาดกับระบบหลัก เช่น ระบบหลักสูง/ต่ำ แต่บทสรุปแฮนดิแคป
+    38% ของไม้บทสรุป -> เดิมบันทึก CLV ไม่ได้) · ใช้กับ read_closing_image / clv_check / clv_lean / clv_suspect ได้ตามเดิม
+    ราคาปิดของตลาดนี้เก็บใน rec["clv_alt"] (มี "m")"""
+    import blend as _B
+    f = rec.get("features") or {}
+    b = _B.best_of(f, m) or {}
+    try:
+        lab = pick_label(None, f, m)[1]
+    except Exception:  # noqa
+        lab = m
+    pw = b.get("median") or b.get("price")
+    ca = rec.get("clv_alt") if (rec.get("clv_alt") or {}).get("m", "")[:2] == m[:2] else None
+    v = dict(rec, pick=dict(rec.get("pick") or {}, market=m, price_win=pw, label=lab,
+                            best={"book": b.get("book"), "price": b.get("price")} if b.get("price") else None))
+    if ca:
+        v["clv"] = dict(ca)
+        if ca["m"] != m:                                 # เก็บไว้ของอีกฝั่งในตลาดเดียวกัน -> ใช้ไม่ได้ตรง ๆ
+            v.pop("clv", None)
+    else:
+        v.pop("clv", None)
+    return v
+
+
+def needs_alt_clv(rec, m):
+    """ไม้ m อยู่คนละตลาดกับไม้ของระบบหลัก (ราคาปิดของระบบหลักใช้กับไม้นี้ไม่ได้)"""
+    mk = (rec.get("pick") or {}).get("market", "")
+    return bool(m) and m[:2] in ("HD", "OU") and mk[:2] != m[:2]
+
+
+def set_clv(store, rid, line, w_mine, w_other, source=None, books=None, consensus=None, confirmed=False, market=None):
     """books = รายการราคาปิดทุกเจ้าที่อ่านได้จากรูป (detail ของ read_closing_image) -> เก็บใน clv["books"]
     แบบย่อ [[เจ้า, เรต, ค่าน้ำ a, ค่าน้ำ b], ...] (แฮนดิแคป: เรตมุมเจ้าบ้าน a=เจ้าบ้าน b=เยือน · สูงต่ำ: เส้น a=สูง b=ต่ำ)
     ไว้วิเคราะห์ภายหลังว่าเจ้าไหนขยับก่อน/เห็นต่าง · กรอกเองไม่มีรายเจ้า"""
-    rec = next((r for r in store.history if r["id"] == rid), None)
-    if not rec:
+    rec0 = next((r for r in store.history if r["id"] == rid), None)
+    if not rec0:
         return None
+    rec = alt_view(rec0, market) if market else rec0       # market = ตลาดของไม้บทสรุป (คนละตลาดกับระบบหลัก)
     c = clv_compute(rec, line, w_mine, w_other)
     if c and source:
         c["source"] = source
@@ -1822,6 +1854,10 @@ def set_clv(store, rid, line, w_mine, w_other, source=None, books=None, consensu
         if bl:
             c["books"] = bl
             c["books_at"] = now_th("%Y-%m-%d %H:%M")
+    if c and market:
+        rec0["clv_alt"] = dict(c, m=market)
+        store.save()
+        return c
     if c:
         rec["clv"] = c
         clv_judge(store)                               # ราคาปิดใหม่อาจทำให้ Rule เงาครบเกณฑ์ CLV
@@ -7425,6 +7461,36 @@ def excluded_book(name):
     return any(base == b and (i is None or idx == i) for b, i in EXCLUDE_BOOKS)
 
 
+# เจ้าที่ใช้ราคาจากแหล่งเดียวกัน (16 ธ.ค. 2026 ผู้ใช้สั่ง: นับเป็นเจ้าเดียว) · {ชื่อฐานที่ตัด: ชื่อฐานที่เก็บ}
+# OLE777 = GK8: ราคาเหมือนกันทุกช่อง 59/60 คู่ (เจ้าคู่อื่นไม่เคยเหมือนกันเลย) · เดิมนับเป็น 2 เสียงตอนหาเรตกลาง/ราคากลาง
+# (เคส QPR U21 15 ธ.ค.: เรต 4 vs 3.25 เสมอกัน 3-3 เพราะนับซ้ำ)
+SAME_SOURCE = {"ole777": "gk8"}
+
+
+def source_key(name):
+    """เหมือน _book_key แต่เจ้าที่แหล่งเดียวกันได้ชื่อฐานเดียวกัน (ใช้นับจำนวนเจ้าไม่ซ้ำ)"""
+    base, idx = _book_key(name)
+    return SAME_SOURCE.get(base, base), idx
+
+
+def drop_same_source(m):
+    """ตัดเจ้าที่ราคามาจากแหล่งเดียวกับเจ้าอื่นในรูป (เก็บเจ้าหลักไว้) -> ข้อความ/None"""
+    books = [b for b in (m.get("books") or []) if isinstance(b, dict)]
+    bases = {_book_key(b.get("name"))[0]: b for b in books}
+    drop, notes = [], []
+    for b in books:
+        base = _book_key(b.get("name"))[0]
+        main = SAME_SOURCE.get(base)
+        if main and main in bases:
+            drop.append(b)
+            same = all(b.get(k) == bases[main].get(k) for k in ("hdp", "ou"))
+            notes.append(f'{b.get("name")} (= {bases[main].get("name")}' + ("" if same else " · ราคาในรูปไม่ตรงกัน อาจอ่านผิด") + ")")
+    if not drop or len(books) - len(drop) < 2:
+        return None
+    m["books"] = [b for b in books if b not in drop]
+    return "นับเจ้าที่ใช้ราคาแหล่งเดียวกันเป็นเจ้าเดียว: " + ", ".join(notes)
+
+
 def drop_excluded_books(m):
     """ตัดเจ้าที่อ่านยากออกจาก m["books"] (เหลืออย่างน้อย 2 เจ้า) -> ข้อความ/None"""
     books = [b for b in (m.get("books") or []) if isinstance(b, dict)]
@@ -7441,6 +7507,9 @@ def validate_match(m):
     dx = drop_excluded_books(m)
     if dx:
         w.append(dx)
+    ds = drop_same_source(m)
+    if ds:
+        w.append(ds)
     sw, sc_ = sanity_checks(m)
     w += sw
     m["critical"] = sc_

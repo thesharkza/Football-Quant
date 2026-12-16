@@ -3060,6 +3060,7 @@ def pending_cards(pend, sel):
         import rank as _R
     except Exception:  # noqa
         _R = None
+    n_need = 0
     for i, r in enumerate(pend):
         fe, pk = r["features"], r["pick"]
         tier = pk.get("tier", "")
@@ -3083,15 +3084,28 @@ def pending_cards(pend, sel):
             rg = chip(f'ช่อง {_G.NUM[c_["k"]]} · ' + (_G.label(r, c_) if c_["m"] else "ข้าม"), "acc" if c_["m"] else "off")
         except Exception:  # noqa
             rg = ""
+        cn = ""
+        try:                                           # บทสรุปบอกแทง แต่ยังไม่มีราคาปิดของตลาดไม้นั้น
+            import verdict as _V
+            nd_ = _V.closing_need(r)
+            if nd_:
+                n_need += 1
+                cn = (f'<div class="s-xs" style="margin:2px 0 8px;padding:6px 9px;border-radius:8px;border:1px solid #f5b942;color:#f5b942">'
+                      f'📷 ต้องส่งรูปราคาปิด <b>{e(nd_["market_th"])}</b> (ไม้บทสรุป: {e(nd_["label"])}) · {e(nd_["when"])}'
+                      + (' · ใช้แผง "📌 ราคาปิดของไม้บทสรุป" ในหน้าต่างใส่ผล' if nd_["alt"] else "") + '</div>')
+        except Exception:  # noqa
+            cn = ""
         items += (f'<button class="s-sel s-rv{" on" if r["id"] == sel else ""}" style="--dl:{min(.04 * i, .5):.2f}s" data-act="{e(r["id"])}">'
-                  f'<div class="tm">{gb}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>{gl}'
+                  f'<div class="tm">{gb}{e(fe["home"])} <span class="s-mut">vs</span> {e(fe["away"])}</div><div class="pk">{e(pk["label"])}</div>{gl}{cn}'
                   f'<div class="s-chips">{rg}{chip("ระดับ" + tier, "acc" if tier in ("สูง", "กลาง") else "off")}'
                   f'{chip("ข้าม", "warn") if pk.get("skip") else ""}'
-                  + ((chip("มีราคาปิดแล้ว", "ok") if r.get("clv") else chip("ยังไม่มีราคาปิด", "warn"))
+                  + ((chip("มีราคาปิดแล้ว", "ok") if r.get("clv") else chip("ยังไม่มีราคาปิด", "off"))
                      if str(pk.get("market", ""))[:2] in ("HD", "OU") else "")
                   + (chip("เตะ " + str(fe.get("kickoff_th"))[5:16], "off") if fe.get("kickoff_th") else chip(r.get("created", ""), "off"))
                   + '</div></button>')
-    return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div><div class="s-pickgrid">{items}</div>')
+    need_h = (f'<div class="s-xs s-rv" style="margin:-4px 0 10px;color:#f5b942">📷 ต้องส่งรูปราคาปิด {n_need} คู่ (ไม้ที่บทสรุปบอกแทง · '
+              'ราคาปิดคือตัวพิสูจน์ว่าบทสรุปได้ราคาดีกว่าตลาดจริง)</div>') if n_need else ""
+    return S.plain(f'<div class="s-h s-rv"><span>รอผล {len(pend)} นัด · แตะการ์ดเพื่อเลือกแมตช์ที่จบแล้ว</span></div>{need_h}<div class="s-pickgrid">{items}</div>')
 
 
 def settle_result(fe, pick, hg, ag, outcomes, r, pf, changes, new, life_changes):

@@ -94,6 +94,13 @@ def stats(history):
 
 
 def _clv(r, m):
+    if q.needs_alt_clv(r, m):                       # ไม้คนละตลาดกับระบบหลัก -> ราคาปิดของตลาดนั้น (clv_alt)
+        if not (r.get("clv_alt") or {}).get("m"):
+            return None
+        a = r["clv_alt"]["m"]
+        r = q.alt_view(r, a)
+        if r.get("clv") is None:
+            return None
     c = r.get("clv") or {}
     if c.get("clv") is None or q.clv_suspect(r):
         return None
