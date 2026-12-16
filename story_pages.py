@@ -1624,6 +1624,22 @@ def _verdict_html(rec, vst=None):
         what = ""
     li = lambda xs, mk: "".join(f'<div>{mk} {e(x)}</div>' for x in xs)
     body = li(d["why"], "•") + li(d["against"], "✗") + li(d["checks"], "⚠️")
+    if d.get("ind"):                                   # ตัวชี้วัดราคารายเจ้า (แสดงเทียบ ไม่เปลี่ยนคำตอบ)
+        icon = {"for": "🟢", "against": "🔴", "mixed": "🟡", "flat": "⚪", "tight": "🟢", "mid": "🟡", "wide": "🔴", "none": "⚪"}
+        rows_i = ""
+        for ik, nm_ in (("move", "ราคารายเจ้าขยับ"), ("disp", "ราคาแต่ละเจ้า")):
+            iv = d["ind"].get(ik)
+            if not iv:
+                continue
+            sx = ((vst or {}).get("sub") or {}).get((ik, iv["k"]))
+            fx_ = ""
+            if sx and iv["k"] != "none":
+                F2 = sx["fwd"]
+                fx_ = (f' <span class="s-mut">· กลุ่มนี้ผลจริง {F2["n"]}/{_V.IND_NEED} ไม้'
+                       + (f' {F2["profit"]:+.1f}' if F2["n"] else "") + '</span>')
+            rows_i += f'<div class="s-xs">{icon.get(iv["k"], "⚪")} {e(nm_)}: {e(iv["txt"])}{fx_}</div>'
+        if rows_i:
+            body += f'<div style="margin-top:6px" class="s-xs">ตัวชี้วัดราคา (ดูเทียบ · ยังไม่ใช้ตัดสิน):</div>{rows_i}'
 
     def grp(xs):                                     # รวมตามไม้: ไม้ ← ระบบ, ระบบ
         g = {}
