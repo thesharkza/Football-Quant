@@ -11,6 +11,7 @@ When you add a new system, filter, router, grade, or warning to the analysis car
    - Only change the decision rule (`decide()`) when the owner asks for it. Write the new rule down before seeing forward results, bump `VERD_VER`, and start a new `VERD_FROM` so the forward count stays honest.
 2. If the new item questions whether the data is correct (misread price, swapped teams, critical sanity issue), add it to `_data_problems()` / `_book_flag()`. The verdict then becomes "ตรวจราคาก่อนแทง".
 3. If a system's forward test fails, keep it as `compare` and say so in its `note`.
+4. Price indicators that don't pick a side (for example per-book movement `move_agree` or price spread `dispersion`) go in `verdict.indicators()`. They are shown as "ตัวชี้วัดราคา (ดูเทียบ)" with their own forward counter per value (`IND_NEED`), and they don't change the answer until the owner approves a rule.
 
 ## Other conventions
 

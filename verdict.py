@@ -94,6 +94,119 @@ def _src_flow(rec, ctx):
     return {"name": "ที่มาการไหล", "role": "compare", "m": None, "note": txt}
 
 
+# ----------------------------------------------------------------------------- ตัวชี้วัดราคารายเจ้า (16 ธ.ค. 2026 · แสดงเทียบ ไม่เปลี่ยนคำตอบ)
+# ใช้ราคารายเจ้าที่เก็บในระเบียน (match.books_c เริ่ม 14 ธ.ค. 2026) · ตัดเจ้าที่อ่านยาก · เจ้าที่ราคาเหมือนกันทุกช่อง (เช่น GK8 = OLE777) นับเป็นเจ้าเดียว
+# เกณฑ์ที่ตั้งไว้ก่อนดูผลไปข้างหน้า (ดูอย่างเดียว ตัดสินเมื่อกลุ่มละ IND_NEED ไม้): คาดว่า "เข้าข้างไม้" ดีกว่า "สวนไม้" และ "ตรงกัน" ดีกว่า "ห่างกัน" ทั้งกำไรและ CLV
+IND_NEED = 100
+_W_STEP = 0.03          # ค่าน้ำขยับน้อยกว่านี้ = นิ่ง
+
+
+def _books(rec):
+    """-> [(ชื่อ, hdp_open, hdp_cur, ou_open, ou_cur)] ไม่ซ้ำ ไม่มีเจ้าที่อ่านยาก"""
+    out, seen = [], {}
+    for b in (rec.get("match") or {}).get("books_c") or []:
+        if not isinstance(b, list) or len(b) < 5:
+            continue
+        try:
+            if q.excluded_book(b[0]):
+                continue
+        except Exception:  # noqa
+            pass
+        key = repr(b[1:5])
+        if key in seen:                              # ราคาเหมือนกันทุกช่อง = แหล่งเดียวกัน
+            out[seen[key]] = (out[seen[key]][0] + "=" + str(b[0]),) + out[seen[key]][1:]
+            continue
+        seen[key] = len(out)
+        out.append(tuple([str(b[0])] + list(b[1:5])))
+    return out
+
+
+def _side_px(m, row, cur):
+    """ไม้ m ในเจ้านี้ -> (เรตจากมุมฝั่งที่แทง [ยิ่งน้อยยิ่งแพง], ค่าน้ำฝั่งที่แทง) หรือ None"""
+    if m.startswith("HDP"):
+        x = row[2] if cur else row[1]
+        if not x:
+            return None
+        return (x[0], x[1]) if m == "HDP_HOME" else (-x[0], x[2])
+    x = row[4] if cur else row[3]
+    if not x:
+        return None
+    return (-x[0], x[1]) if m == "OU_OVER" else (x[0], x[2])   # สูง: เส้นขึ้น = แพงขึ้น · ต่ำ: เส้นลง = แพงขึ้น
+
+
+def move_agree(rec, m):
+    """ราคาแต่ละเจ้าขยับจากเปิดไปทางไหน เทียบกับไม้ m -> {"k": for/against/mixed/flat/none, "txt"}"""
+    bs = _books(rec)
+    if not m or not bs:
+        return {"k": "none", "txt": "ไม่มีราคารายเจ้า (ระเบียนก่อน 14 ธ.ค.)"}
+    fo, ag, fl = [], [], []
+    for row in bs:
+        o, c = _side_px(m, row, False), _side_px(m, row, True)
+        if not o or not c:
+            continue
+        if c[0] < o[0] - 1e-9 or (abs(c[0] - o[0]) < 1e-9 and c[1] <= o[1] - _W_STEP):
+            fo.append(row[0])                        # ฝั่งที่แทงแพงขึ้น = ตลาดเข้าข้างไม้นี้
+        elif c[0] > o[0] + 1e-9 or (abs(c[0] - o[0]) < 1e-9 and c[1] >= o[1] + _W_STEP):
+            ag.append(row[0])
+        else:
+            fl.append(row[0])
+    n = len(fo) + len(ag) + len(fl)
+    if not n:
+        return {"k": "none", "txt": "ไม่มีราคารายเจ้าของตลาดนี้"}
+    k = ("for" if fo and not ag and len(fo) * 2 >= n else "against" if ag and not fo and len(ag) * 2 >= n
+         else "mixed" if fo and ag else "flat")
+    th = {"for": "ราคาขยับเข้าข้างไม้นี้", "against": "ราคาขยับสวนไม้นี้", "mixed": "เจ้าขยับคนละทาง", "flat": "ราคานิ่ง"}[k]
+    det = " · ".join(x for x in (f"เข้า {', '.join(fo)}" if fo else "", f"สวน {', '.join(ag)}" if ag else "",
+                                f"นิ่ง {', '.join(fl)}" if fl else "") if x)
+    return {"k": k, "txt": f"{th} ({det})"}
+
+
+def dispersion(rec, m, skip_book=None):
+    """ราคาปัจจุบันของแต่ละเจ้าตรงกันแค่ไหน (ไม่นับเจ้าที่แทง: ราคาหลุดของเจ้านั้นคือเหตุผลที่แทง) -> {"k": tight/mid/wide/none, "txt"}"""
+    bs = _books(rec)
+    if skip_book:
+        sk = q._book_key(skip_book)
+        bs = [b for b in bs if not any(q._book_key(x) == sk for x in b[0].split("="))]
+    px = [(row[0], _side_px(m, row, True)) for row in bs] if m else []
+    px = [(n, p) for n, p in px if p]
+    if len(px) < 2:
+        return {"k": "none", "txt": "ราคารายเจ้าไม่พอเทียบ"}
+    lines = {}
+    for n, p in px:
+        lines.setdefault(round(p[0], 2), []).append((n, p[1]))
+    main = max(lines.values(), key=len)
+    off = len(px) - len(main)
+    ws = [w for _, w in main]
+    rng = max(ws) - min(ws)
+    k = "wide" if (off * 3 >= len(px) or rng > 0.15) else "tight" if (off == 0 and rng <= 0.08) else "mid"
+    th = {"tight": "ราคาตรงกัน", "mid": "ราคาต่างกันเล็กน้อย", "wide": "ราคาห่างกันมาก (ตลาดไม่แน่ใจ หรืออ่านรูปผิด)"}[k]
+    return {"k": k, "txt": f"{th} · {len(main)}/{len(px)} เจ้าเรตเดียวกัน · ค่าน้ำห่าง {rng:.2f}" + (" (ไม่นับเจ้าที่แทง)" if skip_book else "")}
+
+
+def fake_move(rec):
+    """เรตกลางขยับ ≥ 0.5 ลูก แต่ไม่มีเจ้าไหนขยับถึง = เรตกลางพลิกเพราะนับเจ้าคนละกลุ่ม (เคส QPR U21 15 ธ.ค. 2026: 4 -> 3.25)
+    -> ข้อความ/None"""
+    m = rec.get("match") or {}
+    bs = _books(rec)
+    if len(bs) < 2:
+        return None
+    out = []
+    for key, i_o, i_c, nm in (("hdp", 1, 2, "แฮนดิแคป"), ("ou", 3, 4, "สูง/ต่ำ")):
+        try:
+            sh = abs(float(m[key]["current"]["line"]) - float(m[key]["open"]["line"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        per = [abs(r[i_c][0] - r[i_o][0]) for r in bs if r[i_o] and r[i_c]]
+        if sh >= 0.5 - 1e-9 and per and max(per) < 0.5 - 1e-9:
+            out.append(f"{nm}: เรตกลางขยับ {sh:g} ลูก แต่ไม่มีเจ้าไหนขยับเกิน {max(per):g} ลูก "
+                       "(เรตกลางพลิกเพราะนับเจ้าคนละกลุ่ม ไม่ใช่ราคาขยับจริง · สัญญาณเรตขยับของคู่นี้เชื่อไม่ได้)")
+    return " · ".join(out) or None
+
+
+def indicators(rec, m, book=None):
+    return {"move": move_agree(rec, m), "disp": dispersion(rec, m, book)}
+
+
 SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow)
 
 
@@ -105,6 +218,9 @@ def _data_problems(rec, ctx):
         out.append("เหย้า/เยือนอาจสลับกัน")
     for c in (m.get("critical") or [])[:2]:
         out.append(str(c))
+    fm = fake_move(rec)
+    if fm:
+        out.append(fm)
     return out
 
 
@@ -174,9 +290,11 @@ def decide(rec):
             agree.append(s)
         else:
             disagree.append(s)
-    out.update(agree=agree, disagree=disagree, silent=silent)
+    out.update(agree=agree, disagree=disagree, silent=silent, ind=None)
     if not m:
+        out["checks"] = [x for x in _data_problems(rec, ctx) if "เรตกลางขยับ" in x]   # ข้ามอยู่แล้ว แต่บอกว่าช่องอาจผิดเพราะเรตขยับปลอม
         return out
+    out["ind"] = indicators(rec, m, book)
     out.update(act="bet", m=m, label=_lab(rec, m), book=book, price=price, ev=ev,
                conf="หนักแน่น" if (gm == m and c.get("m") == m) else "ปกติ")
     if gm == m and c.get("m") == m:
@@ -195,7 +313,7 @@ def decide(rec):
 
 # ----------------------------------------------------------------------------- ผลไปข้างหน้า
 def stats(history):
-    return q._hist_memo("verdict_stats", history, lambda: _calc(history), (VERD_VER, 1))
+    return q._hist_memo("verdict_stats", history, lambda: _calc(history), (VERD_VER, 2))
 
 
 def _calc(history):
@@ -203,6 +321,7 @@ def _calc(history):
     import flowsrc as FS
     rs = sorted([r for r in history if r.get("status") == "settled" and r.get("score")], key=lambda r: str(r.get("created", "")))
     walk, fwd, cw, cf = [], [], [], []
+    sub = {}                                         # (ตัวชี้วัด, ค่า) -> ไม้/CLV ย้อนหลังและไปข้างหน้า (ดูอย่างเดียว)
     for r in rs:
         try:
             d = decide(r)
@@ -225,12 +344,23 @@ def _calc(history):
             fwd.append(it)
             if v is not None:
                 cf.append(v)
+        for ik, iv in (d.get("ind") or {}).items():
+            a = sub.setdefault((ik, iv["k"]), {"walk": [], "fwd": [], "cw": [], "cf": []})
+            a["walk"].append(it)
+            if v is not None:
+                a["cw"].append(v)
+            if is_f:
+                a["fwd"].append(it)
+                if v is not None:
+                    a["cf"].append(v)
     mean = lambda xs: (len(xs), sum(xs) / len(xs) if xs else None)
     F = q._vs_noskill(fwd)
     cfm = mean(cf)
     verdict = ("pending" if F["n"] < VERD_NEED else
                "pass" if (F["profit"] > 0 and cfm[1] is not None and cfm[1] > 0) else "fail")
-    return {"walk": q._vs_noskill(walk), "fwd": F, "clv_walk": mean(cw), "clv_fwd": cfm, "verdict": verdict}
+    subs = {k: {"walk": q._vs_noskill(a["walk"]), "fwd": q._vs_noskill(a["fwd"]), "clv_walk": mean(a["cw"]), "clv_fwd": mean(a["cf"])}
+            for k, a in sub.items()}
+    return {"walk": q._vs_noskill(walk), "fwd": F, "clv_walk": mean(cw), "clv_fwd": cfm, "verdict": verdict, "sub": subs}
 
 
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
