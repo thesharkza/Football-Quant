@@ -725,7 +725,9 @@ def _hero(m, f, pick, res=None):
                     f'{e(nm_)} · ระบบ: {e(sy_)}{bet_}<div class="s-xs s-mut">{e(why_)} · ทดสอบ</div></div>')
     except Exception:  # noqa
         reg_html = ""
-    pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s"><div class="k">{e(head_k)}</div>'
+    verd_html = _verdict_html({"id": None, "match": (res or {}).get("m") or {}, "features": f, "pick": pick,
+                               "warns": (res or {}).get("warns") or []}, (res or {}).get("verd_st"))
+    pk = (f'<div class="s-pick {cls_} s-rv" style="--dl:.25s">{verd_html}<div class="k">{e(head_k)}</div>'
           f'<div class="lb">{e(head_lb)}</div>{grade_html}{reg_html}{vote_html}{sys_line}'
           f'<div class="row">{side_stat}{stats}</div>'
           f'{neg_band}{_alert_box(red_, [], top=3) if red_ else ""}'
@@ -1604,6 +1606,52 @@ def _flowsrc_txt(rec, lb, fst=None):
         return t
     except Exception:  # noqa
         return ""
+
+
+def _verdict_html(rec, vst=None):
+    """บทสรุปไม้เดียว (verdict.py): รวมทุกระบบและคำเตือนของคู่นี้ เหลือคำตอบเดียวพร้อมเหตุผล"""
+    try:
+        import verdict as _V
+        d = _V.decide(rec)
+    except Exception:  # noqa
+        return ""
+    col = {"bet": "#3ddc97", "check": "#f5b942", "skip": "#a9b4c4"}[d["act"]]
+    act = {"bet": "แทง", "check": "ตรวจราคาก่อนแทง", "skip": "ข้ามคู่นี้"}[d["act"]]
+    if d["m"]:
+        what = (f'<b>{e(d["label"])}</b>' + (f' @{d["price"]:.2f} ที่ <b>{e(d["book"])}</b>' if d["price"] else "")
+                + (f' <span class="s-mut">· หลักฐาน{e(d["conf"])}</span>' if d["conf"] else ""))
+    else:
+        what = ""
+    li = lambda xs, mk: "".join(f'<div>{mk} {e(x)}</div>' for x in xs)
+    body = li(d["why"], "•") + li(d["against"], "✗") + li(d["checks"], "⚠️")
+
+    def grp(xs):                                     # รวมตามไม้: ไม้ ← ระบบ, ระบบ
+        g = {}
+        for x in xs:
+            g.setdefault(x["m"], [])
+            if x["name"] not in g[x["m"]]:
+                g[x["m"]].append(x["name"])
+        return "".join(f'<div class="s-xs" style="margin-top:2px"><b>{e(_V._lab(rec, m_))}</b> ← {e(", ".join(v))}</div>'
+                       for m_, v in g.items())
+    cmp_ = ""
+    if d["agree"]:
+        cmp_ += f'<div style="margin-top:6px" class="s-xs">เห็นด้วย ({len({x["name"] for x in d["agree"]})}): {e(", ".join(dict.fromkeys(x["name"] for x in d["agree"])))}</div>'
+    if d["disagree"]:
+        cmp_ += (f'<div style="margin-top:6px" class="s-xs">{"ระบบที่ยังเสนอไม้ (ไม่ใช้ตัดสิน)" if d["act"] == "skip" else "ไม่เห็นด้วย"}:</div>'
+                 + grp(d["disagree"]))
+    fw = ""
+    if vst:
+        F, cf = vst["fwd"], vst["clv_fwd"]
+        st_ = {"pass": "ผ่านเกณฑ์", "fail": "ไม่ผ่านเกณฑ์"}.get(vst["verdict"], f'{F["n"]}/{_V.VERD_NEED} ไม้')
+        fw = (f'<div class="s-xs s-mut" style="margin-top:6px">ผลจริงของบทสรุปตั้งแต่ {e(_V.VERD_FROM[:10])}: {e(st_)}'
+              + (f' · {F["profit"]:+.1f} หน่วย' if F["n"] else "")
+              + (f' · CLV {cf[1] * 100:+.2f}% ({cf[0]})' if cf[0] else "")
+              + f' · ย้อนหลัง {vst["walk"]["n"]} ไม้ {vst["walk"]["profit"]:+.1f} (ดูดีเกินจริง)</div>')
+    return (f'<div style="margin:4px 0 12px;padding:12px 14px;border-radius:12px;border:1.5px solid {col};'
+            f'text-align:left;font-size:.9rem;line-height:1.65">'
+            f'<div style="font-size:.78rem;letter-spacing:.04em;opacity:.8">📌 บทสรุป (รวมทุกระบบและคำเตือนของคู่นี้)</div>'
+            f'<div style="font-size:1.15rem;font-weight:800;margin:2px 0 6px"><span style="color:{col}">{act}</span>'
+            f'{" · " + what if what else ""}</div>{body}{cmp_}{fw}</div>')
 
 
 def _dpick_txt(rec, lb):

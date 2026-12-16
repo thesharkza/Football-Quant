@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -575,6 +575,8 @@ def add_fade(res, history):
         res["flow_st"] = _FS.stats(history)              # ผลย้อนหลังของหมวดย่อย -> ต่อท้ายบรรทัดที่มาการไหลบนการ์ด
         import dpick as _DP
         res["dp_st"] = _DP.stats(history)                # ระบบสวนต่อไม่ผ่าน -> หัวการ์ดใช้ไม้ต่อไม้ V2
+        import verdict as _V
+        res["verd_st"] = _V.stats(history)               # ผลจริงของบทสรุปไม้เดียว (หัวการ์ด)
     except Exception:  # noqa
         pass
 
