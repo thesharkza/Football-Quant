@@ -3288,6 +3288,17 @@ def _fh_line(v):
     return f"{v:g}" if abs(v * 2 - round(v * 2)) < 1e-9 else f"{v - .25:g}/{v + .25:g}"
 
 
+def _fh_v2(s_):
+    """บรรทัดสรุปเกณฑ์เดิม (v2 · หยุดนับ 18 ธ.ค. 2026)"""
+    v = s_.get("v2") or {}
+    m = v.get("money") or {}
+    if not v.get("qual"):
+        return ""
+    t = (f'{m["n"]} ไม้มีราคา กำไร {m["profit"]:+.2f} z {m["z"]:+.2f}' if m.get("n") else "ยังไม่มีไม้ที่มีราคา")
+    return (f'<div class="s-note" style="margin-top:6px">เกณฑ์เดิม (เจ้าบ้านต่อ ≥ 0.5/1 · เต็มเวลา ≥ 3 · 14–17 ธ.ค. 2026 · หยุดนับ): '
+            f'{v["qual"]} คู่ · {t}</div>')
+
+
 def fhalf_top(s_, fh):
     """ส่วนบนของแท็บครึ่งแรก: เกณฑ์ ความคืบหน้า ตัวเลขหลัก งานที่ต้องทำ"""
     g = s_["groups"]["all"]
@@ -3295,12 +3306,12 @@ def fhalf_top(s_, fh):
     need = fh.FH_NEED
     done = m["n"] >= need
     verdict = (("ผ่านเกณฑ์", "ok") if s_["pass"] else ("ไม่ผ่าน", "bad")) if done else (f'{m["n"]}/{need} ไม้', "acc")
-    rule = chips([("เจ้าบ้านต่อ ≥ 0.5/1", "off"), ("สูง/ต่ำเต็มเวลา ≥ 3", "off"), ("แทงสูงครึ่งแรก", "off"),
-                  (f"เริ่ม {fh.FH_FROM[:10]}", "off")])
+    rule = chips([("ทีมต่อ ≥ 0.5/1 ฝั่งไหนก็ได้", "off"), ("สูง/ต่ำเต็มเวลา ≥ 2.5/3", "off"), ("ระบบหลักเลือกทีมต่อ", "off"),
+                  ("แทงสูงครึ่งแรก", "off"), (f"เริ่ม {fh.FH_FROM[:10]}", "off")])
     head = (f'<div class="s-card s-rv"><div class="s-h"><span>ตัวนับสูงครึ่งแรก</span>{chip(verdict[0], verdict[1])}</div>'
             f'{rule}<div style="margin:12px 0 6px">{bar(m["n"] / need, "t", "fat")}</div>'
             f'<div class="s-note">เกณฑ์ผ่าน (ตั้งก่อนเห็นผล): ครบ {need} ไม้ · กำไรเป็นบวก · z ≥ {fh.FH_Z:g} '
-            f'· นับเฉพาะคู่ที่บันทึกราคาครึ่งแรกก่อนเตะ · ไม่เปลี่ยนไม้ของระบบใด</div></div>')
+            f'· นับเฉพาะคู่ที่บันทึกราคาครึ่งแรกก่อนเตะ · ไม่เปลี่ยนไม้ของระบบใด</div>{_fh_v2(s_)}</div>')
 
     def kpi(t, v, d, cls=""):
         return f'<div class="s-kpi"><div class="t">{e(t)}</div><div class="v {cls}">{v}</div><div class="d">{d}</div></div>'
@@ -3333,7 +3344,7 @@ def fhalf_bottom(s_, fh):
     """ส่วนล่างของแท็บครึ่งแรก: เทียบกลุ่ม คู่ล่าสุด ผลศึกษาย้อนหลัง"""
     body = ""
     rows = ""
-    for i, (k, lab) in enumerate((("all", "ทั้งหมดที่เข้าเกณฑ์"), ("big", "เจ้าบ้านต่อ ≥ 1"), ("small", "เจ้าบ้านต่อ 0.5/1"))):
+    for i, (k, lab) in enumerate((("all", "ทั้งหมดที่เข้าเกณฑ์"), ("big", "ทีมต่อ ≥ 1"), ("small", "ทีมต่อ 0.5/1"))):
         g = s_["groups"][k]
         mm, (ng, a, ex) = g["money"], g["goals"][:3]
         n5, h5, e5 = g["h05"][:3]
@@ -3365,7 +3376,7 @@ def fhalf_bottom(s_, fh):
             else:
                 res, price = chip("ไม่มีราคา", "off"), "ไม่มีราคาครึ่งแรก"
             sub = (f'ครึ่งแรก {f_["ht"][0]}-{f_["ht"][1]} · จบ {r["score"][0]}-{r["score"][1]} · {price} · '
-                   f'เจ้าบ้านต่อ {abs(fe["line_c"]):g} · เต็มเวลา {fe["ou_c"]:g}' + (f' · คาดครึ่งแรก {x["mdl"]["lam1"]:.2f}' if x["mdl"] else ""))
+                   f'{e(fe["home"] if fe["line_c"] < 0 else fe["away"])} ต่อ {abs(fe["line_c"]):g} · เต็มเวลา {fe["ou_c"]:g}' + (f' · คาดครึ่งแรก {x["mdl"]["lam1"]:.2f}' if x["mdl"] else ""))
             lst += (f'<div class="s-cmprow s-rv" style="--dl:{min(.02 * i, .3):.2f}s;margin-top:8px"><div class="nm">'
                     f'<span>{e(fe["home"])} vs {e(fe["away"])}</span>{res}</div><div class="sub">{e(sub)}</div></div>')
         body += card(f"คู่ที่นับแล้ว · ล่าสุด {min(len(done), 30)} คู่", lst, dl=.05)
@@ -3380,6 +3391,7 @@ def fhalf_bottom(s_, fh):
     body += card("ผลศึกษาย้อนหลัง · ยุโรป 17 ลีก 36,420 คู่",
                  '<div class="s-note">ป้ายขวา = ครึ่งแรกมีประตูเกินที่ตลาดคาด (ก่อนหักค่าน้ำ)</div>' + st_rows
                  + '<div class="s-note" style="margin-top:10px">สรุป: เข้าบ่อยจริง แต่ตลาดรู้อยู่แล้วเกือบทั้งหมด · ส่วนเกินมาจากราคาเต็มเวลาสูงเป็นหลัก '
+                   '· เกณฑ์ใหม่ได้คู่มากขึ้นราว 2 เท่า แต่ส่วนเกินบางลง (+3.6% จาก +5.1%) · เงื่อนไข “ระบบหลักเลือกทีมต่อ” ทดสอบย้อนหลังไม่ได้ '
                    '(ทีมเยือนต่อก็ได้ใกล้กัน) · ส่วนเกิน 4-5% บางกว่าค่าน้ำครึ่งแรกปกติ 5-7% · ข้อมูลชุดนั้นไม่มีราคาครึ่งแรกจริง '
                    'จึงต้องเก็บราคาจริงก่อนเตะเพื่อพิสูจน์</div>', dl=.1)
     return S.plain(body)
