@@ -17,6 +17,14 @@ When you add a new system, filter, router, grade, or warning to the analysis car
 
 After each settled match, `review.review()` separates decision quality from luck. Decision quality comes from the closing price (CLV) of the summary's bet; luck is the result against the line. `_review_chapter` shows the counts, and the settle page shows the review card. The score-vs-market residual (`score_ind`) is a verdict indicator. Systems added later show up in the review automatically, because it reads `verdict.decide()` sources.
 
+## Ask-the-system chat (askai.py)
+
+The analysis card and the settle dialog have a "💬 ถามระบบเกี่ยวกับคู่นี้" chat (admin only). `askai.context()` turns everything on the card into text and sends it to Gemini with the user's question. The AI only explains; it never changes the pick or the verdict, and the chat is not saved to history.
+
+- Systems added to `verdict.SOURCES` appear in the chat automatically.
+- When a new system has its own forward counter, add one line for it in `askai._sec_systems()`.
+- If the AI should ever give its own bet/skip answer, add it to `verdict.SOURCES` as `compare` with a pre-registered forward counter first.
+
 ## Other conventions
 
 - Reply to the owner in Thai.

@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -388,6 +388,7 @@ def get_opts():
     return {"model": (ss.get("opt_model") or q.MODEL_IMAGES).strip(),
             "model_ctx": (ss.get("opt_model_ctx") or q.MODEL_CONTEXT).strip(),
             "model_clv": (ss.get("opt_model_clv") or q.MODEL_CLV).strip(),
+            "model_chat": (ss.get("opt_model_chat") or q.MODEL_CONTEXT).strip(),
             "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
             "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
             "desp": ss.get("opt_desp") or "ไม่มี",
@@ -662,6 +663,76 @@ def flow_lean_view(rec, mix_m=None):
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
 
 
+def ask_panel(rec, key):
+    """💬 แชทถามระบบเกี่ยวกับคู่นี้ (askai.py · 17 ธ.ค. 2026) · AI อธิบายจากข้อมูลในการ์ดเท่านั้น ไม่เปลี่ยนไม้/บทสรุป
+    เฉพาะผู้ดูแล (ใช้โควตา Gemini) · บทสนทนาอยู่ในเซสชัน ไม่บันทึกลงประวัติ"""
+    if not IS_ADMIN:
+        return
+    try:
+        import askai as _A
+    except Exception as ex_:  # noqa
+        st.caption(f"แชทถามระบบใช้ไม่ได้: {type(ex_).__name__}")
+        return
+    hk = f"ask_hist_{rec.get('id') or key}"
+    hist = ss.setdefault(hk, [])
+    with st.expander("💬 ถามระบบเกี่ยวกับคู่นี้" + (f" ({len(hist) // 2} คำถาม)" if hist else ""), expanded=bool(hist)):
+        st.caption("AI อ่านข้อมูลทั้งการ์ด (ราคาทุกเจ้า บทสรุป ทุกระบบ คำเตือน ราคาปิด ผลงานไปข้างหน้า) แล้วตอบ · "
+                   "อธิบายอย่างเดียว ไม่เปลี่ยนไม้หรือบทสรุป · คำตอบของระบบคือบทสรุป 📌")
+        box = st.container()
+        ask_q = None
+        qc = st.columns(len(_A.QUICK))
+        for i, t in enumerate(_A.QUICK):
+            if qc[i].button(t, key=f"ask_quick_{key}_{i}", use_container_width=True):
+                ask_q = t
+        with st.form(f"ask_form_{key}", clear_on_submit=True):
+            txt = st.text_area("คำถาม", key=f"ask_txt_{key}", height=80, label_visibility="collapsed",
+                               placeholder="พิมพ์คำถาม เช่น ถ้าราคาไหลไปเรต 0 ยังน่าแทงไหม · ทำไม 1X2 ไม่ยืนยันถึงไม่เสนอไม้")
+            if st.form_submit_button("ถาม", type="primary"):
+                ask_q = (txt or "").strip() or None
+        if ask_q:
+            o_ = get_opts()
+            if not o_["api_key"]:
+                st.error("ยังไม่ได้ตั้งค่า GEMINI_API_KEY")
+            elif len(hist) // 2 >= _A.ASK_MAX_TURNS:
+                st.warning(f"ถามคู่นี้ครบ {_A.ASK_MAX_TURNS} คำถามแล้วในรอบนี้ (กันโควตา Gemini หมด) · กดล้างแชทเพื่อเริ่มใหม่")
+            else:
+                try:
+                    with st.spinner("กำลังคิด ..."):
+                        ctx_ = _A.context(rec, page_store().history, _RV_bias())
+                        ans_ = _A.ask(ctx_, hist, ask_q, o_["model_chat"], o_["api_key"])
+                    hist += [{"role": "user", "text": ask_q}, {"role": "ai", "text": ans_}]
+                except (SystemExit, ValueError) as ex_:
+                    st.error(str(ex_))
+                except Exception as ex_:  # noqa
+                    st.error(f"ถามไม่สำเร็จ: {type(ex_).__name__}: {str(ex_)[:200]}")
+        with box:
+            for m_ in hist:
+                with st.chat_message("user" if m_["role"] == "user" else "assistant"):
+                    st.markdown(m_["text"])
+        if hist and st.button("ล้างแชท", key=f"ask_clear_{key}"):
+            ss[hk] = []
+            st.rerun()
+
+
+def _RV_bias():
+    try:
+        import review as _RV
+        return _RV.bias_map(page_store().history)
+    except Exception:  # noqa
+        return None
+
+
+def _rec_of(res):
+    """รายการในประวัติของการ์ดนี้ (ถ้าบันทึกแล้ว) หรือประกอบจากผลวิเคราะห์"""
+    rid = res.get("rid") or ((res.get("saved") or (None,))[0] if res.get("saved") else None)
+    if rid:
+        r_ = next((r for r in page_store().history if r.get("id") == rid), None)
+        if r_:
+            return r_
+    return {"id": rid, "created": q.now_th("%Y-%m-%d %H:%M"), "status": "pending", "features": res["f"],
+            "match": res.get("m") or {}, "pick": res["pick"], "warns": res.get("warns") or []}
+
+
 def render_result(res, key="r"):
     f = res["f"]
     if res.get("saved"):
@@ -682,6 +753,10 @@ def render_result(res, key="r"):
                    (res.get("blend") or {}).get("m"))
     st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
                        file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
+    try:
+        ask_panel(_rec_of(res), key=f"res_{key}")
+    except Exception:  # noqa
+        pass
     with st.expander("รายงานฉบับเต็ม (ข้อความ)"):
         st.text(res["report"])
     if res.get("saved"):
@@ -871,6 +946,7 @@ with tab1:
             mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
             mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
             mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
+            st.text_input("โมเดลแชทถามระบบ (💬 ในการ์ด)", value=q.MODEL_CONTEXT, key="opt_model_chat")
             if not q.get_api_key(secret):
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
             else:
@@ -1234,6 +1310,10 @@ def settle_dialog(rid):
         vd_ = _V.decide(rec)
         if vd_["act"] in ("bet", "check") and q.needs_alt_clv(rec, vd_["m"]):
             clv_panel(store_, rec, kp="dlg_", alt_m=vd_["m"])
+    except Exception:  # noqa
+        pass
+    try:
+        ask_panel(rec, key=f"dlg_{rid}")
     except Exception:  # noqa
         pass
     delete_panel(store_, rid, kp="dlg_")
