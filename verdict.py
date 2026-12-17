@@ -211,7 +211,19 @@ def indicators(rec, m, book=None, bias=None):
     return out
 
 
-SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow)
+def _src_ai(rec, ctx):
+    """ปุ่ม AI วิเคราะห์ (askai.py · 17 ธ.ค. 2026 ผู้ใช้สั่ง) · ดูเทียบ จนกว่าจะผ่านเกณฑ์ไปข้างหน้า (100 ไม้ · กำไร/CLV บวก)"""
+    a = rec.get("ai") or {}
+    if not a.get("act"):
+        return []
+    bet = a["act"] == "bet" and a.get("m")
+    conf = {"low": "มั่นใจต่ำ", "medium": "มั่นใจกลาง", "high": "มั่นใจสูง"}.get(a.get("conf"), "")
+    note = ("" if bet else "ข้าม · ") + (conf + " · " if conf else "") + (a.get("summary") or "")[:140]
+    return {"name": "AI วิเคราะห์", "role": "compare", "m": a.get("m") if bet else None,
+            "note": note + " · ดูเทียบ (เริ่มนับ 17 ธ.ค. 2026)"}
+
+
+SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai)
 
 
 # ----------------------------------------------------------------------------- ตรวจข้อมูล

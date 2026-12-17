@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -388,6 +388,7 @@ def get_opts():
     return {"model": (ss.get("opt_model") or q.MODEL_IMAGES).strip(),
             "model_ctx": (ss.get("opt_model_ctx") or q.MODEL_CONTEXT).strip(),
             "model_clv": (ss.get("opt_model_clv") or q.MODEL_CLV).strip(),
+            "model_ai": (ss.get("opt_model_ai") or _askai_model()).strip(),
             "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
             "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
             "desp": ss.get("opt_desp") or "ไม่มี",
@@ -662,6 +663,102 @@ def flow_lean_view(rec, mix_m=None):
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
 
 
+def _askai_model():
+    try:
+        import askai as _A
+        return _A.MODEL_AI
+    except Exception:  # noqa
+        return q.MODEL_CONTEXT
+
+
+def ai_panel(store_, rec, key):
+    """🤖 AI วิเคราะห์ (askai.py · 17 ธ.ค. 2026): คู่ที่บทสรุปบอกแทง -> Gemini ค้นข้อมูล + ตัดสินไม้ ครั้งเดียวต่อคู่ ก่อนเตะ
+    ดูเทียบในบทสรุป ไม่เปลี่ยนคำตอบ · เฉพาะผู้ดูแล (ใช้โควตา Gemini)"""
+    if not IS_ADMIN or not rec or not rec.get("id"):
+        return
+    try:
+        import askai as _A
+    except Exception as ex_:  # noqa
+        st.caption(f"AI วิเคราะห์ใช้ไม่ได้: {type(ex_).__name__}")
+        return
+    a = rec.get("ai") or {}
+    d, why = _A.eligible(rec)
+    if not a.get("act") and (d is None or d.get("act") != "bet"):
+        return                                      # บทสรุปไม่ได้บอกแทง -> ไม่มีปุ่ม
+    in_hist = any(r.get("id") == rec["id"] for r in store_.history)
+    with st.container(border=True):
+        st.markdown("**🤖 AI วิเคราะห์** · ค้นข้อมูลเพิ่ม + ตัดสินไม้ (ดูเทียบ ไม่เปลี่ยนบทสรุป)")
+        if not a.get("act"):
+            o_ = get_opts()
+            st.caption(f"โมเดล {o_['model_ai']} + Google Search เรียกครั้งเดียว · ค้นตัวเจ็บ ตัวจริง โปรแกรม แรงจูงใจ ฟอร์ม ข่าวที่อธิบายราคา "
+                       "แล้วเลือก แทงฝั่งบทสรุป / แทงอีกฝั่ง / ข้าม · ข้อเท็จจริงที่ไม่มีแหล่งถูกตัดทิ้ง · กดได้ครั้งเดียวต่อคู่ และต้องก่อนเตะ")
+            dis = bool(why) or not in_hist or not o_["api_key"]
+            if why:
+                st.caption(f"กดไม่ได้: {why}")
+            elif not in_hist:
+                st.caption("กดไม่ได้: ต้องบันทึกการวิเคราะห์ก่อน")
+            elif not o_["api_key"]:
+                st.caption("กดไม่ได้: ยังไม่ได้ตั้งค่า GEMINI_API_KEY")
+            if st.button("🤖 AI วิเคราะห์", key=f"ai_go_{key}", type="primary", disabled=dis, use_container_width=True):
+                try:
+                    with st.spinner("AI กำลังค้นข้อมูลและวิเคราะห์ (อาจใช้เวลา 1-2 นาที) ..."):
+                        _A.run(store_, rec["id"], o_["model_ai"], o_["api_key"])
+                    ss.pop("dlg_story", None)
+                    st.rerun()
+                except (SystemExit, ValueError) as ex_:
+                    st.error(str(ex_))
+                except Exception as ex_:  # noqa
+                    st.error(f"AI วิเคราะห์ไม่สำเร็จ: {type(ex_).__name__}: {str(ex_)[:200]}")
+            return
+        f_ = rec.get("features") or {}
+        lab_ = lambda m: _A._lab(f_, m)
+        if a["act"] == "bet":
+            rel = "เห็นด้วยกับบทสรุป" if a.get("m") == a.get("v_m") else "สวนบทสรุป (แทงอีกฝั่ง)"
+            head = f"AI: **แทง {lab_(a['m'])}** · {rel}"
+        else:
+            head = f"AI: **ข้าม** · ไม่เห็นด้วยกับบทสรุปที่บอกแทง {lab_(a.get('v_m'))}"
+        conf = {"low": "มั่นใจต่ำ", "medium": "มั่นใจกลาง", "high": "มั่นใจสูง"}.get(a.get("conf"), "")
+        st.markdown(head + (f" · {conf}" if conf else "") + f" · {a.get('at', '')} · {a.get('model', '')}")
+        if a.get("summary"):
+            st.markdown(a["summary"])
+        for n_ in a.get("notes") or []:
+            st.warning(n_)
+        if a.get("reasons"):
+            st.markdown("**เหตุผล**\n" + "\n".join(f"- {x}" for x in a["reasons"]))
+        if a.get("risks"):
+            st.markdown("**ความเสี่ยง**\n" + "\n".join(f"- {x}" for x in a["risks"]))
+        with st.expander(f"ข้อเท็จจริงที่ค้นเจอ ({len(a.get('facts') or [])} ข้อ) · แหล่งอ้างอิง"):
+            for x in a.get("facts") or []:
+                tm = {"home": f_.get("home"), "away": f_.get("away"), "both": "ทั้งสองทีม"}.get(x.get("team"), "")
+                st.markdown(f"- [{_A.TOPIC_TH.get(x.get('topic'), x.get('topic') or '')}] {tm}: {x.get('fact')} "
+                            f"· _{x.get('source')}{(' · ' + x['date']) if x.get('date') and x['date'] != 'null' else ''}_")
+            if a.get("not_found"):
+                st.caption("ค้นแล้วไม่เจอ: " + " · ".join(a["not_found"]))
+            if a.get("sources"):
+                st.caption("แหล่งจากการค้นจริง: " + " · ".join(f"[{s_.get('title') or 'ลิงก์'}]({s_.get('uri')})" if s_.get("uri")
+                                                              else (s_.get("title") or "") for s_ in a["sources"]))
+        try:
+            s_ = _A.stats(store_.history)
+            o = s_["own"]
+            st.caption(f"ผลไปข้างหน้าของ AI (เริ่ม 17 ธ.ค. 2026 · เกณฑ์ {_A.AI_NEED} ไม้ กำไรบวก CLV บวก): "
+                       + (f"{o['n']} ไม้ กำไร {o['profit']:+.2f}" if o["n"] else "ยังไม่มีไม้ที่จบ")
+                       + (f" · CLV {s_['clv'][1] * 100:+.2f}% ({s_['clv'][0]})" if s_["clv"][1] is not None else "")
+                       + (f" · รอผล {s_['pending']} คู่" if s_["pending"] else ""))
+        except Exception:  # noqa
+            pass
+
+
+def _rec_of(res):
+    """รายการในประวัติของการ์ดนี้ (ถ้าบันทึกแล้ว) หรือประกอบจากผลวิเคราะห์"""
+    rid = res.get("rid") or ((res.get("saved") or (None,))[0] if res.get("saved") else None)
+    if rid:
+        r_ = next((r for r in page_store().history if r.get("id") == rid), None)
+        if r_:
+            return r_
+    return {"id": rid, "created": q.now_th("%Y-%m-%d %H:%M"), "status": "pending", "features": res["f"],
+            "match": res.get("m") or {}, "pick": res["pick"], "warns": res.get("warns") or []}
+
+
 def render_result(res, key="r"):
     f = res["f"]
     if res.get("saved"):
@@ -682,6 +779,10 @@ def render_result(res, key="r"):
                    (res.get("blend") or {}).get("m"))
     st.download_button("ดาวน์โหลดรายงาน (HTML แบบเล่าเรื่อง เปิดได้ทุกเครื่อง)", SP.analysis_document(res),
                        file_name=f"{q.slug(f['home'] + '-vs-' + f['away'])}.html", mime="text/html", key=f"dl_{key}")
+    try:
+        ai_panel(page_store(), _rec_of(res), key=f"res_{key}")
+    except Exception:  # noqa
+        pass
     with st.expander("รายงานฉบับเต็ม (ข้อความ)"):
         st.text(res["report"])
     if res.get("saved"):
@@ -871,6 +972,7 @@ with tab1:
             mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
             mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
             mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
+            st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_askai_model(), key="opt_model_ai")
             if not q.get_api_key(secret):
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
             else:
@@ -1234,6 +1336,10 @@ def settle_dialog(rid):
         vd_ = _V.decide(rec)
         if vd_["act"] in ("bet", "check") and q.needs_alt_clv(rec, vd_["m"]):
             clv_panel(store_, rec, kp="dlg_", alt_m=vd_["m"])
+    except Exception:  # noqa
+        pass
+    try:
+        ai_panel(store_, rec, key=f"dlg_{rid}")
     except Exception:  # noqa
         pass
     delete_panel(store_, rid, kp="dlg_")
