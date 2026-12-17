@@ -17,13 +17,14 @@ When you add a new system, filter, router, grade, or warning to the analysis car
 
 After each settled match, `review.review()` separates decision quality from luck. Decision quality comes from the closing price (CLV) of the summary's bet; luck is the result against the line. `_review_chapter` shows the counts, and the settle page shows the review card. The score-vs-market residual (`score_ind`) is a verdict indicator. Systems added later show up in the review automatically, because it reads `verdict.decide()` sources.
 
-## Ask-the-system chat (askai.py)
+## AI analysis button (askai.py)
 
-The analysis card and the settle dialog have a "💬 ถามระบบเกี่ยวกับคู่นี้" chat (admin only). `askai.context()` turns everything on the card into text and sends it to Gemini with the user's question. The AI only explains; it never changes the pick or the verdict, and the chat is not saved to history.
+Matches where the verdict says bet get a "🤖 AI วิเคราะห์" button (admin only) on the analysis card and in the settle dialog. One Gemini call with Google Search (`askai.MODEL_AI`, owner chose `gemini-3.8-flash`) searches for team news, lineups, schedule, motivation, form and news behind price moves, then decides: bet the verdict side, bet the other side of the same market, or skip. `askai.context()` sends everything on the card as data.
 
-- Systems added to `verdict.SOURCES` appear in the chat automatically.
-- When a new system has its own forward counter, add one line for it in `askai._sec_systems()`.
-- If the AI should ever give its own bet/skip answer, add it to `verdict.SOURCES` as `compare` with a pre-registered forward counter first.
+- Facts without a source are dropped. The button works once per match and only before kickoff, so the search can't see the result.
+- The result is stored in `rec["ai"]` and shown in the verdict as source "AI วิเคราะห์" with `role="compare"`. It does not change the verdict.
+- Pre-registered forward test (`askai.stats`, from `AI_FROM`): AI bets reach 100, profit at best price > 0, mean CLV > 0. AI-agrees vs AI-disagrees on verdict bets is shown for reference only.
+- When a new system has its own forward counter, add one line for it in `askai._sec_systems()` so the AI sees it.
 
 ## Other conventions
 

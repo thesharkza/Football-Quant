@@ -1,34 +1,20 @@
-"""แชท "ถามระบบ" ในการ์ดวิเคราะห์ (เริ่ม 17 ธ.ค. 2026 · ผู้ใช้ขอ: ให้ระบบคิดและอธิบายได้เหมือนคุยกับ AI)
-รวบรวมข้อมูลทั้งหมดของคู่ (ราคาทุกเจ้า บทสรุป ระบบที่เห็นด้วย/ไม่เห็นด้วย ตัวชี้วัดราคา คำเตือน แบบจำลองสกอร์
-ราคาปิด ผลทบทวน และผลไปข้างหน้าของแต่ละระบบ) เป็นข้อความ ส่งให้ Gemini พร้อมคำถามของผู้ใช้
-ใช้อธิบายอย่างเดียว: ไม่เปลี่ยนไม้ ไม่เปลี่ยนบทสรุป ไม่บันทึกลงประวัติ (แชทอยู่ในเซสชันเท่านั้น)
-ไม่ใช่ระบบเลือกไม้ จึงไม่อยู่ใน verdict.SOURCES · ถ้าวันหลังให้ AI ตอบ แทง/ข้าม ต้องเพิ่มเป็น source แบบ compare พร้อมตัวนับ
+"""ปุ่ม "🤖 AI วิเคราะห์" ในคู่ที่บทสรุปบอกแทง (เริ่ม 17 ธ.ค. 2026 · ผู้ใช้สั่ง)
+ส่งข้อมูลทั้งการ์ด (ราคาทุกเจ้า บทสรุป ทุกระบบ คำเตือน แบบจำลองสกอร์ ผลงานของแต่ละระบบ) ให้ Gemini พร้อม Google Search
+ในการเรียกครั้งเดียว: ค้นข้อมูลเพิ่ม (ตัวเจ็บ ตัวจริง โปรแกรม แรงจูงใจ ฟอร์ม ข่าวที่อธิบายราคา) แล้วตัดสินไม้เอง
+  แทงฝั่งเดียวกับบทสรุป / แทงอีกฝั่งของตลาดเดียวกัน / ข้าม
+ข้อเท็จจริงทุกข้อต้องมีแหล่งจากการค้นครั้งนั้น (ข้อที่ไม่มีแหล่งถูกตัดทิ้ง) · กดได้ครั้งเดียวต่อคู่ และต้องก่อนเตะ (กันเห็นผลการแข่งขัน)
+ผลเก็บใน rec["ai"] และอยู่ในบทสรุปเป็น source "AI วิเคราะห์" แบบ compare (ไม่เปลี่ยนคำตอบของบทสรุป)
+เกณฑ์ (ตั้งไว้ก่อนเห็นผลไปข้างหน้า): ไม้ที่ AI บอกแทง ครบ 100 ไม้ · กำไรเป็นบวกที่ราคาดีที่สุด · CLV เฉลี่ยเป็นบวก
+  ดูประกอบ (ไม่ใช่เกณฑ์): ไม้บทสรุปที่ AI เห็นด้วย เทียบกับที่ AI ไม่เห็นด้วย (CLV/กำไรของไม้บทสรุป)
 """
-import json
 
 import football_quant_v58 as q
 
-ASK_VER = 1
-MODEL_CHAT = q.MODEL_CONTEXT          # โมเดลเดียวกับค้นบริบท (ปรับได้ที่ตั้งค่า)
-ASK_MAX_TURNS = 20                    # จำกัดคำถามต่อคู่ต่อเซสชัน (กันโควตา Gemini หมด)
-ASK_HIST_KEEP = 8                     # ส่งบทสนทนาย้อนหลังไปด้วยไม่เกินกี่ข้อความ
-
-SYSTEM_PROMPT = """คุณคือผู้ช่วยวิเคราะห์ของแอป Football-Quant ตอบเจ้าของแอปเป็นภาษาไทย กระชับ ตรงประเด็น
-หลักของแอป: ราคาและราคาปิด (CLV) มาก่อน · ตัดสินจากเหตุผลและราคา ไม่ใช่อัตราชนะ · ตลาดฉลาด ราคาส่วนใหญ่ถูกแล้ว
-เกณฑ์ผ่านของแต่ละระบบตั้งไว้ก่อนนับไปข้างหน้า ห้ามเลื่อนเกณฑ์
-
-กติกา (สำคัญ):
-1. ใช้เฉพาะข้อมูลใน "ข้อมูลของคู่นี้" ด้านล่าง ห้ามแต่งตัวเลข สถิติ ข่าว ตัวเจ็บ หรือผลการแข่งขันที่ไม่มีในข้อมูล
-   ถ้าข้อมูลไม่พอตอบ ให้บอกตรง ๆ ว่าไม่มีข้อมูลนั้น
-2. คุณไม่ได้ตัดสินใจแทนระบบ: คำตอบของบทสรุป (แทง / ข้าม / ตรวจราคาก่อนแทง) คือคำตอบของระบบ
-   ถ้าถูกถามว่าควรแทงไหม ให้อธิบายว่าบทสรุปตัดสินอะไร เพราะอะไร ระบบไหนเห็นด้วย/ไม่เห็นด้วย ความเสี่ยง และผลไปข้างหน้าของบทสรุป
-   ถ้าคุณเห็นจุดที่น่าสงสัยในข้อมูล (ราคาขัดกัน เรตแปลก อ่านรูปอาจผิด) ให้ชี้ออกมา
-3. แยกให้ชัดระหว่าง "หลักฐานราคา" (CLV, ราคาไหล, ราคาดีกว่าราคากลาง) กับ "ผลแพ้ชนะ/ดวง"
-   ผลย้อนหลังที่ CLV ไม่ยืนยัน หรือไม้ไปข้างหน้ายังน้อย ให้บอกว่ายังเชื่อไม่ได้
-4. ตัวเลขผลงานเป็นหน่วยเงินต่อ 1 หน่วยเดิมพัน · z คือระยะห่างจากดวง (ต่ำกว่า 2 = ยังเป็นระดับดวง)
-5. แฮนดิแคป: เรตมุมเจ้าบ้าน ติดลบ = เจ้าบ้านต่อ · ค่าน้ำแบบฮ่องกง (0.93 = ได้ 0.93 ต่อ 1)
-6. ตอบสั้นพอดี ใช้หัวข้อหรือรายการเมื่อช่วยให้อ่านง่าย ไม่ต้องทวนคำถาม"""
-
+AI_VER = 1
+AI_FROM = "2026-12-17 00:00"
+AI_NEED = 100
+MODEL_AI = "gemini-3.8-flash"         # ผู้ใช้กำหนด 17 ธ.ค. 2026 (ปรับได้ที่ตั้งค่าขั้นสูง)
+AI_FACTS_MAX = 25
 
 def _lab(f, m):
     if not m:
@@ -66,7 +52,6 @@ def _clvm(t):
     if not t or not t[0] or t[1] is None:
         return "ยังไม่มีราคาปิด"
     return f"CLV เฉลี่ย {t[1] * 100:+.2f}% ({t[0]} ไม้)"
-
 
 # ----------------------------------------------------------------------------- ข้อมูลของคู่
 def _sec_match(rec):
@@ -324,34 +309,205 @@ def context(rec, history=None, bias=None):
         sec("ผลงานของแต่ละระบบ (ทั้งประวัติ ไม่ใช่เฉพาะคู่นี้)", _sec_systems(history))
     return "\n\n".join(parts)
 
+# ----------------------------------------------------------------------------- AI วิเคราะห์ (ค้นข้อมูล + ตัดสินไม้)
+AI_PROMPT = """คุณคือนักวิเคราะห์ฟุตบอลที่เคร่งครัดเรื่องข้อเท็จจริง งานนี้มี 2 ส่วน ทำให้ครบในคำตอบเดียว
 
-# ----------------------------------------------------------------------------- เรียก Gemini
-def ask(ctx, turns, question, model, api_key, max_tokens=2048):
-    """ctx = ข้อความจาก context() · turns = [{"role": "user"/"ai", "text"}] ก่อนหน้า · -> คำตอบ (str)
-    เรียก generateContent แบบไม่ค้นเว็บ (ตอบจากข้อมูลในการ์ดเท่านั้น) · ผิดพลาด -> SystemExit (ข้อความไทย) จาก _post_json"""
-    if not str(model).lower().startswith("gemini"):
-        raise SystemExit(f"รองรับเฉพาะโมเดล Gemini (ได้รับ '{model}')")
-    contents = []
-    for t in (turns or [])[-ASK_HIST_KEEP:]:
-        contents.append({"role": "model" if t.get("role") == "ai" else "user", "parts": [{"text": str(t.get("text", ""))}]})
-    contents.append({"role": "user", "parts": [{"text": str(question)}]})
-    payload = {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT + "\n\n# ข้อมูลของคู่นี้\n" + ctx}]},
-               "contents": contents,
-               "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.3}}
-    data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": api_key},
-                        payload, tries=2)
-    cands = (data or {}).get("candidates") or []
-    if not cands:
-        fb = (data or {}).get("promptFeedback", {})
-        raise SystemExit("Gemini ไม่ส่งคำตอบกลับมา" + (f": {json.dumps(fb, ensure_ascii=False)[:200]}" if fb else ""))
-    text = "".join(pt.get("text", "") for pt in (cands[0].get("content") or {}).get("parts", []) if not pt.get("thought")).strip()
-    if not text:
-        raise SystemExit("Gemini ตอบกลับว่างเปล่า ลองถามใหม่อีกครั้ง")
-    return text
+# ส่วนที่ 1: ค้นข้อมูลด้วย Google Search
+คู่: @HOME@ (เจ้าบ้าน) vs @AWAY@ (ทีมเยือน) · รายการ: @LEAGUE@ · เวลาเตะ (ไทย): @KO@ · เวลาตอนนี้ (ไทย): @NOW@
+นัดนี้ยังไม่เริ่มแข่ง ถ้าเจอ "ผลการแข่งขัน" ของนัดนี้ ห้ามนำมาใช้ (เป็นไปไม่ได้ อาจเป็นคนละนัด)
+ค้นหลายคำค้น ทั้งภาษาอังกฤษและภาษาท้องถิ่นของลีก (ชื่อทีมอาจสะกดได้หลายแบบ) ให้ครบทุกหัวข้อ:
+1. ตัวเจ็บ ติดโทษแบน ตัวที่ไม่พร้อม ของทั้งสองทีม (ชื่อ ตำแหน่ง เป็นตัวหลักไหม)
+2. รายชื่อตัวจริงที่ประกาศแล้วหรือที่คาด และการหมุนเวียนผู้เล่น
+3. โปรแกรมแข่ง: วันพักก่อนนัดนี้ นัดสำคัญถัดไปที่อาจทำให้พักตัวจริง การเดินทางไกล
+4. แรงจูงใจ: อันดับ ลุ้นแชมป์ หนีตก ลุ้นเข้ารอบ ถ้วยรอบไหน ผลนัดแรก (ถ้าเป็นสองนัด) นัดที่ไม่มีผลต่อตาราง
+5. ฟอร์มล่าสุด 5-6 นัด แยกเหย้า/เยือน และ xG ถ้ามีแหล่ง
+6. เปลี่ยนโค้ช ปัญหาภายในทีม ข่าวนอกสนามที่กระทบผลงาน
+7. สนาม สภาพอากาศ หรือสนามกลาง (เฉพาะที่มีผลจริง)
+8. ข่าวที่อธิบายการขยับของราคาในข้อมูลจากระบบ (เช่น ตัวหลักเจ็บ ประกาศตัวจริง)
+กติกาข้อเท็จจริง (สำคัญที่สุด):
+- ทุกข้อใน facts ต้องมาจากผลการค้นที่เห็นจริงในครั้งนี้ ใส่แหล่ง (ชื่อเว็บหรือลิงก์) ทุกข้อ และวันที่ของข่าวถ้ามี
+- ห้ามใช้ความจำเดิม ห้ามคาดเดา ห้ามแต่งชื่อผู้เล่นหรือตัวเลข · ค้นแล้วไม่เจอ ให้ใส่หัวข้อนั้นใน not_found
+- ข่าวเก่ากว่า 14 วัน ให้เขียนกำกับว่าเก่า · แหล่งขัดกัน ให้ใส่ทั้งสองแหล่ง
+- ระวังทีมชื่อคล้ายกัน (ทีมชุดใหญ่/ชุดสำรอง/เยาวชน/หญิง) ให้ตรงกับรายการนี้
+
+# ส่วนที่ 2: ตัดสินไม้
+บทสรุปของระบบบอก: แทง @VLABEL@ ที่ @BOOK@ @PRICE@ (ราคาดีที่สุด)
+ให้คุณตัดสินเองโดยอิสระ เลือกได้ 3 ทาง:
+- decision "bet" market "@VM@" = แทงฝั่งเดียวกับบทสรุป (@VLABEL@)
+- decision "bet" market "@OM@" = แทงอีกฝั่งของตลาดเดียวกัน (@OLABEL@)
+- decision "skip" market null = ไม่แทง
+หลักการตัดสิน:
+- ราคาตลาดส่วนใหญ่ถูกแล้ว ข้อมูลที่ทุกคนรู้ (ฟอร์ม อันดับ ชื่อชั้น) มักอยู่ในราคาแล้ว ไม่ใช่เหตุผลพอให้แทง
+- แทงเมื่อเจอข้อมูลที่น่าจะยังไม่อยู่ในราคา หรือมีเหตุผลชัดว่าราคานี้ให้เปรียบ · ข้อมูลไม่พอหรือไม่แน่ใจ = skip
+- ระบบของเรายังไม่มีตัวไหนพิสูจน์ได้ว่าชนะราคาปิด (ดูผลงานในข้อมูลจากระบบ) อย่าเชื่อบทสรุปเพียงเพราะมันบอกแทง
+- เหตุผลทุกข้อต้องอ้างอิง facts ที่ค้นเจอ หรือข้อมูลจากระบบด้านล่างเท่านั้น
+
+# รูปแบบคำตอบ
+ตอบเป็น JSON อย่างเดียว ไม่มีข้อความอื่น ข้อความทั้งหมดเป็นภาษาไทย:
+{"decision": "bet" หรือ "skip", "market": "@VM@" หรือ "@OM@" หรือ null, "confidence": "low" หรือ "medium" หรือ "high",
+ "summary": "สรุป 2-3 ประโยค",
+ "reasons": ["เหตุผลที่ใช้ตัดสิน"],
+ "risks": ["สิ่งที่อาจทำให้ไม้นี้ผิด"],
+ "facts": [{"topic": "injury|lineup|schedule|motivation|form|coach|venue|market_news|other", "team": "home|away|both",
+            "fact": "ข้อเท็จจริง", "source": "ชื่อเว็บหรือลิงก์", "date": "YYYY-MM-DD หรือ null"}],
+ "not_found": ["หัวข้อที่ค้นแล้วไม่เจอ"]}
+
+# ข้อมูลจากระบบ (ราคาอ่านจากรูปจริงตอนวิเคราะห์)
+"""
+
+TOPIC_TH = {"injury": "ตัวเจ็บ/แบน", "lineup": "ตัวจริง", "schedule": "โปรแกรม/วันพัก", "motivation": "แรงจูงใจ",
+            "form": "ฟอร์ม", "coach": "โค้ช/ภายในทีม", "venue": "สนาม/อากาศ", "market_news": "ข่าวที่อธิบายราคา", "other": "อื่น ๆ"}
 
 
-QUICK = ("สรุปคู่นี้ให้ฟังสั้น ๆ",
-         "ทำไมบทสรุปถึงตัดสินแบบนี้ ระบบไหนเห็นด้วย/ไม่เห็นด้วย",
-         "ไม้นี้มีความเสี่ยงหรือจุดน่าสงสัยอะไรบ้าง")
+def eligible(rec):
+    """-> (verdict dict, เหตุผลที่กดไม่ได้ | None) · กดได้เมื่อบทสรุปบอกแทง ยังไม่เคยกด และยังไม่ถึงเวลาเตะ"""
+    import verdict as V
+    try:
+        d = V.decide(rec)
+    except Exception:  # noqa
+        return None, "คำนวณบทสรุปไม่ได้"
+    if d["act"] != "bet" or not d.get("m"):
+        return d, "บทสรุปไม่ได้บอกแทง"
+    if (rec.get("ai") or {}).get("act"):
+        return d, "วิเคราะห์ไปแล้ว (กดได้ครั้งเดียวต่อคู่)"
+    if rec.get("status") == "settled":
+        return d, "คู่นี้จบแล้ว"
+    ko = _ko(rec)
+    if ko and _now() >= ko:
+        return d, "เลยเวลาเตะแล้ว (ค้นตอนนี้อาจเห็นผลการแข่งขัน)"
+    return d, None
+
+
+def _now():
+    from datetime import datetime
+    return datetime.strptime(q.now_th("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
+
+
+def _ko(rec):
+    try:
+        import rank as R
+        return R.kickoff(rec)
+    except Exception:  # noqa
+        return None
+
+
+def build_prompt(rec, d, history=None):
+    f = rec.get("features") or {}
+    vm = d["m"]
+    om = q._PAIR4.get(vm)
+    ko = _ko(rec)
+    rep = {"@HOME@": f.get("home"), "@AWAY@": f.get("away"), "@LEAGUE@": f.get("league") or (rec.get("match") or {}).get("league") or "ไม่ระบุ",
+           "@KO@": ko.strftime("%Y-%m-%d %H:%M") if ko else "ไม่ทราบ", "@NOW@": q.now_th("%Y-%m-%d %H:%M"),
+           "@VLABEL@": _lab(f, vm), "@OLABEL@": _lab(f, om), "@VM@": vm, "@OM@": om,
+           "@BOOK@": d.get("book") or "-", "@PRICE@": f"@{_fl(d.get('price'))}"}
+    p = AI_PROMPT
+    for k, v in rep.items():
+        p = p.replace(k, str(v))
+    return p + context(rec, history)
+
+
+def _clean(raw, d, res):
+    """ตรวจคำตอบ AI -> dict ที่เก็บได้ · ไม้ต้องเป็นฝั่งของตลาดบทสรุปเท่านั้น · ข้อเท็จจริงไม่มีแหล่ง = ตัดทิ้ง"""
+    vm = d["m"]
+    om = q._PAIR4.get(vm)
+    act = str(raw.get("decision") or "").strip().lower()
+    m = raw.get("market")
+    notes = []
+    if act == "bet" and m not in (vm, om):
+        notes.append(f"AI ตอบแทงแต่ไม้ไม่ตรงตลาด ({m}) -> นับเป็นข้าม")
+        act, m = "skip", None
+    if act != "bet":
+        act, m = "skip", None
+    facts, dropped = [], 0
+    for x in raw.get("facts") or []:
+        if not isinstance(x, dict) or not str(x.get("fact") or "").strip():
+            continue
+        if not str(x.get("source") or "").strip():
+            dropped += 1                                  # ไม่มีแหล่ง = ถือว่าไม่ได้มาจากการค้น
+            continue
+        facts.append({k: str(x.get(k) or "")[:300] for k in ("topic", "team", "fact", "source", "date")})
+    if dropped:
+        notes.append(f"ตัดข้อเท็จจริงที่ไม่มีแหล่งออก {dropped} ข้อ")
+    if not res.get("searched"):
+        notes.append("ไม่มีหลักฐานว่า AI ค้นเว็บจริงในครั้งนี้ ข้อเท็จจริงอาจมาจากความจำของโมเดล")
+    lst = lambda k, n: [str(x)[:400] for x in (raw.get(k) or []) if str(x).strip()][:n]
+    ko = _ko(res.get("_rec") or {})
+    return {"ver": AI_VER, "at": q.now_th("%Y-%m-%d %H:%M"), "model": res.get("_model"), "act": act, "m": m,
+            "v_m": vm, "v_book": d.get("book"), "v_price": d.get("price"),
+            "conf": str(raw.get("confidence") or "")[:10], "summary": str(raw.get("summary") or "")[:600],
+            "reasons": lst("reasons", 8), "risks": lst("risks", 8), "facts": facts[:AI_FACTS_MAX],
+            "not_found": lst("not_found", 10), "notes": notes, "searched": bool(res.get("searched")),
+            "sources": [{"title": str(s_.get("title") or "")[:120], "uri": str(s_.get("uri") or "")[:300]}
+                        for s_ in (res.get("sources") or [])[:15]],
+            "queries": [str(x)[:120] for x in (res.get("queries") or [])[:12]],
+            "pre_ko": bool(ko is None or _now() < ko), "ko_known": ko is not None}
+
+
+def run(store, rid, model, api_key):
+    """กดปุ่ม AI วิเคราะห์: เรียก Gemini + Google Search ครั้งเดียว ตรวจคำตอบ แล้วเก็บใน rec["ai"] -> dict
+    ผิดพลาด -> SystemExit/ValueError (ข้อความไทย) และไม่บันทึกอะไร"""
+    rec = next((r for r in store.history if r.get("id") == rid), None)
+    if rec is None:
+        raise ValueError("ไม่พบรายการ (ต้องบันทึกการวิเคราะห์ก่อน)")
+    d, why = eligible(rec)
+    if why:
+        raise ValueError(why)
+    res = q.gemini_search(build_prompt(rec, d, store.history), model, api_key, max_tokens=8192, temperature=0.2)
+    raw = q.parse_json_reply(res.get("text") or "")
+    if not isinstance(raw, dict):
+        raise ValueError("AI ตอบผิดรูปแบบ ลองกดใหม่อีกครั้ง")
+    res["_rec"], res["_model"] = rec, model
+    out = _clean(raw, d, res)
+    rec["ai"] = out
+    store.save()
+    return out
+
+
+# ----------------------------------------------------------------------------- ผลไปข้างหน้า
+def stats(history):
+    return q._hist_memo("askai_stats", history, lambda: _calc(history), (AI_VER, 1))
+
+
+def _calc(history):
+    import blend as B
+    import flowsrc as FS
+    own, cw = [], []
+    agree, dis = {"it": [], "c": []}, {"it": [], "c": []}
+    pend = 0
+    for r in history:
+        a = r.get("ai") or {}
+        if a.get("ver") != AI_VER or not a.get("act") or str(a.get("at") or "") < AI_FROM or not a.get("pre_ko"):
+            continue
+        if r.get("status") != "settled" or not r.get("score"):
+            pend += 1
+            continue
+        try:
+            res = q.settle_all(r, *r["score"])
+        except Exception:  # noqa
+            continue
+        if a["act"] == "bet" and a.get("m"):
+            it = B._item_best(r, a["m"], res)
+            if it:
+                own.append(it)
+                v = FS._clv(r, a["m"])
+                if v is not None:
+                    cw.append(v)
+        vm = a.get("v_m")                                # ไม้ของบทสรุปตอนกด: AI เห็นด้วย / ไม่เห็นด้วย
+        if vm:
+            g = agree if (a["act"] == "bet" and a.get("m") == vm) else dis
+            it = B._item_best(r, vm, res)
+            if it:
+                g["it"].append(it)
+                v = FS._clv(r, vm)
+                if v is not None:
+                    g["c"].append(v)
+    mean = lambda xs: (len(xs), sum(xs) / len(xs) if xs else None)
+    S = q._vs_noskill(own)
+    c = mean(cw)
+    ok = S["n"] >= AI_NEED and S["profit"] > 0 and c[1] is not None and c[1] > 0
+    return {"own": S, "clv": c, "pass": ok, "pending": pend,
+            "agree": {"s": q._vs_noskill(agree["it"]), "clv": mean(agree["c"])},
+            "dis": {"s": q._vs_noskill(dis["it"]), "clv": mean(dis["c"])}}
+
 
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
