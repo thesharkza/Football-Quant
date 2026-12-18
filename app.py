@@ -681,10 +681,12 @@ def isp_probe_ui():
         s_ = AO.STATUS
         db_ = AO.load(DATA_DIR)
         st.caption(f"📈 เก็บราคาเปิด/ปิดจาก API อัตโนมัติ: {s_.get('state')}"
-                   + (f" · รอบล่าสุด {s_['at']}" if s_.get("at") else "")
+                   + (f" · เก็บราคาล่าสุด {s_['at']}" if s_.get("at") else "")
                    + f" · จับคู่ไว้ {len(db_['map'])} คู่ · มีราคาเก็บไว้ {len(db_['odds'])} คู่"
                    + (f" · ⚠️ {s_['err']}" if s_.get("err") else "")
-                   + f" · เก็บทุก {AO.AO_EVERY // 60} นาทีก่อนเตะ (ทำงานเมื่อแอปตื่นอยู่)")
+                   + f" · เก็บราคาชุดแรกเมื่อจับคู่ได้ และทุก {AO.AO_EVERY // 60} นาทีในช่วง {AO.AO_CLOSE_WIN} นาทีก่อนเตะ (ทำงานเมื่อแอปตื่นอยู่)")
+        import livescore as LS
+        st.caption(f"เรียก API วันนี้ {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET} (เหลือให้ปุ่มกดเอง)")
     except Exception:  # noqa
         pass
     res = ss.get("isp_res")

@@ -22,8 +22,15 @@ from datetime import datetime, timedelta
 
 AO_VER = 1
 AO_FILE = "api_odds.json"
-AO_EVERY = 300                  # วินาที ระหว่างรอบ (ราคาปิด = ชุดสุดท้ายก่อนเตะ ห่างจากเวลาเตะไม่เกินราวนี้)
-AO_AHEAD = 36                   # ชั่วโมง: จับคู่ระเบียนที่เตะภายในเท่านี้
+# แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
+AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
+AO_EVERY = 300                  # วินาที: ช่วงปิด เก็บราคาห่างกันอย่างน้อยเท่านี้ (ราคาปิด = ชุดสุดท้ายก่อนเตะ)
+AO_CLOSE_WIN = 12               # นาที: ช่วงปิดก่อนเตะ -> เก็บราว 12, 7, 2 นาทีก่อนเตะ (3 ครั้งต่อเวลาเตะ · คู่ที่เตะเวลาเดียวกันใช้ครั้งเดียวกัน)
+AO_FIRST_GAP = 30               # นาที: คู่ที่เพิ่งจับคู่ได้ เก็บราคาชุดแรก (ราคาเปิด) ห่างกันอย่างน้อยเท่านี้
+AO_AHEAD = 6                    # ชั่วโมง: เริ่มจับคู่เมื่อใกล้เตะเท่านี้
+AO_RETRY = 60                   # นาที: จับคู่ไม่ได้ ลองใหม่หลังเท่านี้
+AO_SCHED_TTL = 3 * 3600         # วินาที: ตารางแข่งที่ใช้จับคู่ ใช้ซ้ำได้นานเท่านี้
+BG_BUDGET = 150                 # งานเบื้องหลังหยุดเมื่อวันนี้เรียกครบเท่านี้ (เหลือให้ปุ่มกดเอง)
 AO_KEEP = 3                     # วัน: ลบข้อมูลของคู่ที่เตะไปแล้วเกินเท่านี้
 ODDS_URL = "https://api.isportsapi.com/sport/football/odds/main"
 SKIP_BOOKS = {"48"}             # ฮ่องกงจ็อกกี้คลับ (รูปแบบเรต/ค่าน้ำต่างจากเจ้าอื่น)
@@ -170,23 +177,36 @@ def cycle(data_dir, key, now=None):
     with _LOCK:
         db = load(data_dir)
     pend = {r["id"]: r for r in hist if isinstance(r, dict) and r.get("status") == "pending"}
+    day = now.strftime("%Y-%m-%d")
+    LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))   # จำนวนครั้งที่เรียกไปแล้ว (ข้ามการรีสตาร์ต)
+    tried = db.setdefault("tried", {})
+    over = lambda: LS.calls_today() >= BG_BUDGET                                    # noqa: E731
     for rid, r in pend.items():
-        if rid in db["map"]:
+        if rid in db["map"] or over():
             continue
         ko = rank.kickoff(r)
-        if ko is None or not (-3 <= (ko - now).total_seconds() / 3600 <= AO_AHEAD):
+        if ko is None or not (-1 <= (ko - now).total_seconds() / 3600 <= AO_AHEAD):
             continue
+        t0 = _parse_t(tried.get(rid))
+        if t0 and (now - t0).total_seconds() < AO_RETRY * 60:
+            continue
+        tried[rid] = _fmt(now)
         try:
-            _, auto = LS.candidates(r, key, history=hist)
+            _, auto = LS.candidates(r, key, history=hist, ttl=AO_SCHED_TTL)
         except LS.LSError:
             continue
         if auto is not None and LS.kick(auto):
             db["map"][rid] = {"mid": str(auto["matchId"]), "ko": _fmt(LS.kick(auto)),
                               "name": f'{auto.get("homeName", "")} v {auto.get("awayName", "")}'}
     due = {rid: v for rid, v in db["map"].items()
-           if rid in pend and (_parse_t(v["ko"]) or now) > now and (_parse_t(v["ko"]) - now).total_seconds() <= 12 * 3600}
+           if rid in pend and _parse_t(v["ko"]) and _parse_t(v["ko"]) > now}
+    last = _parse_t(db.get("odds_at"))
+    gap = (now - last).total_seconds() if last else 1e9
+    closing = any((_parse_t(v["ko"]) - now).total_seconds() <= AO_CLOSE_WIN * 60 for v in due.values())
+    fresh = any(rid not in db["odds"] for rid in due)
     got = 0
-    if due:
+    if due and not over() and ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)):
+        db["odds_at"] = _fmt(now)
         snaps = parse(fetch_odds(key), [v["mid"] for v in due.values()])
         for rid, v in due.items():
             s = snaps.get(v["mid"])
@@ -194,12 +214,18 @@ def cycle(data_dir, key, now=None):
                 e = db["odds"].setdefault(rid, {"first": _fmt(now)})
                 e["last"] = dict(s, at=_fmt(now))
                 got += 1
+    db["calls"] = {day: LS.calls_today()}
     lim = now - timedelta(days=AO_KEEP)
     for rid in [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]:
         db["map"].pop(rid, None)
         db["odds"].pop(rid, None)
+    for rid in [k for k in tried if k not in pend]:
+        tried.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
+        for k in ("tried", "odds_at", "calls"):
+            if k in db:
+                cur[k] = db[k]
         cur["map"].update(db["map"])
         for rid, e in db["odds"].items():
             cur["odds"][rid] = dict(cur["odds"].get(rid) or {}, **e)
@@ -220,10 +246,10 @@ def _loop(data_dir, ver):
             try:
                 mod.STATUS.update(state="กำลังทำงาน")
                 n, got = mod.cycle(data_dir, key)
-                mod.STATUS.update(state="ทำงานอยู่", at=_fmt(_now()), err=None, matched=n, tracked=got)
+                mod.STATUS.update(state="ทำงานอยู่", err=None, matched=n, tracked=got, **({"at": _fmt(_now())} if got else {}))
             except Exception as e:  # noqa
                 mod.STATUS.update(state="ผิดพลาด", at=_fmt(_now()), err=f"{type(e).__name__}: {str(e)[:160]}")
-        time.sleep(AO_EVERY)
+        time.sleep(AO_TICK)
 
 
 def ensure(data_dir, key):
