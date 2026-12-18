@@ -958,6 +958,29 @@ def api_hist_section():
             st.warning(f"ดึงคลังย้อนหลังจากชีตไม่สำเร็จ: {rs_.get('msg', '')}")
         elif rs_.get("state") == "ok":
             st.caption(f"ดึงกลับจากชีตหลังรีบูตแล้ว {rs_.get('n', 0):,} นัด ({rs_.get('tabs', 0)} แท็บ)")
+        if IS_ADMIN and q.remote_backend() == "sheets":
+            if st.button("🔄 ทดสอบดึงจากชีต", key="api_hist_pulltest", help="อ่านแท็บ \"API ย้อนหลัง ...\" จากชีตอย่างเดียว ไม่แก้ชีตและไม่แก้คลังในเครื่อง"):
+                try:
+                    with st.spinner("กำลังอ่านแท็บจากชีต ..."):
+                        out_ = q._sheets_call({"action": "pull_views", "prefix": HI.SHEET_PREFIX}, timeout=120)
+                    got_ = HI.from_tabs(out_.get("views") or {})
+                    ss["api_hist_pt"] = {"ok": True, "tabs": len(out_.get("views") or {}), "n": len(got_["m"]),
+                                         "miss": len(set(got_["m"]) - set(d["m"]))}
+                except Exception as ex_:  # noqa
+                    msg_ = str(ex_)
+                    ss["api_hist_pt"] = {"ok": False, "msg": ("สคริปต์ในชีตยังไม่มีคำสั่ง pull_views (ตรวจว่า Deploy เป็น New version แล้ว)"
+                                                             if "unknown action" in msg_ else msg_[:200])}
+            pt_ = ss.get("api_hist_pt")
+            if pt_ and pt_["ok"]:
+                st.success(f"ดึงจากชีตได้: {pt_['tabs']} แท็บ · {pt_['n']:,} นัด · ในเครื่องยังไม่มี {pt_['miss']:,} นัด")
+                if pt_["miss"] and st.button(f"รวม {pt_['miss']:,} นัดที่ขาดเข้าคลังในเครื่อง", key="api_hist_merge"):
+                    HI.RESTORE.pop(DATA_DIR, None)
+                    r_ = HI.restore(DATA_DIR, {"api_hist_sent": {"_": [len(d["m"]) + 1]}}, q._sheets_call)
+                    ss.pop("api_hist_pt", None)
+                    st.toast(f"📚 รวมเข้าคลังแล้ว {r_.get('n', 0):,} นัด" if r_.get("state") == "ok" else f"รวมไม่สำเร็จ: {r_.get('msg', '')}")
+                    st.rerun()
+            elif pt_:
+                st.error(f"ทดสอบดึงจากชีตไม่สำเร็จ: {pt_['msg']}")
         if sm["top"]:
             st.dataframe(pd.DataFrame(sm["top"], columns=["ลีก", "นัด"]), hide_index=True, use_container_width=True)
         sent = page_store().state.get("api_hist_sent") or {}
