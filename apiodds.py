@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 6                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 7                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -252,8 +252,20 @@ def cycle(data_dir, key, now=None):
     fresh = any(rid not in db["odds"] for rid in due)
     ana_need = {rid for rid in due if _recent(pend[rid], now, AO_ANA_WIN) and "ana" not in (db["odds"].get(rid) or {})}
     scan_due = not scan_over() and gap >= AO_SCAN_GAP * 60
+    flow_close = False                                 # ⑦ ไม้ที่นับยังไม่มีราคาปิด: ดึงครั้งเดียวก่อนเตะ ≤ FL_CLOSE_FETCH นาที (ถ้ายังไม่มีรอบในช่วงปิด)
+    try:
+        import apiflow as FL
+        if not scan_over():
+            for k in FL.watch_kos(db.get("flow") or {}, now):
+                kt = _parse_t(k)
+                if kt and 0 < (kt - now).total_seconds() <= FL.FL_CLOSE_FETCH * 60 and (
+                        last is None or (kt - last).total_seconds() > FL.FL_CLOSE_MAX * 60):
+                    flow_close = True
+                    break
+    except Exception:  # noqa
+        pass
     want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
-            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due)
+            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due or flow_close)
     got = 0
     if want and not over():
         db["odds_at"] = _fmt(now)
@@ -278,10 +290,16 @@ def cycle(data_dir, key, now=None):
             MV.update(db.setdefault("move", {}), snaps, sched, now, ours)
         except Exception:  # noqa
             pass
+        try:                                           # ⑦ ทฤษฎีราคาไหล (apiflow · ไม่ใช้โควตาเพิ่ม)
+            import apiflow as FL
+            FL.update(db.setdefault("flow", {}), snaps, sched, now)
+        except Exception:  # noqa
+            pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
         import apiresult as AR
         if not scan_over():
-            AR.fill(list((scan.get("flags") or {}).values()) + list(((db.get("move") or {}).get("flags") or {}).values()), key, now)
+            AR.fill(list((scan.get("flags") or {}).values()) + list(((db.get("move") or {}).get("flags") or {}).values())
+                    + list(((db.get("flow") or {}).get("flags") or {}).values()), key, now)
     except Exception:  # noqa
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
@@ -300,7 +318,7 @@ def cycle(data_dir, key, now=None):
         tried.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "scan", "move"):
+        for k in ("tried", "odds_at", "calls", "scan", "move", "flow"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -382,13 +400,16 @@ def _strip(f):
 
 def open_snapshot(db, now):
     """ไม้ที่ยังไม่เตะในไฟล์ -> dict เล็ก ๆ สำหรับ state["api_open"]"""
+    import apiflow as FL
     import apimove as MV
     t = _fmt(now)
-    sc, mv = db.get("scan") or {}, db.get("move") or {}
+    sc, mv, fw = db.get("scan") or {}, db.get("move") or {}, db.get("flow") or {}
     return {"scan": {k: _strip(f) for k, f in (sc.get("flags") or {}).items() if f.get("ko", "") > t},
             "move": {k: _strip(f) for k, f in (mv.get("flags") or {}).items() if f.get("ko", "") > t and MV.counted(f)},
+            "flow": {k: _strip(f) for k, f in (fw.get("flags") or {}).items() if f.get("ko", "") > t and FL.counted(f)},
             "scan_day": {d: n for d, n in (sc.get("day") or {}).items() if d >= t[:10]},
-            "move_day": {d: n for d, n in (mv.get("day") or {}).items() if d >= t[:10]}}
+            "move_day": {d: n for d, n in (mv.get("day") or {}).items() if d >= t[:10]},
+            "flow_day": {d: n for d, n in (fw.get("day") or {}).items() if d[:10] >= t[:10]}}
 
 
 def restore_open(state, db, now):
@@ -402,7 +423,8 @@ def restore_open(state, db, now):
     op = state.get("api_open") or {}
     n = 0
     for kind, tag, key_of, kept in (("scan", "scan", lambda f: f'{f["mid"]}:{f["kind"]}:{f["side"]}', state.get("api_scan") or []),
-                                    ("move", "move", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_move") or [])):
+                                    ("move", "move", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_move") or []),
+                                    ("flow", "flow", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_flow") or [])):
         part = db.setdefault(kind, {})
         flags = part.setdefault("flags", {})
         for k, f in (op.get(tag) or {}).items():
@@ -415,7 +437,7 @@ def restore_open(state, db, now):
             except KeyError:
                 continue
             if k not in flags and f.get("res") is None and lim <= f.get("ko", "") <= t:
-                flags[k] = dict(f, **({"close_final": True} if kind == "move" else {}))
+                flags[k] = dict(f, **({"close_final": True} if kind in ("move", "flow") else {}))
                 n += 1
         dd = part.setdefault("day", {})
         for d, c in (op.get(f"{tag}_day") or {}).items():
@@ -436,7 +458,7 @@ def apply(store, now=None):
         try:                                               # ไม้ ④⑤ ที่หายจากไฟล์ (รีบูต) -> เติมกลับจาก state
             if restore_open(store.state, db, now):
                 cur = load(store.dir)
-                for k in ("scan", "move"):
+                for k in ("scan", "move", "flow"):
                     cur[k] = db[k]
                 save(store.dir, cur)
         except Exception:  # noqa
@@ -505,6 +527,12 @@ def apply(store, now=None):
     try:                                                   # ราคาขยับแรงที่ปิดแล้ว -> state (apimove)
         import apimove as MV
         if MV.keep(store.state, db.get("move") or {}, now):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⑦ ทฤษฎีราคาไหลที่เตะแล้ว -> state (apiflow)
+        import apiflow as FL
+        if FL.keep(store.state, db.get("flow") or {}):
             dirty = True
     except Exception:  # noqa
         pass
