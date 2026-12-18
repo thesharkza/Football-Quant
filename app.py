@@ -703,6 +703,32 @@ def isp_probe_ui():
                 st.code(x["sample"], language="json", wrap_lines=True)
 
 
+def api_compare_section(store_):
+    """แท็บราคา: เทียบราคาปิดจาก API กับจากรูป (ช่วงทดลอง key) ตามเกณฑ์ที่เขียนไว้ก่อน (apiodds.compare)"""
+    import apiodds as AO
+    import pandas as pd
+    res = AO.compare(store_.history)
+    st.subheader("📡 เทียบราคาปิด: API กับรูป")
+    st.caption(f"ช่วงทดลอง key · นับคู่ไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · เกณฑ์เขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) "
+               f"· ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ · กรอกเองไม่นับ (ต้องเป็นรูป)")
+    v_ = res["verdict"]
+    (st.success if v_.startswith("ผ่าน") else st.error if v_.startswith("ไม่ผ่าน") else st.info)(v_)
+    st.dataframe(pd.DataFrame([{"เกณฑ์": a, "ต้องได้": b, "ตอนนี้": c or "—", "ผล": "—" if d is None else ("✅" if d else "❌")}
+                               for a, b, c, d in res["crit"]]), hide_index=True, use_container_width=True)
+    if res["rows"]:
+        df = pd.DataFrame(res["rows"])
+        df["เรตตรง"] = df.pop("same").map({True: "✅", False: "❌"})
+        df = df.drop(columns=["dw", "dclv"])
+        st.caption("คู่ที่เทียบได้ (เรต = มุมฝั่งที่แทง · สูง/ต่ำ = เส้น)")
+        st.dataframe(df.iloc[::-1], hide_index=True, use_container_width=True)
+    else:
+        st.caption("ยังไม่มีคู่ที่มีราคาปิดทั้งสองแหล่ง · ช่วงทดลองนี้ส่งรูปราคาปิดใกล้เตะต่อไปตามเดิม (อย่างน้อยวันละหลายคู่) เพื่อให้มีคู่เทียบ")
+    if res["miss"]:
+        with st.expander(f"คู่ที่ไม่มีราคาปิดจาก API ({len(res['miss'])} คู่)"):
+            st.caption("สาเหตุที่เป็นไปได้: แอปหลับช่วงก่อนเตะ · จับคู่กับ API ไม่ได้ · เวลาเตะของเราคลาดมาก · ใช้โควตาครบ")
+            st.dataframe(pd.DataFrame(res["miss"][::-1]), hide_index=True, use_container_width=True)
+
+
 def _askai_model():
     try:
         import askai as _A
@@ -1877,6 +1903,10 @@ with tab_ps:
             show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
         except Exception as _e:  # noqa
             st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+        try:
+            api_compare_section(store)
+        except Exception as _e:  # noqa
+            st.error(f"แสดงการเทียบราคา API ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ ครึ่งแรก (เริ่มเก็บ 14 ธ.ค. 2026)
 def fh_ls_section(store_):
