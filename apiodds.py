@@ -334,4 +334,65 @@ def apply(store, now=None):
     return done
 
 
+
+# ---------------------------------------------------------------- เทียบราคาปิดจาก API กับจากรูป (ช่วงทดลอง key · 19 ธ.ค. 2026 ผู้ใช้สั่ง)
+# เกณฑ์ผ่าน เขียนไว้ก่อนเริ่มนับ (ห้ามขยับภายหลัง) · ใช้ตัดสินว่าจะซื้อแพ็กเกจจริงหรือไม่
+AOC_FROM = "2026-12-19 00:00"   # นับคู่ที่เตะตั้งแต่เวลานี้
+AOC_NEED = 30                   # คู่ที่มีราคาปิดทั้งจากรูปและจาก API อย่างน้อยเท่านี้ จึงตัดสิน
+AOC_COVER = 0.80                # เก็บราคาปิดจาก API ได้ ≥ 80% ของคู่ที่เตะแล้ว (ไม้แฮนดิแคป/สูงต่ำ)
+AOC_LINE = 0.90                 # เรตปิด (ค่ากลางทุกเจ้า) ตรงกับรูป ≥ 90% ของคู่
+AOC_WATER = 0.03                # ค่าน้ำฝั่งที่แทง ต่างจากรูป (ค่ามัธยฐาน) ≤ 0.03
+AOC_CLV = 0.015                 # CLV ต่างจากรูปเฉลี่ย ≤ 1.5 จุด (ค่าสัมบูรณ์)
+
+
+def compare(history, now=None):
+    """-> {"cover": (เก็บได้, ทั้งหมด), "rows": [คู่ที่มีทั้งสองแหล่ง], "miss": [คู่ที่ไม่มีราคา API], "crit": [...], "verdict"}
+    ราคาปิดจากรูป = rec["clv"] ที่อ่านจากรูป (มีราคารายเจ้า ไม่ใช่จาก API) · กรอกเองไม่นับ (ไม่มีรายเจ้า)"""
+    import football_quant_v58 as q
+    import rank
+    now = now or _now()
+    t0 = _parse_t(AOC_FROM)
+    n_all, n_ok, rows, miss = 0, 0, [], []
+    for r in history:
+        mk = (r.get("pick") or {}).get("market") or ""
+        if not (mk.startswith("HDP") or mk.startswith("OU")) or r.get("status") not in ("pending", "settled"):
+            continue
+        ao = r.get("api_odds") or {}
+        ko = _parse_t(ao.get("ko")) or rank.kickoff(r)
+        if ko is None or ko < t0 or ko > now:
+            continue
+        f = r.get("features") or {}
+        nm = f'{f.get("home", "")} v {f.get("away", "")}'
+        n_all += 1
+        a = close_for(r, ao.get("snap")) if ao else None
+        if not a:
+            miss.append({"คู่": nm, "เตะ": ko.strftime("%d/%m %H:%M")})
+            continue
+        n_ok += 1
+        c = r.get("clv") or {}
+        if not c.get("books") or str(c.get("source", "")).startswith("API"):
+            continue
+        ca = q.clv_compute(r, a["line"], a["w_mine"], a["w_other"]) or {}
+        if "clv" not in ca or "clv" not in c:
+            continue
+        rows.append({"คู่": nm, "ไม้": (r.get("pick") or {}).get("label", mk), "เตะ": ko.strftime("%d/%m %H:%M"),
+                     "เรตรูป": c["line"], "เรต API": a["line"], "น้ำรูป": c["w_mine"], "น้ำ API": a["w_mine"],
+                     "เจ้า API": a["consensus"], "CLV รูป %": round(c["clv"] * 100, 2), "CLV API %": round(ca["clv"] * 100, 2),
+                     "same": abs(c["line"] - a["line"]) < 1e-6, "dw": abs(c["w_mine"] - a["w_mine"]), "dclv": abs(c["clv"] - ca["clv"])})
+    n = len(rows)
+    cov = n_ok / n_all if n_all else None
+    la = sum(x["same"] for x in rows) / n if n else None
+    dw = _st.median(x["dw"] for x in rows) if n else None
+    dc = sum(x["dclv"] for x in rows) / n if n else None
+    crit = [("เก็บราคาปิดจาก API ได้", f"≥ {AOC_COVER:.0%}", None if cov is None else f"{cov:.0%} ({n_ok}/{n_all})", None if cov is None else cov >= AOC_COVER),
+            ("เรตปิดตรงกับรูป", f"≥ {AOC_LINE:.0%}", None if la is None else f"{la:.0%}", None if la is None else la >= AOC_LINE),
+            ("ค่าน้ำต่างจากรูป (มัธยฐาน)", f"≤ {AOC_WATER:.2f}", None if dw is None else f"{dw:.3f}", None if dw is None else dw <= AOC_WATER),
+            ("CLV ต่างจากรูป (เฉลี่ย)", f"≤ {AOC_CLV * 100:.1f} จุด", None if dc is None else f"{dc * 100:.2f} จุด", None if dc is None else dc <= AOC_CLV)]
+    if n < AOC_NEED:
+        verdict = f"รอข้อมูล: มีคู่ที่เทียบได้ {n}/{AOC_NEED} คู่"
+    else:
+        verdict = "ผ่านทุกข้อ: ราคาปิดจาก API ใช้แทนรูปได้" if all(x[3] for x in crit) else "ไม่ผ่าน: ยังใช้แทนรูปไม่ได้"
+    return {"cover": (n_ok, n_all), "rows": rows, "miss": miss, "crit": crit, "verdict": verdict, "n": n}
+
+
 _LOADED_AT = time.time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
