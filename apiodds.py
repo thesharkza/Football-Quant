@@ -372,6 +372,58 @@ def fh_close(snap):
     return tuple(c) if c else None
 
 
+# ---------------------------------------------------------------- ไม้ ④⑤ ที่ยังไม่เตะ: สำรองใน state (ซิงก์ขึ้นชีต) กันหายตอนรีบูต (18 ธ.ค. 2026 ผู้ใช้สั่ง)
+# api_odds.json อยู่แค่บนเซิร์ฟเวอร์ · ไม้ที่ยังไม่เตะ (และไม้ที่เตะแล้วแต่ผลยังไม่มา) หายถ้ารีบูต
+# -> state["api_open"] เก็บเฉพาะไม้ที่ยังไม่เตะ (④ ทั้งหมด · ⑤ เฉพาะที่นับเข้าการทดสอบ) ไม่รวมราคาปิด (รอบดึงก่อนเตะคำนวณใหม่เอง)
+# -> ไฟล์ไม่มีไม้ไหน ก็เติมกลับ (เติมเฉพาะที่ขาด ไม่ทับของในไฟล์) + ไม้ใน state["api_scan"/"api_move"] ที่ผลยังไม่มา (ไม่เกิน AR_GIVEUP ชม.)
+def _strip(f):
+    return {k: v for k, v in f.items() if k != "close"}
+
+
+def open_snapshot(db, now):
+    """ไม้ที่ยังไม่เตะในไฟล์ -> dict เล็ก ๆ สำหรับ state["api_open"]"""
+    import apimove as MV
+    t = _fmt(now)
+    sc, mv = db.get("scan") or {}, db.get("move") or {}
+    return {"scan": {k: _strip(f) for k, f in (sc.get("flags") or {}).items() if f.get("ko", "") > t},
+            "move": {k: _strip(f) for k, f in (mv.get("flags") or {}).items() if f.get("ko", "") > t and MV.counted(f)},
+            "scan_day": {d: n for d, n in (sc.get("day") or {}).items() if d >= t[:10]},
+            "move_day": {d: n for d, n in (mv.get("day") or {}).items() if d >= t[:10]}}
+
+
+def restore_open(state, db, now):
+    """เติมไม้ที่ไฟล์ไม่มี (หลังรีบูต) จาก state -> จำนวนที่เติม (แก้ db ในที่)"""
+    try:
+        import apiresult as AR
+        giveup = AR.AR_GIVEUP
+    except Exception:  # noqa
+        giveup = 8
+    t, lim = _fmt(now), _fmt(now - timedelta(hours=giveup))
+    op = state.get("api_open") or {}
+    n = 0
+    for kind, tag, key_of, kept in (("scan", "scan", lambda f: f'{f["mid"]}:{f["kind"]}:{f["side"]}', state.get("api_scan") or []),
+                                    ("move", "move", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_move") or [])):
+        part = db.setdefault(kind, {})
+        flags = part.setdefault("flags", {})
+        for k, f in (op.get(tag) or {}).items():
+            if k not in flags and f.get("ko", "") > t:
+                flags[k] = dict(f)
+                n += 1
+        for f in kept:                                    # เตะแล้ว มีราคาปิด แต่ผลยังไม่มา -> ให้ apiresult เติมผลต่อ
+            try:
+                k = key_of(f)
+            except KeyError:
+                continue
+            if k not in flags and f.get("res") is None and lim <= f.get("ko", "") <= t:
+                flags[k] = dict(f, **({"close_final": True} if kind == "move" else {}))
+                n += 1
+        dd = part.setdefault("day", {})
+        for d, c in (op.get(f"{tag}_day") or {}).items():
+            if c > dd.get(d, 0):
+                dd[d] = c
+    return n
+
+
 def apply(store, now=None):
     """เรียกทุกครั้งที่เปิดแอป (เบา: อ่านไฟล์เล็ก) -> จำนวนคู่ที่บันทึกราคาปิดจาก API รอบนี้
     1) ราคาตอนวิเคราะห์ -> rec["api_ana"] ทันที (ไม่รอเตะ · ไม่หายถ้าเซิร์ฟเวอร์รีสตาร์ต)
@@ -381,6 +433,14 @@ def apply(store, now=None):
     now = now or _now()
     with _LOCK:
         db = load(store.dir)
+        try:                                               # ไม้ ④⑤ ที่หายจากไฟล์ (รีบูต) -> เติมกลับจาก state
+            if restore_open(store.state, db, now):
+                cur = load(store.dir)
+                for k in ("scan", "move"):
+                    cur[k] = db[k]
+                save(store.dir, cur)
+        except Exception:  # noqa
+            pass
     recs = {r["id"]: r for r in store.history}
     done, dirty = 0, False
     for rid, e in db["odds"].items():
@@ -460,6 +520,13 @@ def apply(store, now=None):
         elif k3 in byk and fl.get("res") is not None and byk[k3].get("res") is None:
             byk[k3]["res"] = fl["res"]                     # ผลจริงมาทีหลังราคาปิด (apiresult)
             dirty = True
+    try:                                                   # สำรองไม้ที่ยังไม่เตะ (เปลี่ยนเมื่อมีไม้ใหม่/ไม้เตะ เท่านั้น)
+        snap = open_snapshot(db, now)
+        if snap != store.state.get("api_open"):
+            store.state["api_open"] = snap
+            dirty = True
+    except Exception:  # noqa
+        pass
     if dirty:
         store.save()
     return done
