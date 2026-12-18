@@ -1,0 +1,253 @@
+"""ดึงสกอร์จบเกม/ครึ่งแรกจาก API ตารางแข่ง (thscore.info · 18 ธ.ค. 2026 ผู้ใช้สั่ง)
+ใช้แทนการกรอกเอง: ปุ่มในหน้าต่างใส่ผลจริง และแท็บ "ครึ่งแรก" (เติมที่ขาด + ตรวจที่กรอกไว้)
+· ทุกค่าจาก API ผู้ใช้ต้องกดยืนยันก่อนบันทึก
+· key: Secrets THSCORE_API_KEY (ส่งไปกับลิงก์ ?api_key=) · ไม่มีราคาในแพ็กเกจนี้ (odds.aspx ยังไม่ได้ซื้อ)
+· ตารางรายวัน (schedule.aspx?date=) ครอบคลุมราว 07:30 วันนั้น ถึง 06:30 วันถัดไป เวลาไทย · ชื่อทีมเป็นภาษาไทย
+  จึงจับคู่จากชื่อทีม (เทียบโครงพยัญชนะอังกฤษ/ไทย) + เวลาเตะ (±LS_WIN นาที: เวลาของเราคลาดได้หลายชั่วโมง)
+  + สกอร์จบเกม (ถ้ามี) + รหัสทีมที่เคยจับคู่แล้ว (rec["ls"])
+· ทดสอบ 16-18 ธ.ค. 2026 (102 คู่ที่จบแล้ว): เลือกให้อัตโนมัติ 98 คู่ ผิด 0 · อีก 4 คู่ให้ผู้ใช้เลือกเอง
+  สกอร์ครึ่งแรกตรงกับที่กรอกเอง ยกเว้น Al-Jandal (ผู้ใช้กรอกผิด) · ถ้ายังไม่มีสกอร์จบ: อัตโนมัติ 84/98 ผิด 0
+· API ยอมให้ดึงราว 1 ครั้ง/นาที -> เว้นระยะเอง (LS_GAP) และเก็บผลรายวันไว้ในหน่วยความจำ"""
+import difflib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+
+LS_URL = "https://www.thscore.info/football_th/schedule.aspx"
+KEY_NAME = "THSCORE_API_KEY"
+LS_WIN = 240                    # นาที: เวลาเตะของเรา (จากการค้นตอนวิเคราะห์) คลาดจริงได้ถึงหลายชั่วโมง -> ใช้ชื่อทีมตัดสิน
+LS_NAME_OK = 0.45               # ชื่อทีม (เฉลี่ยเหย้า/เยือน) คล้ายกันอย่างน้อยเท่านี้ และต้องนำคู่ที่สองชัดเจน จึงเลือกให้อัตโนมัติ
+LS_DAY_SHIFT = 7                # ชั่วโมง: วันของตาราง = (เวลาเตะ - 7 ชม.) · คู่ 06:00-08:00 ดูวันข้างเคียงด้วย
+TTL_LIVE, TTL_OLD = 120, 24 * 3600
+LS_GAP = 62                     # วินาที: เว้นระยะระหว่างการดึง (ทดสอบ: ห่าง 7-54 วิ ถูกปฏิเสธ · ราว 1 นาทีผ่าน)
+STATUS_TH = {0: "ยังไม่เตะ", 1: "ครึ่งแรก", 2: "พักครึ่ง", 3: "ครึ่งหลัง", 4: "ต่อเวลา", 5: "ดวลจุดโทษ", -1: "จบแล้ว",
+             -10: "ยกเลิก", -11: "รอประกาศ", -12: "ตัดจบ", -13: "หยุดชั่วคราว", -14: "เลื่อน"}
+HT_OK = (2, 3, 4, 5, -1)        # สถานะที่สกอร์ครึ่งแรกจบแล้ว
+
+_CACHE = {}                     # date -> (เวลาดึง, [คู่])
+_LAST = [0.0]                   # เวลาที่ดึงครั้งล่าสุด
+
+
+class LSError(Exception):
+    pass
+
+
+def _now():
+    return datetime.utcnow() + timedelta(hours=7)
+
+
+def fetch_day(date_s, key):
+    """ตารางแข่งของวัน (YYYY-MM-DD) -> [คู่] · LSError ถ้าดึงไม่ได้"""
+    if not key:
+        raise LSError(f"ยังไม่ได้ตั้งค่า {KEY_NAME}")
+    old = date_s < (_now() - timedelta(days=1, hours=LS_DAY_SHIFT)).strftime("%Y-%m-%d")
+    hit = _CACHE.get(date_s)
+    if hit and time.time() - hit[0] < (TTL_OLD if old else TTL_LIVE):
+        return hit[1]
+    url = LS_URL + "?" + urllib.parse.urlencode({"date": date_s, "api_key": key})
+    for tries in range(2):
+        wait = _LAST[0] + LS_GAP - time.time()
+        if wait > 0:
+            time.sleep(wait)                           # API จำกัดความถี่ -> รอให้ครบระยะ
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
+                d = json.loads(r_.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+            raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
+        finally:
+            _LAST[0] = time.time()
+        if isinstance(d, dict) and "data" in d:
+            break
+        msg = str(d.get("message") or "") if isinstance(d, dict) else ""
+        if "frequency" not in msg.lower():
+            raise LSError(f"API ตอบว่า: {msg[:120] or 'รูปแบบไม่ถูกต้อง'}")
+        if tries:
+            raise LSError("API จำกัดความถี่ · รอราว 1 นาทีแล้วกดใหม่ (วันที่ดึงได้แล้วจำไว้ ไม่ดึงซ้ำ)")
+    rows = [m for m in d["data"] if isinstance(m, dict) and m.get("matchTime")]
+    _CACHE[date_s] = (time.time(), rows)
+    return rows
+
+
+# ---------------------------------------------------------------- เทียบชื่อทีม (ภาษาอังกฤษของเรา กับ ภาษาไทยใน API)
+# ตัดเหลือโครงพยัญชนะทั้งสองภาษาแล้ววัดความคล้าย (Persib Bandung -> plsbbndn · เปอร์ซิบ บันดุง -> plsbbndn)
+_TH = {}
+for ch, v in (("กขฃคฅฆ", "k"), ("ง", "n"), ("จฉชฌ", "c"), ("ซศษส", "s"), ("ญย", ""), ("ฎด", "d"), ("ฏฐฑฒตถทธ", "t"),
+              ("ณน", "n"), ("บ", "b"), ("ปผพภ", "p"), ("ฝฟ", "f"), ("ม", "m"), ("รลฬ", "l"), ("ว", "w"), ("หอฮ", "")):
+    for c in ch:
+        _TH[c] = v
+_DROP_TH = ("เอฟซี", "เอสซี", "(ญ)", "สำรอง", "เยาวชน", "ยู", "ซีเอฟ", "เอเอฟซี")
+_DROP_EN = r"\b(fc|sc|cf|afc|ac|club|women|w|u\d+|ii|b|youth|reserves?|cd|ca|fk|sk|if|bk)\b"
+
+def sk_th(s):
+    s = re.sub(r"\(.*?\)", " ", s)
+    for t in _DROP_TH:
+        s = s.replace(t, " ")
+    s = re.sub(r"[ก-ฮ]์", "", s)          # ตัวการันต์ไม่ออกเสียง
+    s = re.sub(r"[ก-ฮ][ิุ]์", "", s)
+    out = "".join(_TH.get(c, "") if "\u0e01" <= c <= "\u0e2e" else (c.lower() if c.isascii() and c.isalpha() else "") for c in s)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+def sk_en(s):
+    s = s.lower()
+    s = re.sub(r"\(.*?\)", " ", s)
+    s = re.sub(_DROP_EN, " ", s)
+    s = re.sub(r"[^a-z]", "", s)
+    for a, b in (("sch", "C"), ("tch", "C"), ("sh", "C"), ("ch", "C"), ("j", "C"), ("ph", "f"), ("th", "t"), ("ck", "k"),
+                 ("ng", "n"), ("ce", "se"), ("ci", "si"), ("cy", "sy"), ("g", "k"), ("q", "k"), ("c", "k"), ("x", "ks"),
+                 ("z", "s"), ("v", "w"), ("r", "l")):
+        s = s.replace(a, b)
+    s = re.sub(r"[aeiouyh]", "", s).replace("C", "c")
+    return re.sub(r"(.)\1+", r"\1", s)
+
+def sim(en, th):
+    a, b = sk_en(en or ""), sk_th(th or "")
+    if not a or not b:
+        return 0.5
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def name_sim(rec, m):
+    f = rec.get("features") or {}
+    return (sim(f.get("home"), m.get("homeName")) + sim(f.get("away"), m.get("awayName"))) / 2
+
+
+def kick(m):
+    try:
+        return datetime.strptime(m["matchTime"], "%d-%m-%Y %H:%M:%S")
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def days_for(ko):
+    """วันของตารางที่ครอบคลุมเวลาเตะนี้ ±LS_WIN นาที"""
+    out = []
+    for dm in (-LS_WIN, 0, LS_WIN):
+        out.append((ko + timedelta(minutes=dm) - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
+    return list(dict.fromkeys(out))
+
+
+def ft(m):
+    return [int(m.get("homeScore") or 0), int(m.get("awayScore") or 0)]
+
+
+def ht(m):
+    return [int(m.get("homeHalfScore") or 0), int(m.get("awayHalfScore") or 0)]
+
+
+def finished(m):
+    return m.get("status") == -1
+
+
+def ht_ready(m):
+    return m.get("status") in HT_OK
+
+
+def label(m):
+    k = kick(m)
+    st_ = STATUS_TH.get(m.get("status"), str(m.get("status")))
+    sc = f'{m["homeScore"]}-{m["awayScore"]}' if m.get("status") not in (0, -10, -11, -14) else "vs"
+    h = f' · ครึ่งแรก {m["homeHalfScore"]}-{m["awayHalfScore"]}' if ht_ready(m) else ""
+    return (f'{m.get("homeName", "")} {sc} {m.get("awayName", "")}{h} · {m.get("leagueShortName") or m.get("leagueName", "")} '
+            f'· {k.strftime("%d/%m %H:%M") if k else "?"} · {st_}')
+
+
+def team_map(history):
+    """ชื่อทีม (ของเรา) -> รหัสทีมใน API จากคู่ที่เคยจับคู่แล้ว"""
+    out = {}
+    for r in history:
+        ls, f = r.get("ls") or {}, r.get("features") or {}
+        if ls.get("hid") and f.get("home"):
+            out[f["home"]] = ls["hid"]
+        if ls.get("aid") and f.get("away"):
+            out[f["away"]] = ls["aid"]
+    return out
+
+
+def _rank(rec, pool, ko, tmap, f, ls, sc):
+    out = []
+    for m in pool.values():
+        nm = name_sim(rec, m)
+        s = 8 * (nm - 0.45)
+        if ls.get("mid") == m["matchId"]:
+            s += 10
+        known = [tmap.get(f.get("home")), tmap.get(f.get("away"))]
+        s += 3 * (known[0] == m.get("homeId")) + 3 * (known[1] == m.get("awayId"))
+        if any(x is not None for x in known) and not (known[0] in (None, m.get("homeId")) and known[1] in (None, m.get("awayId"))):
+            s -= 3                                     # รหัสทีมที่รู้อยู่แล้วไม่ตรง
+        if sc and finished(m):
+            s += 2 if ft(m) == list(sc[:2]) else -4
+        s -= 0.5 * abs((kick(m) - ko).total_seconds()) / 3600
+        out.append((round(s, 2), m, nm))
+    out.sort(key=lambda x: -x[0])
+    auto = None
+    if out:
+        top, m0, nm0 = out[0]
+        strong = nm0 >= LS_NAME_OK or ls.get("mid") == m0["matchId"] or tmap.get(f.get("home")) == m0.get("homeId")
+        if strong and top >= 1.5 and (len(out) == 1 or (out[1][0] <= top - 1.0 and out[1][2] <= nm0 - 0.08)):
+            auto = m0
+    return out, auto
+
+
+def candidates(rec, key, tmap=None, history=None):
+    """คู่ใน API ที่น่าจะเป็นคู่นี้ เรียงจากน่าจะใช่ที่สุด -> (รายการ [(คะแนน, คู่)], คู่ที่เลือกให้อัตโนมัติ | None)"""
+    import rank
+    ko = rank.kickoff(rec)
+    if ko is None:
+        raise LSError("ไม่รู้เวลาเตะของคู่นี้")
+    tmap = tmap if tmap is not None else team_map(history or [])
+    f, ls = rec.get("features") or {}, rec.get("ls") or {}
+    sc = rec.get("score") if rec.get("status") == "settled" else None
+    pool, out, auto = {}, [], None
+    days = days_for(ko)
+    days.sort(key=lambda d: d != (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
+    for d in days:                                     # วันหลักก่อน · วันข้างเคียงดึงเฉพาะเมื่อยังเลือกไม่ได้ (ประหยัดโควตา)
+        for m in fetch_day(d, key):
+            k = kick(m)
+            if k and abs((k - ko).total_seconds()) <= LS_WIN * 60 and m.get("status") not in (-10, -14):
+                pool[m["matchId"]] = m
+        out, auto = _rank(rec, pool, ko, tmap, f, ls, sc)
+        if auto is not None:
+            break
+    out = [(s_, m_) for s_, m_, _ in out]
+    return out, auto
+
+
+def link(rec, m):
+    """จำว่าคู่นี้คือคู่ไหนใน API (รหัสทีมใช้จับคู่ครั้งต่อไป)"""
+    rec["ls"] = {"mid": m["matchId"], "hid": m.get("homeId"), "aid": m.get("awayId"), "at": _now().strftime("%Y-%m-%d %H:%M")}
+
+
+def check_ht(history, key, days=2):
+    """แท็บครึ่งแรก: คู่ที่จบแล้ว (ขาดสกอร์ครึ่งแรก หรือเตะภายใน days วัน) เทียบกับ API
+    -> (แถว [{rid, rec, m, ours, api, kind}], ข้อผิดพลาด [ข้อความ]) · kind: fill / diff / same / pick (หลายคู่) / none"""
+    import fhalf as FH
+    import rank
+    need = {r["id"] for r in FH.stats(history)["need_ht"]}
+    lim = _now() - timedelta(days=days)
+    tmap = team_map(history)
+    rows, errs = [], []
+    for r in history:
+        if r.get("status") != "settled" or not r.get("score"):
+            continue
+        ko = rank.kickoff(r)
+        if ko is None or (r["id"] not in need and ko < lim):
+            continue
+        try:
+            cs, auto = candidates(r, key, tmap)
+        except LSError as e:
+            if str(e) not in errs:
+                errs.append(str(e))
+            continue
+        ours = (r.get("fh") or {}).get("ht")
+        if auto is None:
+            rows.append({"rid": r["id"], "rec": r, "m": None, "ours": ours, "api": None, "kind": "pick" if cs else "none",
+                         "cands": [m for _, m in cs]})
+            continue
+        api = ht(auto) if ht_ready(auto) else None
+        kind = "none" if api is None else "fill" if not ours else "same" if list(ours) == api else "diff"
+        rows.append({"rid": r["id"], "rec": r, "m": auto, "ours": ours, "api": api, "kind": kind, "cands": [m for _, m in cs]})
+    return rows, errs

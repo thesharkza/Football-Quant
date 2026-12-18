@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -663,6 +663,11 @@ def flow_lean_view(rec, mix_m=None):
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
 
 
+def _ls_key():
+    """key ของ API สกอร์ (livescore.py)"""
+    return secret("THSCORE_API_KEY") or (ss.get("opt_ls_key") or "").strip() or None
+
+
 def _askai_model():
     try:
         import askai as _A
@@ -977,6 +982,8 @@ with tab1:
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
             else:
                 st.caption("✓ พบ API key ใน Secrets แล้ว")
+            if not secret("THSCORE_API_KEY"):
+                st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
             for i, (k, lb) in enumerate(CTX_LABELS):
@@ -1266,6 +1273,60 @@ def delete_panel(store_, rid, kp=""):
 
 
 
+def ls_panel(store_, rec, rid):
+    """หน้าต่างใส่ผลจริง: ดึงสกอร์จบเกม/ครึ่งแรกจาก API (livescore.py) แล้วเติมลงช่อง · ผู้ใช้ยังต้องติ๊กยืนยันก่อนบันทึก"""
+    import livescore as LS
+    fill = ss.pop(f"dlg_fill_{rid}", None)            # ค่าที่เลือกไว้รอบก่อน -> ใส่ลงช่องก่อนวาดช่อง
+    if fill:
+        for k_, v_ in fill.items():
+            ss[f"dlg_{k_}_{rid}"] = v_
+    key = _ls_key()
+    with st.container(border=True):
+        a_, b_ = st.columns([3, 2])
+        a_.markdown("**📡 ดึงสกอร์จาก API** · เติมสกอร์จบเกมและครึ่งแรกให้ (ตรวจก่อนบันทึก)")
+        if b_.button("ดึงสกอร์", key=f"dlg_lsgo_{rid}", disabled=not key, use_container_width=True):
+            try:
+                cs, auto = LS.candidates(rec, key, history=store_.history)
+                ss[f"dlg_lsc_{rid}"] = {"c": [m for _, m in cs], "auto": auto["matchId"] if auto else None}
+            except LS.LSError as e:
+                ss[f"dlg_lsc_{rid}"] = {"err": str(e)}
+        if not key:
+            st.caption("ยังไม่ได้ตั้งค่า THSCORE_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
+        res = ss.get(f"dlg_lsc_{rid}")
+        used = ss.get(f"dlg_lsm_{rid}")
+        if used:
+            st.success("ใช้สกอร์จาก: " + LS.label(used))
+        if not res:
+            return
+        if res.get("err"):
+            st.warning(res["err"])
+            return
+        cs = res["c"]
+        if not cs:
+            st.warning(f"ไม่พบคู่ใน API ที่เตะใกล้เวลานี้ (±{LS.LS_WIN // 60} ชม.) · กรอกเอง")
+            return
+        ids = [m["matchId"] for m in cs]
+        bym = {m["matchId"]: m for m in cs}
+        dflt = ids.index(res["auto"]) if res.get("auto") in ids else 0
+        if not res.get("auto"):
+            st.caption(f"มี {len(cs)} คู่ที่เตะเวลาใกล้กัน · เลือกคู่ที่ถูก (ชื่อทีมใน API เป็นภาษาไทย)")
+        mid = st.selectbox("คู่ใน API", ids, index=dflt, key=f"dlg_lssel_{rid}", format_func=lambda k: LS.label(bym[k]))
+        m = bym[mid]
+        if not LS.ht_ready(m):
+            st.info(f"คู่นี้ใน API: {LS.STATUS_TH.get(m.get('status'), m.get('status'))} · ยังไม่มีสกอร์ให้ใช้")
+            return
+        if not LS.finished(m):
+            st.info("ยังไม่จบเกม · ใช้ได้เฉพาะสกอร์ครึ่งแรก")
+        if st.button("ใช้สกอร์นี้", key=f"dlg_lsuse_{rid}", type="primary"):
+            hh, ha = LS.ht(m)
+            fv = {"hth": hh, "hta": ha}
+            if LS.finished(m):
+                fv.update(hg=LS.ft(m)[0], ag=LS.ft(m)[1])
+            ss[f"dlg_fill_{rid}"] = fv
+            ss[f"dlg_lsm_{rid}"] = m
+            st.rerun()
+
+
 @st.dialog("ใส่ผลจริง", width="large", on_dismiss=_dlg_close)
 def settle_dialog(rid):
     """หน้าต่างใส่สกอร์ของคู่ที่แตะ · โชว์ชื่อคู่ชัดๆ กันใส่ผิดคู่"""
@@ -1281,6 +1342,7 @@ def settle_dialog(rid):
                 f'<div style="font-size:1.35rem;font-weight:700;margin:4px 0">{esc(fe["home"])} <span style="opacity:.6">vs</span> {esc(fe["away"])}</div>'
                 f'<div style="font-size:.95rem">ไม้ที่ระบบเลือก: <b>{esc(rec["pick"]["label"])}</b>'
                 + (" (ไม้ข้าม)" if rec["pick"].get("skip") else "") + '</div></div>', unsafe_allow_html=True)
+    ls_panel(store_, rec, rid)
     c1, c2 = st.columns(2)
     hg = c1.number_input(f"ประตู {fe['home']} (เจ้าบ้าน)", 0, 30, 0, key=f"dlg_hg_{rid}")
     ag = c2.number_input(f"ประตู {fe['away']} (ทีมเยือน)", 0, 30, 0, key=f"dlg_ag_{rid}")
@@ -1308,6 +1370,10 @@ def settle_dialog(rid):
     b1, b2 = st.columns(2)
     if b1.button("✓ บันทึกผลจริง & ให้ระบบเรียนรู้", type="primary", disabled=not ok_ or bool(ht_bad), key=f"dlg_go_{rid}", use_container_width=True):
         rec["paper"] = bool(paper_)
+        _lsm = ss.get(f"dlg_lsm_{rid}")
+        if _lsm:
+            import livescore as _LS
+            _LS.link(rec, _lsm)
         if hth is not None:
             _FH.apply_ht(rec, int(hth), int(hta), (int(hg), int(ag)))
         with st.spinner("กำลังบันทึกและให้ระบบเรียนรู้..."):
@@ -1759,6 +1825,64 @@ with tab_ps:
             st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ ครึ่งแรก (เริ่มเก็บ 14 ธ.ค. 2026)
+def fh_ls_section(store_):
+    """③ สกอร์ครึ่งแรกจาก API: เติมที่ขาด + ตรวจที่กรอกไว้ (คู่ที่จบแล้วภายใน 3 วัน และคู่ในตัวนับที่ยังขาด)"""
+    import livescore as LS
+    import fhalf as FH
+    key = _ls_key()
+    with st.container(border=True):
+        a_, b_ = st.columns([3, 2])
+        a_.markdown("**③ ดึงสกอร์ครึ่งแรกจาก API** · เติมที่ขาด และตรวจที่กรอกไว้ (คู่ที่จบภายใน 2 วัน + คู่ในตัวนับที่ยังขาด)")
+        if b_.button("ตรวจกับ API", key="fh_lsgo", disabled=not key, use_container_width=True):
+            with st.spinner("กำลังดึงตารางแข่ง... (API ให้ดึงได้ราว 1 วัน/นาที · ครั้งแรกอาจใช้หลายนาที วันที่ดึงแล้วจำไว้)"):
+                rows, errs = LS.check_ht(store_.history, key)
+            ss["fh_ls"] = {"rows": [{k: v for k, v in r_.items() if k != "rec"} for r_ in rows], "errs": errs}
+        if not key:
+            st.caption("ยังไม่ได้ตั้งค่า THSCORE_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
+        res = ss.get("fh_ls")
+        if not res:
+            return
+        for e_ in res["errs"]:
+            st.warning(e_)
+        recs = {r["id"]: r for r in store_.history}
+        rows = [r_ for r_ in res["rows"] if r_["rid"] in recs]
+        cnt = {k: sum(1 for r_ in rows if r_["kind"] == k) for k in ("fill", "diff", "same", "pick", "none")}
+        st.caption(f'ตรวจ {len(rows)} คู่ · ✅ ตรงกัน {cnt["same"]} · ➕ เติมได้ {cnt["fill"]} · ⚠️ ไม่ตรง {cnt["diff"]} '
+                   f'· ❔ ต้องเลือกคู่ {cnt["pick"]} · ไม่พบ/ยังไม่มีสกอร์ {cnt["none"]}')
+        todo = []
+        for r_ in rows:
+            rec, f_ = recs[r_["rid"]], recs[r_["rid"]]["features"]
+            nm = f'{f_["home"]} {rec["score"][0]}-{rec["score"][1]} {f_["away"]}'
+            if r_["kind"] in ("fill", "diff"):
+                lab = (f'➕ {nm} · ครึ่งแรก {r_["api"][0]}-{r_["api"][1]}' if r_["kind"] == "fill"
+                       else f'⚠️ {nm} · กรอกไว้ {r_["ours"][0]}-{r_["ours"][1]} → API {r_["api"][0]}-{r_["api"][1]}')
+                if st.checkbox(lab, value=True, key=f'fh_lsck_{r_["rid"]}', help=LS.label(r_["m"])):
+                    todo.append((rec, r_["m"]))
+            elif r_["kind"] == "pick":
+                ok_c = [m for m in r_["cands"] if LS.finished(m) and LS.ft(m) == list(rec["score"][:2])] or r_["cands"]
+                opts = [None] + [m["matchId"] for m in ok_c]
+                bym = {m["matchId"]: m for m in ok_c}
+                mid = st.selectbox(f'❔ {nm} · เลือกคู่ใน API', opts, key=f'fh_lssel_{r_["rid"]}',
+                                   format_func=lambda k: "— ไม่ใช้ —" if k is None else LS.label(bym[k]))
+                if mid is not None and LS.ht_ready(bym[mid]):
+                    todo.append((rec, bym[mid]))
+        if st.button(f"บันทึกสกอร์ครึ่งแรกที่เลือก ({len(todo)} คู่)", type="primary", disabled=not todo, key="fh_lssave",
+                     use_container_width=True):
+            bad = []
+            for rec, m in todo:
+                p_ = FH.apply_ht(rec, *LS.ht(m))
+                if p_:
+                    bad.append(f'{rec["features"]["home"]}: {p_}')
+                else:
+                    LS.link(rec, m)
+            store_.save()
+            ss.pop("fh_ls", None)
+            if bad:
+                st.warning("บันทึกไม่ได้บางคู่: " + " | ".join(bad))
+            else:
+                st.rerun()
+
+
 def fh_tab(store_):
     import fhalf as FH
     s_ = FH.stats(store_.history)
@@ -1826,6 +1950,7 @@ def fh_tab(store_):
                 except ValueError as ex_:
                     st.error(str(ex_))
 
+    fh_ls_section(store_)
     show(SP.fhalf_bottom(s_, FH), key="fh_bottom")
 
 
