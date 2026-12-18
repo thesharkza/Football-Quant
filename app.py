@@ -668,6 +668,25 @@ def _ls_key():
     return secret("THSCORE_API_KEY") or (ss.get("opt_ls_key") or "").strip() or None
 
 
+def isp_probe_ui():
+    """ตั้งค่าขั้นสูง: ตรวจว่า key ใช้กับ api.isportsapi.com หน้าไหนได้บ้าง (ราคา/สถิติ/รายชื่อ/ชื่ออังกฤษ)"""
+    import livescore as LS
+    key = _ls_key()
+    if st.button("🔎 ตรวจสิทธิ์ iSportsAPI (ใช้ key THSCORE_API_KEY)", key="isp_go", disabled=not key):
+        mid = next((r["ls"]["mid"] for r in reversed(q.Store(DATA_DIR).history) if (r.get("ls") or {}).get("mid")), None)
+        with st.spinner("กำลังเรียกทีละหน้า (~30 วินาที)..."):
+            ss["isp_res"] = LS.probe(key, mid=mid)
+    res = ss.get("isp_res")
+    if res:
+        ok_n = sum(1 for x in res if x["ok"])
+        st.caption(f"ใช้ได้ {ok_n}/{len(res)} หน้า · api.isportsapi.com")
+        for x in res:
+            st.markdown(f'{"✅" if x["ok"] else "❌"} **{x["name"]}** `{x["path"]}` · {x["note"]}'
+                        + (f' · {x["n"]} รายการ' if x["ok"] else ""))
+            if x["sample"]:
+                st.code(x["sample"], language="json", wrap_lines=True)
+
+
 def _askai_model():
     try:
         import askai as _A
@@ -984,6 +1003,7 @@ with tab1:
                 st.caption("✓ พบ API key ใน Secrets แล้ว")
             if not secret("THSCORE_API_KEY"):
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
+            isp_probe_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
             for i, (k, lb) in enumerate(CTX_LABELS):
@@ -1309,7 +1329,7 @@ def ls_panel(store_, rec, rid):
         bym = {m["matchId"]: m for m in cs}
         dflt = ids.index(res["auto"]) if res.get("auto") in ids else 0
         if not res.get("auto"):
-            st.caption(f"มี {len(cs)} คู่ที่เตะเวลาใกล้กัน · เลือกคู่ที่ถูก (ชื่อทีมใน API เป็นภาษาไทย)")
+            st.caption(f"มี {len(cs)} คู่ที่เตะเวลาใกล้กัน · เลือกคู่ที่ถูก")
         mid = st.selectbox("คู่ใน API", ids, index=dflt, key=f"dlg_lssel_{rid}", format_func=lambda k: LS.label(bym[k]))
         m = bym[mid]
         if not LS.ht_ready(m):

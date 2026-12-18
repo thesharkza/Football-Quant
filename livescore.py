@@ -1,4 +1,6 @@
-"""ดึงสกอร์จบเกม/ครึ่งแรกจาก API ตารางแข่ง (thscore.info · 18 ธ.ค. 2026 ผู้ใช้สั่ง)
+"""ดึงสกอร์จบเกม/ครึ่งแรกจาก API ตารางแข่ง (18 ธ.ค. 2026 ผู้ใช้สั่ง)
+· key ใน Secrets THSCORE_API_KEY ใช้ได้สองแบบ: key ของ api.isportsapi.com (ชื่ออังกฤษ · ลองก่อน) หรือของ thscore.info (ชื่อไทย)
+  ทดสอบ iSportsAPI 17 ธ.ค. 2026: 51/51 คู่เลือกให้อัตโนมัติถูกทั้งหมด สกอร์จบ/ครึ่งแรกตรง
 ใช้แทนการกรอกเอง: ปุ่มในหน้าต่างใส่ผลจริง และแท็บ "ครึ่งแรก" (เติมที่ขาด + ตรวจที่กรอกไว้)
 · ทุกค่าจาก API ผู้ใช้ต้องกดยืนยันก่อนบันทึก
 · key: Secrets THSCORE_API_KEY (ส่งไปกับลิงก์ ?api_key=) · ไม่มีราคาในแพ็กเกจนี้ (odds.aspx ยังไม่ได้ซื้อ)
@@ -29,6 +31,8 @@ STATUS_TH = {0: "ยังไม่เตะ", 1: "ครึ่งแรก", 2:
 HT_OK = (2, 3, 4, 5, -1)        # สถานะที่สกอร์ครึ่งแรกจบแล้ว
 
 _CACHE = {}                     # date -> (เวลาดึง, [คู่])
+_SRC = {}                       # key -> "isp" / "ths" (โฮสต์ที่ key นี้ใช้ได้)
+ISP_SCHEDULE = "https://api.isportsapi.com/sport/football/schedule"
 _LAST = [0.0]                   # เวลาที่ดึงครั้งล่าสุด
 
 
@@ -40,6 +44,38 @@ def _now():
     return datetime.utcnow() + timedelta(hours=7)
 
 
+def _get_paced(url, date_s):
+    """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง"""
+    for tries in range(2):
+        wait = _LAST[0] + LS_GAP - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
+                d = json.loads(r_.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+            raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
+        finally:
+            _LAST[0] = time.time()
+        msg = str(d.get("message") or "") if isinstance(d, dict) else ""
+        if "frequency" not in msg.lower():
+            return d
+    raise LSError("API จำกัดความถี่ · รอราว 1 นาทีแล้วกดใหม่ (วันที่ดึงได้แล้วจำไว้ ไม่ดึงซ้ำ)")
+
+
+def _norm_isp(m):
+    """แถวจาก iSportsAPI -> รูปแบบเดียวกับ thscore (เวลาไทยเป็นข้อความ · รหัสเป็นตัวเลข)"""
+    m = dict(m)
+    try:
+        m["matchTime"] = (datetime.utcfromtimestamp(int(m["matchTime"])) + timedelta(hours=7)).strftime("%d-%m-%Y %H:%M:%S")
+    except (KeyError, TypeError, ValueError):
+        m["matchTime"] = None
+    for k in ("matchId", "homeId", "awayId", "leagueId"):
+        if str(m.get(k) or "").isdigit():
+            m[k] = int(m[k])
+    return m
+
+
 def fetch_day(date_s, key):
     """ตารางแข่งของวัน (YYYY-MM-DD) -> [คู่] · LSError ถ้าดึงไม่ได้"""
     if not key:
@@ -48,25 +84,20 @@ def fetch_day(date_s, key):
     hit = _CACHE.get(date_s)
     if hit and time.time() - hit[0] < (TTL_OLD if old else TTL_LIVE):
         return hit[1]
-    url = LS_URL + "?" + urllib.parse.urlencode({"date": date_s, "api_key": key})
-    for tries in range(2):
-        wait = _LAST[0] + LS_GAP - time.time()
-        if wait > 0:
-            time.sleep(wait)                           # API จำกัดความถี่ -> รอให้ครบระยะ
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
-                d = json.loads(r_.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
-            raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
-        finally:
-            _LAST[0] = time.time()
-        if isinstance(d, dict) and "data" in d:
+    d = None
+    for src in ([_SRC[key]] if key in _SRC else ["isp", "ths"]):   # key ของ iSportsAPI (ชื่ออังกฤษ) หรือของ thscore (ชื่อไทย)
+        base = ISP_SCHEDULE if src == "isp" else LS_URL
+        d = _get_paced(base + "?" + urllib.parse.urlencode({"date": date_s, "api_key": key}), date_s)
+        if isinstance(d, dict) and d.get("code") in (None, 0) and isinstance(d.get("data"), list):
+            _SRC[key] = src
             break
         msg = str(d.get("message") or "") if isinstance(d, dict) else ""
-        if "frequency" not in msg.lower():
+        if "api_key" not in msg.lower() or key in _SRC:
             raise LSError(f"API ตอบว่า: {msg[:120] or 'รูปแบบไม่ถูกต้อง'}")
-        if tries:
-            raise LSError("API จำกัดความถี่ · รอราว 1 นาทีแล้วกดใหม่ (วันที่ดึงได้แล้วจำไว้ ไม่ดึงซ้ำ)")
+    if key not in _SRC:
+        raise LSError("key ใช้ไม่ได้ทั้ง api.isportsapi.com และ thscore.info")
+    if _SRC[key] == "isp":
+        d["data"] = [_norm_isp(m) for m in d["data"] if isinstance(m, dict)]
     rows = [m for m in d["data"] if isinstance(m, dict) and m.get("matchTime")]
     _CACHE[date_s] = (time.time(), rows)
     return rows
@@ -104,7 +135,9 @@ def sk_en(s):
     return re.sub(r"(.)\1+", r"\1", s)
 
 def sim(en, th):
-    a, b = sk_en(en or ""), sk_th(th or "")
+    """ชื่อของเรา (อังกฤษ) กับชื่อใน API (ไทยจาก thscore หรืออังกฤษจาก iSportsAPI)"""
+    th = th or ""
+    a, b = sk_en(en or ""), (sk_en(th) if th.isascii() else sk_th(th))
     if not a or not b:
         return 0.5
     return difflib.SequenceMatcher(None, a, b).ratio()
@@ -251,3 +284,64 @@ def check_ht(history, key, days=2):
         kind = "none" if api is None else "fill" if not ours else "same" if list(ours) == api else "diff"
         rows.append({"rid": r["id"], "rec": r, "m": auto, "ours": ours, "api": api, "kind": kind, "cands": [m for _, m in cs]})
     return rows, errs
+
+
+# ---------------------------------------------------------------- ตรวจสิทธิ์ iSportsAPI (19 ธ.ค. 2026 ผู้ใช้สั่ง)
+# key เดียวกันอาจใช้กับโฮสต์หลัก api.isportsapi.com (ชื่อทีม/ลีกภาษาอังกฤษ และอาจมีราคา/สถิติ)
+# ปุ่มนี้เรียกทีละหน้า แล้วบอกว่าหน้าไหนใช้ได้ / ยังไม่ได้ซื้อ / ไม่มีหน้านี้ · ไม่แสดง key
+ISP_URL = "https://api.isportsapi.com/sport/football/"
+ISP_PROBES = (                                  # (ชื่อ, path, พารามิเตอร์: "date" / "mid" / None)
+    ("ตารางแข่ง (อังกฤษ)", "schedule", "date"),
+    ("สดตอนนี้", "livescores", None),
+    ("ราคาหลัก (แฮนดิแคป/1X2/สูงต่ำ)", "odds/main", None),
+    ("ราคาทุกเจ้ามือ", "odds/all", None),
+    ("ราคาเปลี่ยน", "odds/main/changes", None),
+    ("สถิติในเกม", "stats", "mid"),
+    ("เหตุการณ์ในเกม", "events", "mid"),
+    ("รายชื่อผู้เล่น", "lineups", "mid"),
+    ("วิเคราะห์ก่อนเกม (H2H/ฟอร์ม)", "analysis", "mid"),
+    ("ลีก", "league/basic", None),
+)
+
+
+def _isp_get(path, params, key):
+    url = ISP_URL + path + "?" + urllib.parse.urlencode(dict(params, api_key=key))
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
+            return json.loads(r_.read().decode("utf-8")), None
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}"
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+        return None, type(e).__name__
+
+
+def probe(key, mid=None, date_s=None, gap=2.0):
+    """-> [{name, path, ok, note, n, sample}] · sample = คู่แรกที่ได้ (ตัดยาว) ไว้ดูว่ามีช่องอะไรบ้าง"""
+    date_s = date_s or (_now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    out = []
+    for i, (nm, path, prm) in enumerate(ISP_PROBES):
+        if prm == "mid" and not mid:
+            out.append({"name": nm, "path": path, "ok": False, "note": "ข้าม: ยังไม่มีคู่ที่จับคู่กับ API ไว้", "n": 0, "sample": ""})
+            continue
+        if i:
+            time.sleep(gap)
+        params = {"date": date_s} if prm == "date" else {"matchId": mid} if prm == "mid" else {}
+        d, err = _isp_get(path, params, key)
+        if err:
+            out.append({"name": nm, "path": path, "ok": False, "note": "ไม่มีหน้านี้ / เรียกไม่ได้ (" + err + ")", "n": 0, "sample": ""})
+            continue
+        data = d.get("data") if isinstance(d, dict) else None
+        msg = str(d.get("message") or "") if isinstance(d, dict) else ""
+        if data is None or (isinstance(d, dict) and d.get("code") not in (None, 0)):
+            note = ("ยังไม่ได้ซื้อ" if "purchase" in msg.lower() else "ถูกจำกัดความถี่ · กดใหม่ภายหลัง" if "frequency" in msg.lower()
+                    else "API ตอบว่า: " + (msg[:100] or "ไม่มีข้อมูล"))
+            out.append({"name": nm, "path": path, "ok": False, "note": note, "n": 0, "sample": ""})
+            continue
+        if prm == "date" and not mid and isinstance(data, list):   # ยังไม่เคยจับคู่ -> ใช้คู่ที่จบแล้วจากตารางทดสอบหน้าที่เหลือ
+            mid = next((m.get("matchId") for m in data if isinstance(m, dict) and m.get("status") == -1), None) or \
+                next((m.get("matchId") for m in data if isinstance(m, dict)), None)
+        n = len(data) if isinstance(data, (list, dict)) else 1
+        first = data[0] if isinstance(data, list) and data else data
+        out.append({"name": nm, "path": path, "ok": True, "note": "ใช้ได้", "n": n,
+                    "sample": json.dumps(first, ensure_ascii=False)[:600]})
+    return out
