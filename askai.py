@@ -297,6 +297,11 @@ def context(rec, history=None, bias=None):
             parts.append(f"## {title}\n" + "\n".join(lines))
     sec("คู่และข้อมูลทีม", _sec_match(rec))
     sec("ราคา (ตอนวิเคราะห์)", _sec_prices(rec))
+    try:
+        import apiteam as AT
+        sec("ข้อมูลทีมจาก API (ตัวจริง/H2H/นัดล่าสุดพร้อมราคาปิด/โปรแกรม)", AT.context_lines(rec, _ko(rec)))
+    except Exception:  # noqa
+        pass
     sec("ระบบหลัก", _sec_pick(rec))
     vl, d = _sec_verdict(rec, bias)
     sec("บทสรุปและทุกระบบ", vl)
@@ -329,6 +334,8 @@ AI_PROMPT = """คุณคือนักวิเคราะห์ฟุต�
 - ห้ามใช้ความจำเดิม ห้ามคาดเดา ห้ามแต่งชื่อผู้เล่นหรือตัวเลข · ค้นแล้วไม่เจอ ให้ใส่หัวข้อนั้นใน not_found
 - ข่าวเก่ากว่า 14 วัน ให้เขียนกำกับว่าเก่า · แหล่งขัดกัน ให้ใส่ทั้งสองแหล่ง
 - ระวังทีมชื่อคล้ายกัน (ทีมชุดใหญ่/ชุดสำรอง/เยาวชน/หญิง) ให้ตรงกับรายการนี้
+- ส่วน "ข้อมูลทีมจาก API" ด้านล่างเป็นข้อมูลทางการ (ตัวจริงที่ประกาศ H2H นัดล่าสุดพร้อมราคาปิด โปรแกรมถัดไป) ใช้เป็น facts ได้โดยใส่ source "iSports API"
+  ถ้ามีตัวจริงแล้ว ให้ค้นต่อว่าใครหายไปจากตัวหลักปกติและเพราะอะไร · ผลได้/เสียราคาในนัดก่อน ๆ ส่วนใหญ่อยู่ในราคาแล้ว อย่าใช้เป็นเหตุผลหลัก
 
 # ส่วนที่ 2: ตัดสินไม้
 บทสรุปของระบบบอก: แทง @VLABEL@ ที่ @BOOK@ @PRICE@ (ราคาดีที่สุด)
@@ -440,10 +447,11 @@ def _clean(raw, d, res):
             "sources": [{"title": str(s_.get("title") or "")[:120], "uri": str(s_.get("uri") or "")[:300]}
                         for s_ in (res.get("sources") or [])[:15]],
             "queries": [str(x)[:120] for x in (res.get("queries") or [])[:12]],
-            "pre_ko": bool(ko is None or _now() < ko), "ko_known": ko is not None}
+            "pre_ko": bool(ko is None or _now() < ko), "ko_known": ko is not None,
+            "api": bool(((res.get("_rec") or {}).get("api_team") or {}).get("ana"))}
 
 
-def run(store, rid, model, api_key):
+def run(store, rid, model, api_key, isp_key=None, data_dir=None):
     """กดปุ่ม AI วิเคราะห์: เรียก Gemini + Google Search ครั้งเดียว ตรวจคำตอบ แล้วเก็บใน rec["ai"] -> dict
     ผิดพลาด -> SystemExit/ValueError (ข้อความไทย) และไม่บันทึกอะไร"""
     rec = next((r for r in store.history if r.get("id") == rid), None)
@@ -452,6 +460,13 @@ def run(store, rid, model, api_key):
     d, why = eligible(rec)
     if why:
         raise ValueError(why)
+    if isp_key:                                           # ข้อมูลทีมจาก API ก่อน (apiteam.py · ไม่สำเร็จก็ไปต่อ)
+        try:
+            import apiteam as AT
+            AT.fetch(rec, isp_key, data_dir, store.history, ko=_ko(rec))
+            store.save()
+        except Exception:  # noqa
+            pass
     res = q.gemini_search(build_prompt(rec, d, store.history), model, api_key, max_tokens=8192, temperature=0.2)
     raw = q.parse_json_reply(res.get("text") or "")
     if not isinstance(raw, dict):

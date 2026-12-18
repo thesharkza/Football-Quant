@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -825,6 +825,9 @@ def ai_panel(store_, rec, key):
             o_ = get_opts()
             st.caption(f"โมเดล {o_['model_ai']} + Google Search เรียกครั้งเดียว · ค้นตัวเจ็บ ตัวจริง โปรแกรม แรงจูงใจ ฟอร์ม ข่าวที่อธิบายราคา "
                        "แล้วเลือก แทงฝั่งบทสรุป / แทงอีกฝั่ง / ข้าม · ข้อเท็จจริงที่ไม่มีแหล่งถูกตัดทิ้ง · กดได้ครั้งเดียวต่อคู่ และต้องก่อนเตะ")
+            if _ls_key():
+                st.caption("ก่อนเรียก AI จะดึงข้อมูลทีมจาก API: H2H + นัดล่าสุดพร้อมราคาปิด + โปรแกรมถัดไป (1 ครั้ง) "
+                           "และตัวจริงถ้าเหลือไม่เกิน 90 นาทีก่อนเตะ (+1 ครั้ง) · API เว้นระยะราว 1 นาทีต่อครั้ง จึงอาจรอนานขึ้น")
             dis = bool(why) or not in_hist or not o_["api_key"]
             if why:
                 st.caption(f"กดไม่ได้: {why}")
@@ -835,7 +838,7 @@ def ai_panel(store_, rec, key):
             if st.button("🤖 AI วิเคราะห์", key=f"ai_go_{key}", type="primary", disabled=dis, use_container_width=True):
                 try:
                     with st.spinner("AI กำลังค้นข้อมูลและวิเคราะห์ (อาจใช้เวลา 1-2 นาที) ..."):
-                        _A.run(store_, rec["id"], o_["model_ai"], o_["api_key"])
+                        _A.run(store_, rec["id"], o_["model_ai"], o_["api_key"], isp_key=_ls_key(), data_dir=DATA_DIR)
                     ss.pop("dlg_story", None)
                     st.rerun()
                 except (SystemExit, ValueError) as ex_:
@@ -870,6 +873,13 @@ def ai_panel(store_, rec, key):
             if a.get("sources"):
                 st.caption("แหล่งจากการค้นจริง: " + " · ".join(f"[{s_.get('title') or 'ลิงก์'}]({s_.get('uri')})" if s_.get("uri")
                                                               else (s_.get("title") or "") for s_ in a["sources"]))
+        if rec.get("api_team"):
+            try:
+                import apiteam as _AT
+                with st.expander("ข้อมูลทีมจาก API ที่ส่งให้ AI (ตัวจริง · H2H · นัดล่าสุดพร้อมราคาปิด)"):
+                    st.text("\n".join(_AT.context_lines(rec, _A._ko(rec))[1:]))
+            except Exception:  # noqa
+                pass
         try:
             s_ = _A.stats(store_.history)
             o = s_["own"]
