@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -735,13 +735,19 @@ def api_compare_section(store_):
     hist = store_.history
     r_close, r_ana, r_fh = AO.compare(hist), AO.compare_ana(hist), AO.compare_fh(hist)
     r_scan = SC.stats(store_.state.get("api_scan") or [])
+    import apimove as MV
+    import apipar as PA
+    r_mv = MV.stats(store_.state.get("api_move") or [])
+    r_par = PA.stats(hist)
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
     st.dataframe(pd.DataFrame([
         {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
         {"การทดสอบ": "② ราคาตอนวิเคราะห์ (ใส่ชื่อทีมแทนรูป)", "ผล": r_ana["verdict"]},
         {"การทดสอบ": "③ ราคาครึ่งแรกอัตโนมัติ", "ผล": r_fh["verdict"]},
-        {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]},
+        {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
+        {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -756,6 +762,20 @@ def api_compare_section(store_):
             "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
+
+    # ---- ราคาขยับแรง (ทาง ก: เทียบ odds/main ระหว่างรอบ)
+    try:
+        mvd = AO.load(DATA_DIR).get("move") or {}
+    except Exception:  # noqa
+        mvd = {}
+    now_t = q.now_th("%Y-%m-%d %H:%M")
+    mo = [f for f in MV.open_rows(mvd, None) if f.get("ko", "") > now_t][:25]
+    st.markdown(f"**📈 ราคาขยับแรงตอนนี้** · ค่ากลางทั้งตลาดเปลี่ยนระหว่างรอบที่ดึงราคา: เรตเปลี่ยน ≥ 0.25 หรือเรตเดิมแต่โอกาสเปลี่ยน ≥ {MV.MV_P:.0%} "
+                f"(≥ {MV.MV_MIN_BOOKS} เจ้า) · ไม่ใช้โควตาเพิ่ม · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง")
+    if mo:
+        st.dataframe(pd.DataFrame([_mv_row(f) for f in mo]), hide_index=True, use_container_width=True)
+    else:
+        st.caption("ยังไม่มี (ต้องมีราคาอย่างน้อย 2 รอบ ห่างไม่เกิน 3 ชม. · รอบดึงราคาเกิดเมื่อแอปตื่นอยู่)")
 
     with st.expander(f"① ราคาปิด API เทียบกับรูป · {r_close['verdict']}"):
         st.caption(f"นับไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ "
@@ -794,6 +814,86 @@ def api_compare_section(store_):
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
                                                 ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน"))}
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
+    api_move_par_section(store_, r_mv, r_par)
+
+
+def _mv_line(kind, c):
+    return (f"{_hdp_txt(c[0])} (เจ้าบ้าน {c[1]:.0%})" if kind == "hdp" else f"{c[0]:g} (สูง {c[1]:.0%})")
+
+
+def _mv_row(f):
+    import apimove as MV
+    import apiodds as AO
+    cl = f.get("close") or {}
+    return {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
+            "ตลาดหนุน": MV.SIDE_TH[(f["kind"], f["side"])], "จาก": _mv_line(f["kind"], f["from"]), "เป็น": _mv_line(f["kind"], f["to"]),
+            "ราคาดีสุดตอนเห็น": (f"{f['w']:.2f} {AO.book_label(f['book'])}" if f.get("w") is not None else "-"),
+            "เห็นเมื่อ": f["at"][11:], "ก่อนเตะ": f"{f.get('lead', 0) // 60}:{f.get('lead', 0) % 60:02d}",
+            "คู่ของเรา": {"for": "✅ เข้าข้างไม้ระบบ", "against": "⚠️ สวนไม้ระบบ"}.get(f.get("ours"), "วิเคราะห์ไว้" if f.get("rid") else ""),
+            "ราคาปิด": ("" if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
+                                         ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else "")))}
+
+
+def _par_verdict(r):
+    import apipar as PA
+    if r["verdict"] == "pending":
+        return f"รอข้อมูล: {r['n']}/{PA.PAR_NEED} คู่ที่จบแล้ว" + (f" · รอผล {r['pending']}" if r["pending"] else "")
+    return "ผ่าน: วิเคราะห์ด้วยราคา API ได้คุณภาพไม่ต่างจากรูป" if r["verdict"] == "pass" else "ไม่ผ่าน: ราคา API ให้ผลวิเคราะห์ต่างจากรูป/แย่กว่า"
+
+
+def api_move_par_section(store_, r_mv, r_par):
+    import apimove as MV
+    import apipar as PA
+    import pandas as pd
+    import verdict as V
+    with st.expander(f"⑤ ตามราคาขยับแรง · {r_mv['verdict']}"):
+        st.caption(f"ทุกครั้งที่ค่ากลางทั้งตลาดขยับแรง (เริ่มนับ {MV.MV_FROM[:10]}): สมมติแทงฝั่งที่ตลาดหนุนทันทีที่เห็น ที่ราคาดีที่สุดในเรตนั้น "
+                   f"แล้ววัดกับราคายุติธรรมตอนปิด · คู่ละตลาดละ 1 ไม้ · นับเฉพาะที่เห็นก่อนเตะ {MV.MV_LEAD[0] // 60}–{MV.MV_LEAD[1] // 60} ชม. "
+                   f"และราคาปิดไม่เกิน {MV.MV_CLOSE_MAX} นาทีก่อนเตะ (ไม่ดึงเพิ่มเพื่อไม้เหล่านี้ จึงได้ราคาปิดเฉพาะคู่ที่มีรอบดึงช่วงนั้น) "
+                   f"· ตัดสินเมื่อครบ {MV.MV_NEED} ไม้ที่ราคาปิดเรตเดิม")
+        st.dataframe(_crit_df(r_mv["crit"]), hide_index=True, use_container_width=True)
+        fo, ag = r_mv["moved"]
+        if fo or ag:
+            st.caption(f"เรตเปลี่ยนอีกก่อนปิด: ขยับต่อ {fo} · ย้อนกลับ {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+        of, oa = r_mv["ours"]
+        if of or oa:
+            st.caption(f"คู่ของเรา: ตลาดขยับแรงเข้าข้างไม้ระบบ {of} · สวน {oa}")
+        if r_mv["rows"]:
+            st.dataframe(pd.DataFrame([_mv_row(f) for f in r_mv["rows"][::-1][:60]]), hide_index=True, use_container_width=True)
+    with st.expander(f"⑥ วิเคราะห์คู่ขนานด้วยราคา API · {_par_verdict(r_par)}"):
+        st.caption(f"ทุกคู่ที่วิเคราะห์ตั้งแต่ {PA.PAR_FROM[:10]} และมีราคา API ตอนวิเคราะห์: ระบบวิเคราะห์ซ้ำทั้งชุดด้วยราคา API (ทุกเจ้า เปิด/ปัจจุบัน) "
+                   "โดยใช้ข้อมูลอื่นของการ์ดเดิม แล้วเก็บแยกเป็นชุดข้อมูลใหม่ · การ์ดและไม้เดิมไม่เปลี่ยน · วัดทั้งสองแบบกับราคาปิด API ชุดเดียวกัน")
+        img, api = r_par["img"], r_par["api"]
+        f_ = lambda x: "—" if x is None else f"{x:+.2%}"
+        crit = [("คู่ที่จบแล้วและมีทั้งสองแบบ", f"≥ {PA.PAR_NEED}", str(r_par["n"]), r_par["n"] >= PA.PAR_NEED),
+                ("บทสรุปตัดสินเหมือนกัน (แทง/ข้าม/ตรวจ + ไม้เดียวกัน)", f"≥ {PA.PAR_SAME:.0%}",
+                 "—" if not r_par["n"] else f"{r_par['same'] / r_par['n']:.0%}", None if not r_par["n"] else r_par["same"] / r_par["n"] >= PA.PAR_SAME),
+                ("CLV เฉลี่ยไม้แทง: API ≥ รูป − 0.5 จุด", f"รูป {f_(img['clv'])} ({img['clv_n']})", f"API {f_(api['clv'])} ({api['clv_n']})",
+                 None if img["clv"] is None or api["clv"] is None else api["clv"] >= img["clv"] - PA.PAR_CLV_GAP)]
+        st.dataframe(_crit_df(crit), hide_index=True, use_container_width=True)
+        st.caption(f"ดูประกอบ: ไม้แทง รูป {img['bets']} / API {api['bets']} · กำไรที่ราคาดีสุด รูป {img['profit']:+.2f} ({img['pf_n']}) "
+                   f"/ API {api['profit']:+.2f} ({api['pf_n']}) · วิเคราะห์ไม่ได้ {r_par['errs']} คู่")
+        rows = []
+        for r in [x for x in store_.history if x.get("api_par")][-40:][::-1]:
+            par = r["api_par"]
+            try:
+                di = V.decide(r)
+            except Exception:  # noqa
+                di = {}
+            da = par.get("vd") or {}
+            fi, fa = r.get("features") or {}, par.get("f") or {}
+            lab = lambda d, f: ("ข้าม" if d.get("act") == "skip" else ("ตรวจราคา" if d.get("act") == "check" else
+                                V._lab({"features": f}, d.get("m")) if d.get("m") else "-"))
+            rows.append({"วิเคราะห์": str(r.get("created", ""))[5:], "คู่": f'{fi.get("home")} v {fi.get("away")}',
+                         "เรต รูป/API": f'{_hdp_txt(fi.get("line_c") or 0)} / {_hdp_txt(fa.get("line_c") or 0)}' if fa else "-",
+                         "สูงต่ำ รูป/API": f'{fi.get("ou_c") or "-"} / {fa.get("ou_c") or "-"}' if fa else "-",
+                         "บทสรุป รูป": lab(di, fi), "บทสรุป API": (lab(da, fa) if da else ("ผิดพลาด: " + str(par.get("err", ""))[:60])),
+                         "ตรงกัน": "" if not da else ("✅" if (di.get("act"), di.get("m")) == (da.get("act"), da.get("m")) else "❌"),
+                         "หมายเหตุ": "1X2 จากรูป" if par.get("x12_img") else ""})
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        else:
+            st.caption("ยังไม่มี (เกิดหลังระบบได้ราคา API ตอนวิเคราะห์ ภายในไม่กี่นาทีหลังบันทึกการวิเคราะห์)")
 
 
 def _askai_model():
