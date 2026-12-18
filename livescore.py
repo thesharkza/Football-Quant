@@ -317,6 +317,8 @@ ISP_PROBES = (                                  # (ชื่อ, path, พาร
 
 def _isp_get(path, params, key):
     url = ISP_URL + path + "?" + urllib.parse.urlencode(dict(params, api_key=key))
+    d_ = _now().strftime("%Y-%m-%d")
+    CALLS[d_] = CALLS.get(d_, 0) + 1                   # นับเข้าโควตาวันนี้ด้วย (ปุ่มตรวจสิทธิ์ = 10 ครั้ง)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
             return json.loads(r_.read().decode("utf-8")), None
@@ -329,6 +331,8 @@ def _isp_get(path, params, key):
 def probe(key, mid=None, date_s=None, gap=2.0):
     """-> [{name, path, ok, note, n, sample}] · sample = คู่แรกที่ได้ (ตัดยาว) ไว้ดูว่ามีช่องอะไรบ้าง"""
     date_s = date_s or (_now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    if calls_today() + len(ISP_PROBES) > MANUAL_STOP:
+        raise LSError(f"โควตาวันนี้เหลือไม่พอตรวจ ({calls_today()}/{DAY_LIMIT} ครั้ง)")
     out = []
     for i, (nm, path, prm) in enumerate(ISP_PROBES):
         if prm == "mid" and not mid:
