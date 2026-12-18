@@ -30,10 +30,10 @@ STATUS_TH = {0: "ยังไม่เตะ", 1: "ครึ่งแรก", 2:
              -10: "ยกเลิก", -11: "รอประกาศ", -12: "ตัดจบ", -13: "หยุดชั่วคราว", -14: "เลื่อน"}
 HT_OK = (2, 3, 4, 5, -1)        # สถานะที่สกอร์ครึ่งแรกจบแล้ว
 
-_CACHE = {}                     # date -> (เวลาดึง, [คู่])
-_SRC = {}                       # key -> "isp" / "ths" (โฮสต์ที่ key นี้ใช้ได้)
+_CACHE = globals().get("_CACHE", {})   # date -> (เวลาดึง, [คู่]) · คงอยู่ข้ามการโหลดโค้ดใหม่
+_SRC = globals().get("_SRC", {})       # key -> "isp" / "ths" (โฮสต์ที่ key นี้ใช้ได้)
 ISP_SCHEDULE = "https://api.isportsapi.com/sport/football/schedule"
-_LAST = [0.0]                   # เวลาที่ดึงครั้งล่าสุด
+_LAST = globals().get("_LAST", [0.0])  # เวลาที่ดึงครั้งล่าสุด (ใช้ร่วมกับ apiodds)
 
 
 class LSError(Exception):
@@ -345,3 +345,6 @@ def probe(key, mid=None, date_s=None, gap=2.0):
         out.append({"name": nm, "path": path, "ok": True, "note": "ใช้ได้", "n": n,
                     "sample": json.dumps(first, ensure_ascii=False)[:600]})
     return out
+
+
+_LOADED_AT = time.time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

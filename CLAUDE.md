@@ -31,3 +31,10 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
 - Reply to the owner in Thai.
 - Prices and CLV come first. Decisions are based on reasoning and price, not win-rate statistics. Write the pass criteria down before forward counting starts, and don't move the goalposts later.
 - Bookmakers that are hard to read are excluded in `football_quant_v58.EXCLUDE_BOOKS`.
+
+## Score and price API (livescore.py, apiodds.py)
+
+- One key in Streamlit Secrets `THSCORE_API_KEY`: an api.isportsapi.com key (English names, tried first) or a thscore.info key (Thai names). Never commit keys.
+- `livescore.py` fetches FT/HT scores (settle dialog, FH tab). The API allows about 1 call per minute; calls are paced and cached.
+- `apiodds.py` runs a background thread that stores the latest pre-kickoff prices into `api_odds.json` (never history). `apply()` turns the last snapshot before kickoff into the closing price with `q.set_clv` when no CLV exists. If the API line is far from the analysis line (`mismatch`) or `clv_check` complains, it waits for the user to confirm in the CLV panel.
+- iSports handicap sign is the opposite of `line_c` (positive = home gives); `apiodds.parse` flips it.

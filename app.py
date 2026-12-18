@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -676,6 +676,17 @@ def isp_probe_ui():
         mid = next((r["ls"]["mid"] for r in reversed(q.Store(DATA_DIR).history) if (r.get("ls") or {}).get("mid")), None)
         with st.spinner("กำลังเรียกทีละหน้า (~30 วินาที)..."):
             ss["isp_res"] = LS.probe(key, mid=mid)
+    try:
+        import apiodds as AO
+        s_ = AO.STATUS
+        db_ = AO.load(DATA_DIR)
+        st.caption(f"📈 เก็บราคาเปิด/ปิดจาก API อัตโนมัติ: {s_.get('state')}"
+                   + (f" · รอบล่าสุด {s_['at']}" if s_.get("at") else "")
+                   + f" · จับคู่ไว้ {len(db_['map'])} คู่ · มีราคาเก็บไว้ {len(db_['odds'])} คู่"
+                   + (f" · ⚠️ {s_['err']}" if s_.get("err") else "")
+                   + f" · เก็บทุก {AO.AO_EVERY // 60} นาทีก่อนเตะ (ทำงานเมื่อแอปตื่นอยู่)")
+    except Exception:  # noqa
+        pass
     res = ss.get("isp_res")
     if res:
         ok_n = sum(1 for x in res if x["ok"])
@@ -843,6 +854,15 @@ if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
             st.rerun()
         else:
             st.error("ยังไม่สำเร็จ: " + str(q.REMOTE_STATE.get("pull_error") or q.REMOTE_STATE.get("error")))
+try:                                                # ราคาเปิด/ปิดจาก iSportsAPI (apiodds.py · 19 ธ.ค. 2026)
+    import apiodds as _AO
+    _AO.ensure(DATA_DIR, _ls_key())                  # เธรดเบื้องหลังเก็บราคาก่อนเตะ (ครั้งเดียวต่อเซิร์ฟเวอร์)
+    if IS_ADMIN:
+        _ao_n = _AO.apply(page_store())               # คู่ที่เตะไปแล้ว -> ราคาชุดสุดท้ายก่อนเตะ = ราคาปิด -> บันทึก CLV
+        if _ao_n:
+            st.toast(f"📈 บันทึกราคาปิดจาก API แล้ว {_ao_n} รายการ")
+except Exception:  # noqa
+    pass
 if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["dlg_rid"] = st.query_params.get("dlg")        # มือถือโหลดหน้าใหม่ (เซสชันใหม่) ระหว่างเปิดหน้าต่างใส่ผล -> เปิดคู่เดิมให้อีกครั้ง
     ss["settle_sel"] = ss["dlg_rid"]
@@ -1205,6 +1225,15 @@ def clv_panel(store_, rec, kp="", alt_m=None):
                            f"(ราคากลาง {old_c['clv'] * 100:+.2f}%) · ราคาปิด {old_c['line']:+.2f} @{old_c['w_mine']:.2f}/{old_c['w_other']:.2f}"
                            + (f" · {old_c['source']}" if old_c.get("source") else "") + f" · {old_c.get('at', '')}")
                 clv_lean_view(store_, rec)
+            apb_ = ((rec.get("api_odds") or {}).get("problem") or {}).get(alt_m or "main")
+            if apb_ and not old_c:                     # ราคาปิดจาก API ไม่ผ่านการตรวจ -> ให้ผู้ใช้ยืนยันเอง (apiodds.py)
+                lf_ = f"{apb_['line']:+.2f}" if mk_.startswith("HDP") else f"{apb_['line']:g}"
+                st.info(f"📈 ราคาปิดจาก API: {lf_} @{apb_['w_mine']:.2f}/{apb_['w_other']:.2f} · {apb_['source']} "
+                        f"· ระบบยังไม่บันทึกเพราะ: {apb_['why']}")
+                if st.button("✔ ใช้ราคาปิดจาก API", key=f"{kp}clv_api_{rid}"):
+                    clv_saved_view(store_, rec, apb_, q.set_clv(store_, rid, apb_["line"], apb_["w_mine"], apb_["w_other"],
+                                                                source=apb_["source"] + " · ผู้ใช้ยืนยัน", books=apb_.get("detail"),
+                                                                consensus=apb_.get("consensus"), confirmed=True, market=alt_m))
             up_ = st.file_uploader("รูปตารางราคาตอนใกล้เตะ", type=["png", "jpg", "jpeg", "webp"], key=f"{kp}clv_img_{rid}")
             if up_ is not None and st.button("อ่านราคาและบันทึก CLV", key=f"{kp}clv_read_{rid}", type="primary"):
                 o_ = get_opts()
