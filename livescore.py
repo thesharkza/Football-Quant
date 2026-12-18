@@ -34,6 +34,13 @@ _CACHE = globals().get("_CACHE", {})   # date -> (เวลาดึง, [คู
 _SRC = globals().get("_SRC", {})       # key -> "isp" / "ths" (โฮสต์ที่ key นี้ใช้ได้)
 ISP_SCHEDULE = "https://api.isportsapi.com/sport/football/schedule"
 _LAST = globals().get("_LAST", [0.0])  # เวลาที่ดึงครั้งล่าสุด (ใช้ร่วมกับ apiodds)
+CALLS = globals().get("CALLS", {})      # วันที่ (เวลาไทย) -> จำนวนครั้งที่เรียก API · แพ็กเกจทดลอง 200 ครั้ง/วัน
+DAY_LIMIT = 200
+MANUAL_STOP = 195                       # ปุ่มกดเองหยุดที่นี่ (เผื่อคลาดเคลื่อน) · งานเบื้องหลังหยุดก่อนที่ apiodds.BG_BUDGET
+
+
+def calls_today():
+    return CALLS.get(_now().strftime("%Y-%m-%d"), 0)
 
 
 class LSError(Exception):
@@ -46,6 +53,8 @@ def _now():
 
 def _get_paced(url, date_s):
     """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง"""
+    if calls_today() >= MANUAL_STOP:
+        raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
     for tries in range(2):
         wait = _LAST[0] + LS_GAP - time.time()
         if wait > 0:
@@ -57,6 +66,8 @@ def _get_paced(url, date_s):
             raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
         finally:
             _LAST[0] = time.time()
+            d_ = _now().strftime("%Y-%m-%d")
+            CALLS[d_] = CALLS.get(d_, 0) + 1
         msg = str(d.get("message") or "") if isinstance(d, dict) else ""
         if "frequency" not in msg.lower():
             return d
@@ -76,13 +87,13 @@ def _norm_isp(m):
     return m
 
 
-def fetch_day(date_s, key):
-    """ตารางแข่งของวัน (YYYY-MM-DD) -> [คู่] · LSError ถ้าดึงไม่ได้"""
+def fetch_day(date_s, key, ttl=None):
+    """ตารางแข่งของวัน (YYYY-MM-DD) -> [คู่] · LSError ถ้าดึงไม่ได้ · ttl = อายุแคช (วินาที) แทนค่าปกติ"""
     if not key:
         raise LSError(f"ยังไม่ได้ตั้งค่า {KEY_NAME}")
     old = date_s < (_now() - timedelta(days=1, hours=LS_DAY_SHIFT)).strftime("%Y-%m-%d")
     hit = _CACHE.get(date_s)
-    if hit and time.time() - hit[0] < (TTL_OLD if old else TTL_LIVE):
+    if hit and time.time() - hit[0] < (ttl or (TTL_OLD if old else TTL_LIVE)):
         return hit[1]
     d = None
     for src in ([_SRC[key]] if key in _SRC else ["isp", "ths"]):   # key ของ iSportsAPI (ชื่ออังกฤษ) หรือของ thscore (ชื่อไทย)
@@ -225,7 +236,7 @@ def _rank(rec, pool, ko, tmap, f, ls, sc):
     return out, auto
 
 
-def candidates(rec, key, tmap=None, history=None):
+def candidates(rec, key, tmap=None, history=None, ttl=None):
     """คู่ใน API ที่น่าจะเป็นคู่นี้ เรียงจากน่าจะใช่ที่สุด -> (รายการ [(คะแนน, คู่)], คู่ที่เลือกให้อัตโนมัติ | None)"""
     import rank
     ko = rank.kickoff(rec)
@@ -238,7 +249,7 @@ def candidates(rec, key, tmap=None, history=None):
     days = days_for(ko)
     days.sort(key=lambda d: d != (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
     for d in days:                                     # วันหลักก่อน · วันข้างเคียงดึงเฉพาะเมื่อยังเลือกไม่ได้ (ประหยัดโควตา)
-        for m in fetch_day(d, key):
+        for m in fetch_day(d, key, ttl):
             k = kick(m)
             if k and abs((k - ko).total_seconds()) <= LS_WIN * 60 and m.get("status") not in (-10, -14):
                 pool[m["matchId"]] = m
