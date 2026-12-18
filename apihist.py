@@ -1,0 +1,201 @@
+"""คลังข้อมูลย้อนหลังจาก iSportsAPI analysis (เริ่ม 18 ธ.ค. 2026 · ผู้ใช้สั่ง)
+API ไม่มีราคาย้อนหลังโดยตรง แต่ analysis ของคู่ที่กำลังจะแข่งให้ H2H + 20 นัดล่าสุดของแต่ละทีม พร้อมราคาเปิด/ปิด
+(แฮนดิแคป 1X2 สูงต่ำ ของเจ้าเดียวใน API) -> เธรดเบื้องหลังเรียกด้วยโควตาที่เหลือ แล้วเก็บนัดเก่าแบบไม่ซ้ำ
+· ลำดับความสำคัญของโควตาต่ำสุด: เรียกเมื่อใช้ไปทั้งวันไม่ถึง HIST_STOP · ไม่เกิน HIST_MAX ครั้ง/วัน · ห่างกันอย่างน้อย HIST_GAP นาที
+  และไม่เรียกเมื่อคู่ของเราใกล้เตะ (ช่วงเก็บราคาปิด) · ทุกการเรียกผ่าน livescore._get_paced (นับโควตา)
+· เลือกคู่ที่จะเรียก: ลีกที่เราวิเคราะห์อยู่ก่อน แล้วทีมที่ยังไม่เคยเก็บ
+· เก็บในไฟล์ api_hist.json ในเครื่องเซิร์ฟเวอร์ (ใหญ่เกินกว่าจะซิงก์ขึ้นชีต) -> มีปุ่มดาวน์โหลด CSV ในแท็บราคา
+  เซิร์ฟเวอร์รีบูต (เช่น แอปหลับนาน) ไฟล์นี้หายได้: ให้ดาวน์โหลดเก็บไว้เป็นระยะ
+· เรตแฮนดิแคปเก็บเป็นมุมเจ้าบ้านแบบของเรา (ลบ = เจ้าบ้านต่อ · API ใช้บวก = เจ้าบ้านต่อ จึงกลับเครื่องหมาย)
+· ใช้หาไอเดีย/ทดสอบย้อนหลังเท่านั้น ไม่ใช้แทนเกณฑ์ไปข้างหน้าที่เขียนไว้ล่วงหน้า"""
+import json
+import os
+import threading
+import urllib.parse
+from datetime import datetime, timedelta
+
+HIST_FILE = "api_hist.json"
+HIST_MAX = 40            # ครั้ง/วัน
+HIST_STOP = 135          # ใช้โควตาทั้งวันถึงเท่านี้แล้วหยุดเก็บ (ระเบียนของเรา/ตัวหาราคาหลุดมาก่อน)
+HIST_GAP = 15            # นาทีระหว่างครั้ง
+HIST_QUIET = 20          # นาที: คู่ของเราเตะภายในเท่านี้ -> ไม่เรียก (ไม่ให้ราคาปิดต้องรอคิว)
+ISP = "https://api.isportsapi.com/sport/football/analysis"
+_LOCK = globals().get("_LOCK") or threading.Lock()
+_NEXT = globals().get("_NEXT") or {}     # data_dir -> เวลาที่ควรลองครั้งถัดไป (ไม่ต้องอ่านไฟล์ทุกนาที)
+COLS = ("mid", "date", "league", "home", "away", "hg", "ag", "hhg", "hag", "red_h", "red_a", "corner_h", "corner_a",
+        "hdp_open", "hw_open", "aw_open", "hdp_close", "hw_close", "aw_close",
+        "x12h_open", "x12d_open", "x12a_open", "x12h_close", "x12d_close", "x12a_close",
+        "ou_open", "over_open", "under_open", "ou_close", "over_close", "under_close")
+
+
+def load(data_dir):
+    try:
+        with open(os.path.join(data_dir, HIST_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            for k in ("m", "teams", "lg", "done", "day", "seen"):
+                d.setdefault(k, {})
+            return d
+    except (OSError, ValueError):
+        pass
+    return {"m": {}, "teams": {}, "lg": {}, "done": {}, "day": {}, "seen": {}}
+
+
+def save(data_dir, d):
+    p = os.path.join(data_dir, HIST_FILE)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(p + ".tmp", p)
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _i(x):
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def row(s):
+    """แถวนัดเก่าใน analysis (34 ช่อง) -> (mid, [ts, ลีก, รหัสเหย้า, รหัสเยือน, สกอร์..., ราคา...], ชื่อ) หรือ None"""
+    p = str(s).split(",")
+    if len(p) < 34 or not p[0].isdigit():
+        return None
+    ft = [_i(p[8]), _i(p[9])]
+    if None in ft:
+        return None
+    nums = [_f(x) for x in p[16:34]]
+    h = lambda v: None if v is None else -v          # noqa: E731  เรตแฮนดิแคป -> มุมเจ้าบ้านแบบของเรา
+    # API: [16]น้ำเหย้าเปิด [17]เรตเปิด [18]น้ำเยือนเปิด [19-21]ปิด · [22-24] 1X2 เปิด [25-27] ปิด · [28]สูง [29]เส้น [30]ต่ำ เปิด [31-33] ปิด
+    prices = [h(nums[1]), nums[0], nums[2], h(nums[4]), nums[3], nums[5]] + nums[6:12] + \
+             [nums[13], nums[12], nums[14], nums[16], nums[15], nums[17]]
+    rec = [_i(p[3]), p[2], p[5], p[7], ft[0], ft[1], _i(p[10]), _i(p[11]), _i(p[12]), _i(p[13]), _i(p[14]), _i(p[15])] + prices
+    return p[0], rec, {"lg": (p[2], p[1]), "home": (p[5], p[4]), "away": (p[7], p[6])}
+
+
+def merge(d, data):
+    """data ของ analysis -> เพิ่มนัดเก่าที่ยังไม่มี -> จำนวนนัดใหม่"""
+    data = data[0] if isinstance(data, list) and data else data
+    if not isinstance(data, dict):
+        return 0
+    new = 0
+    for key in ("headToHead", "homeLastMatches", "awayLastMatches"):
+        for s in data.get(key) or []:
+            r = row(s)
+            if not r:
+                continue
+            mid, rec, nm = r
+            d["lg"].setdefault(nm["lg"][0], nm["lg"][1])
+            for t in ("home", "away"):
+                d["teams"].setdefault(nm[t][0], nm[t][1])
+            if mid not in d["m"]:
+                d["m"][mid] = rec
+                new += 1
+    return new
+
+
+def pick(d, sched, now, our_lgs):
+    """คู่ที่จะเรียก analysis ครั้งถัดไป -> คู่ในตารางแข่ง หรือ None
+    ลีกที่เราวิเคราะห์ก่อน · แล้วทีมที่ยังไม่เคยเก็บ (ทีมละครั้งก็ได้ 20 นัดล่าสุด)"""
+    import livescore as LS
+    best, bs = None, -1
+    for mid, m in sched.items():
+        if mid in d["done"] or str(m.get("status")) not in ("0", "None"):
+            continue
+        ko = LS.kick(m)
+        if ko is None or ko <= now:
+            continue
+        h, a = str(m.get("homeId") or ""), str(m.get("awayId") or "")
+        s = (3 if str(m.get("leagueId") or "") in our_lgs else 0) + (h not in d["seen"]) + (a not in d["seen"])
+        if s > bs:
+            best, bs = m, s
+    return best if bs >= 1 else None
+
+
+def step(data_dir, key, sched, now, kos=(), our_lgs=()):
+    """หนึ่งรอบ (เรียกจากเธรด apiodds ทุกนาที) -> จำนวนนัดใหม่ที่เก็บ หรือ None ถ้าไม่ได้เรียก"""
+    import livescore as LS
+    day = now.strftime("%Y-%m-%d")
+    if _NEXT.get(data_dir) and now < _NEXT[data_dir]:
+        return None
+    _NEXT[data_dir] = now + timedelta(minutes=2)
+    with _LOCK:
+        d = load(data_dir)
+    if d["day"].get(day, 0) >= HIST_MAX or LS.calls_today() >= HIST_STOP:
+        return None
+    last = d.get("last")
+    if last:
+        try:
+            if (now - datetime.strptime(last, "%Y-%m-%d %H:%M")).total_seconds() < HIST_GAP * 60:
+                return None
+        except ValueError:
+            pass
+    if any(k and 0 <= (k - now).total_seconds() <= HIST_QUIET * 60 for k in kos):
+        return None
+    m = pick(d, sched, now, set(our_lgs))
+    if m is None:
+        return None
+    mid = str(m["matchId"])
+    d["last"] = now.strftime("%Y-%m-%d %H:%M")
+    _NEXT[data_dir] = now + timedelta(minutes=HIST_GAP)
+    d["done"][mid] = day
+    d["day"][day] = d["day"].get(day, 0) + 1
+    try:
+        r = LS._get_paced(ISP + "?" + urllib.parse.urlencode({"api_key": key, "matchId": mid}), "analysis")
+        data = r.get("data") if isinstance(r, dict) and r.get("code") in (None, 0) else None
+        new = merge(d, data)
+        for t in ("homeId", "awayId"):
+            if m.get(t):
+                d["seen"][str(m[t])] = day
+        d["err"] = None if data else str((r or {}).get("message") or "ไม่มีข้อมูล")[:100]
+    except LS.LSError as e:
+        new, d["err"] = 0, str(e)[:100]
+    lim = (now - timedelta(days=3)).strftime("%Y-%m-%d")
+    d["done"] = {k: v for k, v in d["done"].items() if v >= lim}
+    d["day"] = {k: v for k, v in d["day"].items() if k >= lim}
+    with _LOCK:
+        cur = load(data_dir)                           # รวมกับไฟล์ล่าสุด (กันเขียนทับ)
+        for k in ("teams", "lg", "m", "seen"):
+            cur[k].update(d[k])
+        for k in ("done", "day", "last", "err"):
+            cur[k] = d.get(k)
+        save(data_dir, cur)
+    return new
+
+
+def rows(d):
+    """คลัง -> [dict] พร้อมชื่อทีม/ลีก (ใช้ทำ CSV/ตาราง)"""
+    out = []
+    for mid, r in d["m"].items():
+        t = datetime.utcfromtimestamp(r[0]) + timedelta(hours=7) if r[0] else None
+        x = dict(zip(COLS, [mid, t.strftime("%Y-%m-%d %H:%M") if t else "", d["lg"].get(r[1], r[1]),
+                            d["teams"].get(r[2], r[2]), d["teams"].get(r[3], r[3])] + r[4:]))
+        out.append(x)
+    out.sort(key=lambda x: x["date"])
+    return out
+
+
+def summary(d):
+    rs = d["m"].values()
+    n = len(d["m"])
+    ts = [r[0] for r in rs if r[0]]
+    with_hdp = sum(1 for r in d["m"].values() if r[12] is not None and r[15] is not None)
+    with_ou = sum(1 for r in d["m"].values() if r[24] is not None and r[27] is not None)
+    by_lg = {}
+    for r in d["m"].values():
+        by_lg[r[1]] = by_lg.get(r[1], 0) + 1
+    top = sorted(by_lg.items(), key=lambda kv: -kv[1])[:15]
+    span = ((datetime.utcfromtimestamp(min(ts)) + timedelta(hours=7)).strftime("%Y-%m-%d"),
+            (datetime.utcfromtimestamp(max(ts)) + timedelta(hours=7)).strftime("%Y-%m-%d")) if ts else None
+    return {"n": n, "hdp": with_hdp, "ou": with_ou, "leagues": len(by_lg), "teams": len(d["teams"]),
+            "top": [(d["lg"].get(k, k), v) for k, v in top], "span": span, "day": d["day"], "err": d.get("err"),
+            "last": d.get("last")}
+
+
+_LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

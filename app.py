@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -894,6 +894,40 @@ def api_move_par_section(store_, r_mv, r_par):
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         else:
             st.caption("ยังไม่มี (เกิดหลังระบบได้ราคา API ตอนวิเคราะห์ ภายในไม่กี่นาทีหลังบันทึกการวิเคราะห์)")
+    api_hist_section()
+
+
+def api_hist_section():
+    """📚 คลังข้อมูลย้อนหลังจาก analysis (apihist · 18 ธ.ค. 2026)"""
+    import apihist as HI
+    import pandas as pd
+    try:
+        d = HI.load(DATA_DIR)
+        sm = HI.summary(d)
+    except Exception as ex_:  # noqa
+        st.caption(f"คลังข้อมูลย้อนหลังอ่านไม่ได้: {type(ex_).__name__}")
+        return
+    today = q.now_th("%Y-%m-%d")
+    with st.expander(f"📚 คลังข้อมูลย้อนหลังจาก API · {sm['n']:,} นัด"):
+        st.caption(f"ระบบเบื้องหลังเรียก analysis ของคู่ที่กำลังจะแข่ง (ลีกที่เราวิเคราะห์ก่อน แล้วทีมที่ยังไม่เคยเก็บ) "
+                   f"ด้วยโควตาที่เหลือ ไม่เกิน {HI.HIST_MAX} ครั้ง/วัน ห่างกัน {HI.HIST_GAP} นาที และหยุดเมื่อใช้โควตาทั้งวันถึง {HI.HIST_STOP} "
+                   "· แต่ละครั้งได้ H2H + 20 นัดล่าสุดของทั้งสองทีม พร้อมราคาเปิด/ปิด แฮนดิแคป 1X2 สูงต่ำ (ราคาของเจ้าเดียวใน API) "
+                   "· ใช้หาไอเดียเท่านั้น ไม่ใช้แทนเกณฑ์ไปข้างหน้า")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("นัดที่เก็บ", f"{sm['n']:,}")
+        c2.metric("มีราคาแฮนดิแคปเปิด/ปิด", f"{sm['hdp']:,}")
+        c3.metric("ลีก / ทีม", f"{sm['leagues']} / {sm['teams']}")
+        c4.metric("เรียกวันนี้", f"{sm['day'].get(today, 0)}/{HI.HIST_MAX}")
+        if sm["span"]:
+            st.caption(f"ช่วงวันที่ของนัด: {sm['span'][0]} ถึง {sm['span'][1]} · เรียกล่าสุด {sm['last'] or '-'}"
+                       + (f" · ผิดพลาดล่าสุด: {sm['err']}" if sm.get("err") else ""))
+        if sm["top"]:
+            st.dataframe(pd.DataFrame(sm["top"], columns=["ลีก", "นัด"]), hide_index=True, use_container_width=True)
+        st.warning("ไฟล์คลังนี้อยู่ในเครื่องเซิร์ฟเวอร์ (ใหญ่เกินกว่าจะซิงก์ขึ้นชีต) ถ้าเซิร์ฟเวอร์รีบูต เช่น แอปหลับนาน ข้อมูลหายได้ "
+                   "ให้กดดาวน์โหลด CSV เก็บไว้เป็นระยะ")
+        if sm["n"]:
+            st.download_button("⬇️ ดาวน์โหลด CSV", pd.DataFrame(HI.rows(d)).to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f"api_history_{today}.csv", mime="text/csv", key="api_hist_dl")
 
 
 def _askai_model():
