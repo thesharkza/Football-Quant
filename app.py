@@ -672,10 +672,13 @@ def isp_probe_ui():
     """ตั้งค่าขั้นสูง: ตรวจว่า key ใช้กับ api.isportsapi.com หน้าไหนได้บ้าง (ราคา/สถิติ/รายชื่อ/ชื่ออังกฤษ)"""
     import livescore as LS
     key = _ls_key()
-    if st.button("🔎 ตรวจสิทธิ์ iSportsAPI (ใช้ key THSCORE_API_KEY)", key="isp_go", disabled=not key):
+    if st.button("🔎 ตรวจสิทธิ์ iSportsAPI (ใช้ key THSCORE_API_KEY · ใช้โควตา 10 ครั้ง)", key="isp_go", disabled=not key):
         mid = next((r["ls"]["mid"] for r in reversed(q.Store(DATA_DIR).history) if (r.get("ls") or {}).get("mid")), None)
         with st.spinner("กำลังเรียกทีละหน้า (~30 วินาที)..."):
-            ss["isp_res"] = LS.probe(key, mid=mid)
+            try:
+                ss["isp_res"] = LS.probe(key, mid=mid)
+            except LS.LSError as e_:
+                st.warning(str(e_))
     try:
         import apiodds as AO
         s_ = AO.STATUS
