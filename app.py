@@ -1287,7 +1287,7 @@ def settle_dialog(rid):
     st.markdown(f'<div style="text-align:center;font-size:1.1rem;margin:6px 0 4px">จะบันทึก: <b>{esc(fe["home"])} {int(hg)} - {int(ag)} {esc(fe["away"])}</b></div>',
                 unsafe_allow_html=True)
     import fhalf as _FH
-    _fq = _FH.qualifies(rec) or _FH.qualifies_v2(rec)
+    _fq = _FH.qualifies(rec) or _FH.qualifies_v3(rec)
     h1_, h2_ = st.columns(2)                       # สกอร์ครึ่งแรก (ไม่บังคับ) -> ตัวนับแท็บ "ครึ่งแรก"
     hth = h1_.number_input("ครึ่งแรก เจ้าบ้าน" + (" ★" if _fq else " (ไม่บังคับ)"), 0, 30, None, key=f"dlg_hth_{rid}",
                            placeholder="ไม่ระบุ")
