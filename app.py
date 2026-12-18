@@ -921,11 +921,20 @@ def api_hist_section():
         if sm["span"]:
             st.caption(f"ช่วงวันที่ของนัด: {sm['span'][0]} ถึง {sm['span'][1]} · เรียกล่าสุด {sm['last'] or '-'}"
                        + (f" · ผิดพลาดล่าสุด: {sm['err']}" if sm.get("err") else ""))
+        rs_ = HI.RESTORE.get(DATA_DIR) or {}
+        if rs_.get("state") == "no_action":
+            st.warning("ไฟล์คลังในเซิร์ฟเวอร์มีน้อยกว่าที่เคยส่งขึ้นชีต แต่ดึงกลับไม่ได้: สคริปต์ในชีต (Code.gs) ยังไม่มีคำสั่ง pull_views "
+                       "· เพิ่มคำสั่งนี้ใน Apps Script แล้ว Deploy เวอร์ชันใหม่ จากนั้นรีบูตแอป")
+        elif rs_.get("state") == "error":
+            st.warning(f"ดึงคลังย้อนหลังจากชีตไม่สำเร็จ: {rs_.get('msg', '')}")
+        elif rs_.get("state") == "ok":
+            st.caption(f"ดึงกลับจากชีตหลังรีบูตแล้ว {rs_.get('n', 0):,} นัด ({rs_.get('tabs', 0)} แท็บ)")
         if sm["top"]:
             st.dataframe(pd.DataFrame(sm["top"], columns=["ลีก", "นัด"]), hide_index=True, use_container_width=True)
         sent = page_store().state.get("api_hist_sent") or {}
         st.info("ส่งขึ้น Google Sheets ด้วย: แท็บละวันที่เก็บ \"API ย้อนหลัง YYYY-MM-DD\" ไปพร้อมการซิงก์ปกติ "
-                "(แท็บของวันนี้ส่งซ้ำได้ทุก 2 ชม. · ส่งเฉพาะเมื่อมีนัดเพิ่ม ไฟล์ในเซิร์ฟเวอร์หายหลังรีบูตจึงไม่เขียนทับแท็บเดิม)"
+                "(แท็บของวันนี้ส่งซ้ำได้ทุก 2 ชม. · ส่งเฉพาะเมื่อมีนัดเพิ่ม ไฟล์ในเซิร์ฟเวอร์หายหลังรีบูตจึงไม่เขียนทับแท็บเดิม "
+                "และแอปดึงแท็บกลับมาเองหลังรีบูต)"
                 + ("\n\nส่งแล้ว: " + " · ".join(f"{k} {v[0]:,} นัด ({v[1][11:]})" for k, v in sorted(sent.items())) if sent else ""))
         if sm["n"]:
             st.download_button("⬇️ ดาวน์โหลด CSV", pd.DataFrame(HI.rows(d)).to_csv(index=False).encode("utf-8-sig"),
@@ -1105,6 +1114,12 @@ try:                                                # ราคาเปิด/�
         _ao_n = _AO.apply(page_store())               # คู่ที่เตะไปแล้ว -> ราคาชุดสุดท้ายก่อนเตะ = ราคาปิด -> บันทึก CLV
         if _ao_n:
             st.toast(f"📈 บันทึกราคาปิดจาก API แล้ว {_ao_n} รายการ")
+        if q.remote_backend() == "sheets":            # คลัง API ย้อนหลัง: ไฟล์หายหลังรีบูต -> ดึงแท็บจากชีตกลับ (ครั้งเดียวต่อเซิร์ฟเวอร์)
+            import apihist as _HI
+            if DATA_DIR not in _HI.RESTORE:
+                _hr = _HI.restore(DATA_DIR, page_store().state, q._sheets_call)
+                if _hr.get("n"):
+                    st.toast(f"📚 ดึงคลังข้อมูลย้อนหลังจากชีตกลับมา {_hr['n']:,} นัด")
 except Exception:  # noqa
     pass
 if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):

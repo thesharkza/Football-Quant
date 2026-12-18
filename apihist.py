@@ -190,7 +190,8 @@ SHEET_HEAD = ["matchId", "วันที่แข่ง", "ลีก", "เห�
               "ใบแดงเหย้า", "ใบแดงเยือน", "เตะมุมเหย้า", "เตะมุมเยือน",
               "เรตเปิด (มุมเจ้าบ้าน ลบ=เจ้าบ้านต่อ)", "น้ำเหย้าเปิด", "น้ำเยือนเปิด", "เรตปิด", "น้ำเหย้าปิด", "น้ำเยือนปิด",
               "1X2 เหย้าเปิด", "1X2 เสมอเปิด", "1X2 เยือนเปิด", "1X2 เหย้าปิด", "1X2 เสมอปิด", "1X2 เยือนปิด",
-              "สูงต่ำเปิด", "น้ำสูงเปิด", "น้ำต่ำเปิด", "สูงต่ำปิด", "น้ำสูงปิด", "น้ำต่ำปิด"]
+              "สูงต่ำเปิด", "น้ำสูงเปิด", "น้ำต่ำเปิด", "สูงต่ำปิด", "น้ำสูงปิด", "น้ำต่ำปิด",
+              "ts", "leagueId", "homeId", "awayId"]          # 4 ช่องท้าย: ใช้ดึงกลับหลังรีบูต (restore)
 
 
 def sheet_views(state, data_dir=None, now=None):
@@ -221,7 +222,8 @@ def sheet_views(state, data_dir=None, now=None):
             except ValueError:
                 pass
         sub = {"m": {k: d["m"][k] for k in mids}, "teams": d["teams"], "lg": d["lg"]}
-        tab = [SHEET_HEAD] + [[_cell(v) for v in x.values()] for x in reversed(rows(sub))]
+        tab = [SHEET_HEAD] + [[_cell(v) for v in x.values()] + [_cell(v) for v in sub["m"][x["mid"]][:4]]
+                              for x in reversed(rows(sub))]
         out[SHEET_PREFIX + day] = tab
         sent[day] = [len(mids), now.strftime("%Y-%m-%d %H:%M")]
     return out
@@ -234,6 +236,101 @@ def _cell(v):
         return v
     v = str(v)
     return " " + v if v[:1] in ("=", "+", "-", "@") else v
+
+
+# ---------------------------------------------------------------- ดึงกลับจากชีตหลังรีบูต (ต้องเพิ่มคำสั่ง pull_views ใน Code.gs)
+RESTORE = globals().get("RESTORE") or {}     # data_dir -> {"state": "ok"/"no_action"/"error"/"skip", "n": นัดที่ได้คืน, "msg"}
+
+
+def _val(v):
+    if v is None or v == "":
+        return None
+    if isinstance(v, str):
+        v = v.strip()
+        if v == "":
+            return None
+        try:
+            return float(v) if "." in v else int(v)
+        except ValueError:
+            return v
+    return v
+
+
+def _ts_of(v):
+    """ค่า "วันที่แข่ง" ที่ชีตอาจแปลงเป็นวันที่ (JSON ได้ ISO เวลา UTC) -> epoch"""
+    if isinstance(v, (int, float)):
+        return int(v)
+    s = str(v or "").strip()
+    for fmt, off in (("%Y-%m-%dT%H:%M:%S.%fZ", 0), ("%Y-%m-%d %H:%M", 7), ("%Y-%m-%d %H:%M:%S", 7)):
+        try:
+            t = datetime.strptime(s, fmt) - timedelta(hours=off)
+            return int((t - datetime(1970, 1, 1)).total_seconds())
+        except ValueError:
+            continue
+    return None
+
+
+def from_tabs(views):
+    """{ชื่อแท็บ: ตาราง} จากชีต -> คลังแบบ load() (ข้อมูลที่อ่านไม่ได้ข้ามไป)"""
+    d = {"m": {}, "teams": {}, "lg": {}, "done": {}, "day": {}, "seen": {}, "fd": {}}
+    for name, tab in (views or {}).items():
+        if not tab or not name.startswith(SHEET_PREFIX):
+            continue
+        day = name[len(SHEET_PREFIX):]
+        head = [str(h).strip() for h in tab[0]]
+        ix = {h: i for i, h in enumerate(head)}
+        if "matchId" not in ix:
+            continue
+        for r in tab[1:]:
+            g = lambda h: _val(r[ix[h]]) if h in ix and ix[h] < len(r) else None    # noqa: E731
+            mid = g("matchId")
+            if mid is None:
+                continue
+            mid = str(int(mid)) if isinstance(mid, float) else str(mid)
+            ts = g("ts")
+            ts = int(ts) if isinstance(ts, (int, float)) else _ts_of(r[ix["วันที่แข่ง"]] if "วันที่แข่ง" in ix else None)
+            ids = []
+            for idk, nmk, book in (("leagueId", "ลีก", "lg"), ("homeId", "เหย้า", "teams"), ("awayId", "เยือน", "teams")):
+                i_, n_ = g(idk), g(nmk)
+                i_ = str(int(i_)) if isinstance(i_, (int, float)) else (str(i_) if i_ is not None else str(n_))
+                if n_ is not None:
+                    d[book].setdefault(i_, str(n_))
+                ids.append(i_)
+            vals = [g(h) for h in SHEET_HEAD[5:31]]
+            if None in vals[:2]:
+                continue
+            d["m"][mid] = [ts] + ids + vals
+            d["fd"][mid] = day
+    return d
+
+
+def restore(data_dir, state, call):
+    """ไฟล์ในเครื่องมีนัดน้อยกว่าที่เคยส่งขึ้นชีต (เช่น หลังรีบูต) -> ดึงแท็บกลับมารวม · ทำครั้งเดียวต่อเซิร์ฟเวอร์
+    call = q._sheets_call -> RESTORE[data_dir]"""
+    if data_dir in RESTORE:
+        return RESTORE[data_dir]
+    sent = sum((v or [0])[0] for v in (state.get("api_hist_sent") or {}).values())
+    with _LOCK:
+        d = load(data_dir)
+    if not sent or len(d["m"]) >= sent:
+        RESTORE[data_dir] = {"state": "skip", "n": 0}
+        return RESTORE[data_dir]
+    try:
+        out = call({"action": "pull_views", "prefix": SHEET_PREFIX}, timeout=120)
+    except Exception as e:  # noqa
+        msg = str(e)
+        RESTORE[data_dir] = {"state": "no_action" if "unknown action" in msg else "error", "n": 0, "msg": msg[:150]}
+        return RESTORE[data_dir]
+    got = from_tabs(out.get("views") or {})
+    with _LOCK:
+        cur = load(data_dir)
+        n0 = len(cur["m"])
+        for k in ("m", "teams", "lg", "fd"):
+            for kk, vv in got[k].items():
+                cur[k].setdefault(kk, vv)
+        save(data_dir, cur)
+    RESTORE[data_dir] = {"state": "ok", "n": len(cur["m"]) - n0, "tabs": len(out.get("views") or {})}
+    return RESTORE[data_dir]
 
 
 def summary(d):
