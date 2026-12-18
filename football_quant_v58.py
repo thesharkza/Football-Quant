@@ -4808,7 +4808,13 @@ def sheet_views(state, history):
     for r in state.get("learned_rules") or []:
         lr.append([_cell(r.get("id")), "เปิด" if r.get("enabled", True) else "ปิด", _cell(" + ".join(r.get("tags", []))),
                    _cell(ROLE_TH.get(r.get("role"), r.get("role"))), round(100 * r.get("wr", 0), 1), r.get("n", 0), r.get("strength", "")])
-    return {"ประวัติ": hist, "น้ำหนัก Rule": wt, "Rule ที่ระบบสร้างเอง": lr}
+    out = {"ประวัติ": hist, "น้ำหนัก Rule": wt, "Rule ที่ระบบสร้างเอง": lr}
+    try:                                               # คลังข้อมูลย้อนหลังจาก API: แท็บรายวัน (apihist · ส่งเฉพาะวันที่มีข้อมูลเพิ่ม)
+        import apihist as _HI
+        out.update(_HI.sheet_views(state))
+    except Exception:  # noqa
+        pass
+    return out
 
 
 def _sheets_call(payload, timeout=60):
