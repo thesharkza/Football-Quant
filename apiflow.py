@@ -1,0 +1,328 @@
+"""⑦ ทฤษฎีราคาไหล (19 ธ.ค. 2026 ผู้ใช้สั่ง · ทดสอบล่วงหน้าด้วย iSportsAPI ทุกคู่ · ไม่ใช้โควตาเพิ่ม)
+ทฤษฎีของผู้ใช้ (สูง/ต่ำ): ดูราคาเปิดเป็นหลัก แล้วดูว่าราคาไหลขึ้นหรือลง
+  · ไหลขึ้น + น้ำฝั่งสูงต่ำกว่าตอนเปิด -> แทงสูง · ไหลขึ้น + น้ำฝั่งสูงสูงกว่าตอนเปิด -> สวนทันที (แทงต่ำ)
+  · ไหลลงเรื่อย ๆ ไม่เด้งขึ้นเลย -> แทงต่ำทันที · ไหลลงแล้วหยุดนิ่ง / ไหลลงแล้วเด้งกลับ -> ข้าม
+แฮนดิแคปใช้หลักเดียวกัน (ตีความโดยผู้ช่วย · เขียนไว้ก่อนเริ่มนับ): "ฝั่งหลัก" = ทีมต่อตอนเปิด (แทน "สูง")
+  ไหลขึ้น = ทีมต่อต่อมากขึ้น · ไหลลง = ต่อน้อยลง (ไหลไปทางทีมรอง = แทน "ต่ำ") · เปิด 0 = ฝั่งที่เรตไหลไปหา (ไหลขึ้นเสมอ)
+
+นิยาม (เขียนไว้ก่อนเริ่มนับ FL_FROM · ห้ามขยับ):
+· ราคาเปิด = ราคาเปิดของแต่ละเจ้าใน odds/main: เรตที่เจ้าส่วนใหญ่เปิด · น้ำ = ค่ากลางของเจ้าที่เปิดเรตนั้น
+· ค่ากลางแต่ละรอบ = apimove.cons (เรตที่เจ้าส่วนใหญ่อยู่ + โอกาสยุติธรรม · ≥ 4 เจ้า) · เก็บเส้นทางทุกครั้งที่ดึง odds/main อยู่แล้ว
+· ตัดสินที่รอบดึงแรกที่อยู่ก่อนเตะ FL_DEC นาที (30–90 = ราว 1 ชม.) · คู่ละตลาดละครั้งเดียว
+· ไหลขึ้น: น้ำฝั่งหลักตอนตัดสินต่ำกว่าตอนเปิด ≥ FL_W -> แทงฝั่งหลัก · สูงกว่า ≥ FL_W -> แทงอีกฝั่ง · ต่างไม่ถึง -> ข้าม
+· ไหลลง: เด้งกลับ = หลังเรตต่ำกว่าเปิดแล้ว มีรอบใดที่เรตขยับกลับขึ้น หรือเรตเดิมแต่โอกาสฝั่งหลักเพิ่ม ≥ FL_P -> ข้าม
+  ยังไหลต่อ = เทียบรอบอ้างอิง (ใกล้ 3 ชม. ก่อนตัดสินที่สุด ช่วง 2–4 ชม.) เรตลดลงอีก หรือเรตเดิมแต่โอกาสฝั่งหลักลด ≥ FL_P
+  -> แทงอีกฝั่ง · ไม่ไหลต่อ = หยุดนิ่ง -> ข้าม · ไม่มีรอบอ้างอิง -> ข้าม (ข้อมูลไม่พอ)
+· เรตเท่าตอนเปิด -> ไม่แทง
+· ราคาที่แทง = น้ำดีที่สุดของฝั่งนั้นที่เรตค่ากลางตอนตัดสิน (แบบ ⑤) · ราคาปิด = รอบดึงสุดท้ายก่อนเตะ ต้องไม่เกิน 15 นาทีก่อนเตะ
+· นับเข้าการทดสอบไม่เกิน FL_DAY_MAX ไม้/ตลาด/วัน ตามลำดับที่ตัดสิน
+· เกณฑ์ผ่าน (แยกแต่ละตลาด): ไม้ที่ราคาปิดเรตเดิม ≥ FL_NEED · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 · ผลแพ้ชนะดูประกอบ · แยกตามกฎย่อยดูประกอบ
+· แสดงในแท็บราคาเท่านั้น ไม่เปลี่ยนไม้ของระบบใด · ไม้ที่ปิดแล้วเก็บใน store.state["api_flow"] (ซิงก์ขึ้นชีต)"""
+import math
+import statistics as _st
+from datetime import datetime, timedelta
+
+FL_FROM = "2026-12-20 00:00"
+FL_DEC = (30, 90)                 # นาทีก่อนเตะ ที่ตัดสิน
+FL_REF = (120, 240)               # นาทีก่อนรอบตัดสิน ที่ใช้เป็นรอบอ้างอิง "ยังไหลต่อ" (ใกล้ 180 ที่สุด)
+FL_W = 0.01                       # น้ำต่างจากตอนเปิดอย่างน้อยเท่านี้ ถึงนับว่าต่ำ/สูงกว่า
+FL_P = 0.03                       # โอกาสยุติธรรมเปลี่ยนอย่างน้อยเท่านี้ ถึงนับว่าขยับ (เรตเดิม)
+FL_CLOSE_MAX = 15
+FL_NEED, FL_CLV, FL_Z = 60, 0.010, 2.0
+FL_DAY_MAX = 30                   # ไม้/ตลาด/วัน ที่นับ
+FL_PATH_MAX = 24                  # จุดต่อคู่ที่เก็บ
+FL_AHEAD = 8 * 60                 # เก็บเส้นทางคู่ที่จะเตะภายในกี่นาที (รอบอ้างอิงอยู่ราว 3–5 ชม. ก่อนเตะ)
+FL_CLOSE_FETCH = 12               # นาทีก่อนเตะ: ไม้ที่นับยังไม่มีรอบดึงช่วงปิด -> ดึงเพิ่ม 1 ครั้ง (apiodds · หยุดที่ SCAN_BUDGET)
+RULE_TH = {"up_low": "ไหลขึ้น + น้ำต่ำกว่าเปิด → ฝั่งหลัก", "up_high": "ไหลขึ้น + น้ำสูงกว่าเปิด → สวน",
+           "down": "ไหลลงเรื่อย ๆ → อีกฝั่ง"}
+SKIP_TH = {"flat": "เรตเท่าเปิด", "up_same": "ไหลขึ้น น้ำพอ ๆ เดิม", "bounce": "ไหลลงแล้วเด้งกลับ", "stall": "ไหลลงแล้วหยุดนิ่ง",
+           "noref": "ข้อมูลเส้นทางไม่พอ", "noprice": "ไม่มีราคาให้แทง", "cap": "เกินโควตาไม้ต่อวัน (ไม่เก็บ)"}
+SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
+
+
+def _t(now):
+    return now.strftime("%Y-%m-%d %H:%M")
+
+
+def _parse(s):
+    try:
+        return datetime.strptime(str(s)[:16], "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return datetime(2000, 1, 1)
+
+
+def opening(rows):
+    """แถวราคา [รหัส, เรตเปิด, a, b, เรตล่าสุด, a, b] -> [เรตเปิด, น้ำ a, น้ำ b, จำนวนเจ้า] หรือ None"""
+    by = {}
+    for r in rows:
+        by.setdefault(round(r[1] * 4) / 4, []).append(r)
+    if not by:
+        return None
+    L = max(by, key=lambda k: len(by[k]))
+    same = by[L]
+    return [L, round(_st.median(r[2] for r in same), 3), round(_st.median(r[3] for r in same), 3), len(same)]
+
+
+def _fair_open(o):
+    ia, ib = 1 / (1 + o[1]), 1 / (1 + o[2])
+    return ia / (ia + ib)
+
+
+def main_side(kind, Lo, Lc):
+    """ฝั่งหลัก: สูงต่ำ = สูง ("a") · แฮนดิแคป = ทีมต่อตอนเปิด (มุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ) · เปิด 0 = ฝั่งที่เรตไหลไปหา"""
+    if kind == "ou":
+        return "a"
+    if Lo < -1e-9:
+        return "a"
+    if Lo > 1e-9:
+        return "b"
+    if Lc < -1e-9:
+        return "a"
+    if Lc > 1e-9:
+        return "b"
+    return None
+
+
+def pos(kind, s, L):
+    """ตำแหน่งเรตในมุมฝั่งหลัก (มากขึ้น = ไหลขึ้น)"""
+    if kind == "ou":
+        return L
+    return -L if s == "a" else L
+
+
+def p_main(s, pa):
+    return pa if s == "a" else 1 - pa
+
+
+def decide(kind, op, path, cur, t_dec):
+    """op = ราคาเปิด · path = [[นาทีก่อนเตะ, เรต, โอกาส a], ...] (รวมรอบตัดสิน) · cur = ค่ากลางรอบตัดสิน [เรต, โอกาส a, เจ้า]
+    t_dec = นาทีก่อนเตะของรอบตัดสิน
+    -> (กฎ, ฝั่งที่แทง) หรือ (เหตุที่ข้าม, None)"""
+    Lo, Lc = op[0], cur[0]
+    s = main_side(kind, Lo, Lc)
+    if s is None:
+        return "flat", None
+    po, pc = pos(kind, s, Lo), pos(kind, s, Lc)
+    other = "b" if s == "a" else "a"
+    if abs(pc - po) < 1e-9:
+        return "flat", None
+    if pc > po:
+        return ("up", s), None                         # ต้องดูน้ำ (ทำต่อใน evaluate)
+    # ไหลลง: เด้งกลับ?
+    pts = [(p[0], pos(kind, s, p[1]), p_main(s, p[2])) for p in path]
+    below = False
+    prev = None
+    for tt, ps, pr in pts:
+        if prev is not None and below:
+            if ps > prev[1] + 1e-9 or (abs(ps - prev[1]) < 1e-9 and pr - prev[2] >= FL_P - 1e-9):
+                return "bounce", None
+        if ps < po - 1e-9:
+            below = True
+        prev = (tt, ps, pr)
+    ref = [x for x in pts[:-1] if FL_REF[0] <= x[0] - t_dec <= FL_REF[1]]
+    if not ref:
+        return "noref", None
+    r = min(ref, key=lambda x: abs(x[0] - t_dec - 180))
+    ps_now, pr_now = pos(kind, s, Lc), p_main(s, cur[1])
+    if ps_now < r[1] - 1e-9 or (abs(ps_now - r[1]) < 1e-9 and r[2] - pr_now >= FL_P - 1e-9):
+        return "down", other
+    return "stall", None
+
+
+def _water(rows, L, side):
+    """ค่ากลางน้ำฝั่งนั้นที่เรต L (ทุกเจ้าที่อยู่เรตนั้น)"""
+    w = [(r[5] if side == "a" else r[6]) for r in rows if abs(r[4] - L) < 1e-9]
+    return _st.median(w) if w else None
+
+
+def evaluate(kind, rows, op, path, cur, t_dec):
+    """-> (กฎ, ฝั่งที่แทง, รายละเอียด) · ฝั่ง None = ข้าม (กฎ = เหตุ)"""
+    res, side = decide(kind, op, path, cur, t_dec)
+    info = {}
+    if isinstance(res, tuple):                         # ไหลขึ้น: เทียบน้ำฝั่งหลัก ตอนตัดสิน vs ตอนเปิด
+        s = res[1]
+        wn = _water(rows, cur[0], s)
+        wo = op[1] if s == "a" else op[2]
+        info = {"w_open": wo, "w_now": None if wn is None else round(wn, 3)}
+        if wn is None:
+            return "noprice", None, info
+        if wn <= wo - FL_W + 1e-9:
+            return "up_low", s, info
+        if wn >= wo + FL_W - 1e-9:
+            return "up_high", ("b" if s == "a" else "a"), info
+        return "up_same", None, info
+    return res, side, info
+
+
+def update(fl, snaps, sched, now):
+    """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fl (dict ใน api_odds.json) {"path", "flags", "skips", "day"}"""
+    import apimove as MV
+    import livescore as LS
+    path, flags = fl.setdefault("path", {}), fl.setdefault("flags", {})
+    skips, day = fl.setdefault("skips", {}), fl.setdefault("day", {})
+    t = _t(now)
+    for mid, s in snaps.items():
+        m = sched.get(mid)
+        ko = LS.kick(m) if m else None
+        if ko is None:
+            continue
+        lead = (ko - now).total_seconds() / 60
+        if not (0 < lead <= FL_AHEAD):
+            continue
+        for kind in ("hdp", "ou"):
+            rows = s.get(kind) or []
+            c = MV.cons(rows)
+            if not c:
+                continue
+            k = f"{mid}|{kind}"
+            if k in flags or k in skips:
+                continue                                   # ตัดสินแล้ว ไม่ต้องเก็บเส้นทางต่อ
+            pe = path.setdefault(k, {"ko": _t(ko), "pts": []})
+            if not pe.get("open"):
+                op = opening(rows)
+                if op:
+                    pe["open"] = op
+            pts = pe["pts"]
+            ld = int(lead)
+            if not pts or pts[-1][0] != ld:
+                pts.append([ld, c[0], round(c[1], 4)])
+                del pts[:-FL_PATH_MAX]
+            if not (FL_DEC[0] <= lead <= FL_DEC[1]) or not pe.get("open"):
+                continue
+            path.pop(k, None)
+            rule, side, info = evaluate(kind, rows, pe["open"], pts, c, ld)
+            if side is None:
+                skips[k] = {"why": rule, "at": t, "ko": _t(ko)}
+                continue
+            w, bk = MV._best(rows, c[0], side)
+            if w is None:
+                skips[k] = {"why": "noprice", "at": t, "ko": _t(ko)}
+                continue
+            f = {"mid": mid, "kind": kind, "side": side, "rule": rule, "line": c[0], "w": w, "book": bk, "n": c[2],
+                 "open": pe["open"][:3], "p": round(c[1], 4), "at": t, "ko": _t(ko), "lead": int(lead),
+                 "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
+                 "league": m.get("leagueShortName") or m.get("leagueName") or "", **info}
+            dk = f"{t[:10]}|{kind}"                       # เก็บเต็มไม่เกิน FL_DAY_MAX ไม้/ตลาด/วัน (ตามลำดับที่ตัดสิน) ที่เหลือนับจำนวน
+            if day.get(dk, 0) >= FL_DAY_MAX:
+                skips[k] = {"why": "cap", "rule": rule, "at": t, "ko": _t(ko)}
+                continue
+            day[dk] = day.get(dk, 0) + 1
+            flags[k] = f
+    for k, f in flags.items():                          # ราคาล่าสุดก่อนเตะ = ราคาปิด
+        if f.get("close_final"):
+            continue
+        if f["ko"] <= t:
+            cl = f.get("close") or {}
+            ok = cl.get("at") and (_parse(f["ko"]) - _parse(cl["at"])).total_seconds() / 60 <= FL_CLOSE_MAX
+            f["close_final"] = True
+            if not ok:
+                f["close"] = None
+            continue
+        s = snaps.get(f["mid"])
+        c = MV.cons((s or {}).get(f["kind"]) or [])
+        if not c:
+            continue
+        cl = {"at": t, "line": c[0], "n": c[2]}
+        if abs(c[0] - f["line"]) < 1e-9:
+            pc = c[1] if f["side"] == "a" else 1 - c[1]
+            cl.update(p=round(pc, 4), clv=round((1 + f["w"]) * pc - 1, 4))
+        else:
+            up = c[0] > f["line"]                          # ฝั่งที่แทงแพงขึ้น = ตลาดเข้าข้าง
+            cl["dir"] = "for" if (f["kind"], f["side"], up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
+        f["close"] = cl
+    lim = _t(now - timedelta(days=2))
+    for k in [k for k, v in path.items() if v.get("ko", "") <= t]:
+        path.pop(k, None)
+    for d in (flags, skips):
+        for k in [k for k, v in d.items() if v.get("ko", "") < lim]:
+            d.pop(k, None)
+    for x in [x for x in day if x[:10] < lim[:10]]:
+        day.pop(x, None)
+    return fl
+
+
+def counted(f):
+    return f.get("at", "") >= FL_FROM
+
+
+def watch_kos(fl, now):
+    """เวลาเตะของไม้ที่นับและยังไม่มีราคาปิดในช่วง FL_CLOSE_MAX นาที -> ให้ apiodds ดึงเพิ่มครั้งเดียวก่อนเตะ"""
+    t = _t(now)
+    out = set()
+    for f in (fl.get("flags") or {}).values():
+        if f.get("close_final") or f.get("ko", "") <= t or not counted(f):
+            continue
+        cl = (f.get("close") or {}).get("at")
+        if cl and (_parse(f["ko"]) - _parse(cl)).total_seconds() / 60 <= FL_CLOSE_MAX:
+            continue
+        out.add(f["ko"])
+    return sorted(out)
+
+
+def keep(state, fl):
+    """ไม้ที่เตะแล้วและมีราคาปิด -> state["api_flow"] · ผลจริงที่มาทีหลังก็อัปเดต -> True ถ้ามีของใหม่"""
+    kept = state.setdefault("api_flow", [])
+    have = {(x.get("mid"), x.get("kind")): x for x in kept}
+    new = False
+    for f in (fl.get("flags") or {}).values():
+        k2 = (f["mid"], f["kind"])
+        if f.get("close_final") and f.get("close") and counted(f) and k2 not in have:
+            kept.append({k: f.get(k) for k in ("mid", "kind", "side", "rule", "line", "w", "book", "n", "open", "p", "at", "ko",
+                                               "lead", "name", "league", "w_open", "w_now", "close", "res")})
+            new = True
+        elif k2 in have and f.get("res") is not None and have[k2].get("res") is None:
+            have[k2]["res"] = f["res"]
+            new = True
+    return new
+
+
+def _calc(xs):
+    n = len(xs)
+    mean = sum(xs) / n if n else None
+    sd = _st.pstdev(xs) if n > 1 else None
+    z = mean / (sd / math.sqrt(n)) if n > 1 and sd else None
+    return n, mean, z
+
+
+def stats(done):
+    """done = state["api_flow"] -> {"hdp": {...}, "ou": {...}, "verdict"}"""
+    done = [f for f in done if f.get("at", "") >= FL_FROM and f.get("close")]
+    out = {}
+    for kind in ("hdp", "ou"):
+        rows = [f for f in done if f["kind"] == kind]
+        same = [f["close"]["clv"] for f in rows if f["close"].get("clv") is not None]
+        n, mean, z = _calc(same)
+        crit = [("ไม้ที่ราคาปิดเรตเดิม", f"≥ {FL_NEED}", str(n), n >= FL_NEED),
+                ("CLV เฉลี่ย (ราคาดีที่สุดตอนตัดสิน เทียบราคายุติธรรมตอนปิด)", f"≥ {FL_CLV:+.1%}", "—" if mean is None else f"{mean:+.2%}",
+                 None if mean is None else mean >= FL_CLV),
+                ("z", f"≥ {FL_Z:g}", "—" if z is None else f"{z:.2f}", None if z is None else z >= FL_Z)]
+        if n < FL_NEED:
+            v = f"รอข้อมูล: {n}/{FL_NEED} ไม้"
+        else:
+            v = "ผ่าน" if all(c[3] for c in crit) else "ไม่ผ่าน"
+        by = {}
+        for r in RULE_TH:
+            xs = [f["close"]["clv"] for f in rows if f.get("rule") == r and f["close"].get("clv") is not None]
+            by[r] = _calc(xs)
+        moved = [f["close"]["dir"] for f in rows if "dir" in f["close"]]
+        out[kind] = {"n": n, "mean": mean, "z": z, "crit": crit, "verdict": v, "rows": rows, "by_rule": by,
+                     "moved": (moved.count("for"), moved.count("against"))}
+    out["verdict"] = f"แฮนดิแคป {out['hdp']['verdict']} · สูง/ต่ำ {out['ou']['verdict']}"
+    return out
+
+
+def skip_counts(fl, since=None):
+    """เหตุที่ข้าม (ดูประกอบ) -> {เหตุ: จำนวน}"""
+    out = {}
+    for v in (fl.get("skips") or {}).values():
+        if since and v.get("at", "") < since:
+            continue
+        out[v["why"]] = out.get(v["why"], 0) + 1
+    return out
+
+
+def line_flow(f):
+    return f["kind"], f["line"]
+
+
+_LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

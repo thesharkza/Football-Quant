@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -739,6 +739,8 @@ def api_compare_section(store_):
     import apipar as PA
     r_mv = MV.stats(store_.state.get("api_move") or [])
     r_par = PA.stats(hist)
+    import apiflow as FL
+    r_fl = FL.stats(store_.state.get("api_flow") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
     st.dataframe(pd.DataFrame([
@@ -747,7 +749,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "③ ราคาครึ่งแรกอัตโนมัติ", "ผล": r_fh["verdict"]},
         {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]},
         {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
-        {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
+        {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -793,6 +796,8 @@ def api_compare_section(store_):
     except Exception:  # noqa
         pass
 
+    api_flow_now()
+
     with st.expander(f"① ราคาปิด API เทียบกับรูป · {r_close['verdict']}"):
         st.caption(f"นับไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ "
                    "· กรอกเองไม่นับ (ต้องเป็นรูป) · ช่วงทดลองส่งรูปราคาปิดต่อไปตามเดิม")
@@ -833,6 +838,7 @@ def api_compare_section(store_):
                                         "ผลจริง": AR.cell(f, AR.line_scan)}
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
+    api_flow_section(r_fl)
 
 
 def _mv_line(kind, c):
@@ -866,6 +872,94 @@ def _par_verdict(r):
     if r["verdict"] == "pending":
         return f"รอข้อมูล: {r['n']}/{PA.PAR_NEED} คู่ที่จบแล้ว" + (f" · รอผล {r['pending']}" if r["pending"] else "")
     return "ผ่าน: วิเคราะห์ด้วยราคา API ได้คุณภาพไม่ต่างจากรูป" if r["verdict"] == "pass" else "ไม่ผ่าน: ราคา API ให้ผลวิเคราะห์ต่างจากรูป/แย่กว่า"
+
+
+def _fl_row(f):
+    import apiflow as FL
+    import apiodds as AO
+    cl = f.get("close") or {}
+    op = f.get("open") or [None, None, None]
+    if f["kind"] == "hdp":
+        o_txt = "-" if op[0] is None else _hdp_txt(op[0])
+        n_txt = _hdp_txt(f["line"])
+        bet = f'{FL.SIDE_TH[(f["kind"], f["side"])]} {_hdp_txt(f["line"] if f["side"] == "a" else -f["line"])}'
+    else:
+        o_txt = "-" if op[0] is None else f"{op[0]:g}"
+        n_txt = f'{f["line"]:g}'
+        bet = f'{FL.SIDE_TH[(f["kind"], f["side"])]} {f["line"]:g}'
+    wv = ""
+    if f.get("w_open") is not None and f.get("w_now") is not None:
+        wv = f'{f["w_open"]:.2f} → {f["w_now"]:.2f}'
+    return {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
+            "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv, "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")),
+            "แทง": bet, "ราคา": f'{f["w"]:.2f} {AO.book_label(f["book"])}' if f.get("w") is not None else "-",
+            "ราคาปิด": ("" if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
+                                         ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else ""))),
+            "ผลจริง": _fl_res(f)}
+
+
+def _fl_res(f):
+    try:
+        import apiflow as FL
+        import apiresult as AR
+        return AR.cell(f, FL.line_flow)
+    except Exception:  # noqa
+        return ""
+
+
+def api_flow_now():
+    """⑦ ไม้ทฤษฎีราคาไหลล่าสุด (ตัดสินราว 1 ชม. ก่อนเตะ)"""
+    import apiflow as FL
+    import apiodds as AO
+    import pandas as pd
+    try:
+        fl = AO.load(DATA_DIR).get("flow") or {}
+    except Exception:  # noqa
+        fl = {}
+    fs = sorted((fl.get("flags") or {}).values(), key=lambda f: f.get("at", ""), reverse=True)
+    st.markdown(f"**🌊 ทฤษฎีราคาไหล (⑦)** · ดูราคาเปิดเป็นหลัก ตัดสินราว 1 ชม. ก่อนเตะ: ไหลขึ้น+น้ำต่ำกว่าเปิด → ฝั่งหลัก · "
+                f"ไหลขึ้น+น้ำสูงกว่าเปิด → สวน · ไหลลงเรื่อย ๆ → อีกฝั่ง · ไหลลงแล้วหยุด/เด้งกลับ → ข้าม · "
+                f"เก็บ {FL.FL_DAY_MAX} ไม้/ตลาด/วัน · ไม่ใช่คำสั่งแทง")
+    if fs:
+        st.dataframe(pd.DataFrame([_fl_row(f) for f in fs[:30]]), hide_index=True, use_container_width=True)
+    else:
+        st.caption("ยังไม่มี (ต้องมีรอบดึงราคาช่วง 30–90 นาทีก่อนเตะ และเส้นทางราคาย้อนหลัง · รอบดึงราคาเกิดเมื่อแอปตื่นอยู่)")
+    try:
+        import apiresult as AR
+        _d = [f for f in fs if f.get("res") is not None]
+        if _d:
+            st.caption("ผลจริงของไม้ที่เตะแล้ว (2 วันล่าสุด · แทงที่ราคาดีที่สุดตอนตัดสิน): " + AR.text(AR.summary(_d, FL.line_flow)))
+        sk = FL.skip_counts(fl)
+        if sk:
+            st.caption("ข้าม/ไม่เก็บ (2 วันล่าสุด): " + " · ".join(f"{FL.SKIP_TH.get(k, k)} {v}" for k, v in sorted(sk.items(), key=lambda x: -x[1])))
+    except Exception:  # noqa
+        pass
+
+
+def api_flow_section(r_fl):
+    import apiflow as FL
+    import apiresult as AR
+    import pandas as pd
+    with st.expander(f"⑦ ทฤษฎีราคาไหล · {r_fl['verdict']}"):
+        st.caption(f"ทฤษฎีของคุณ (19 ธ.ค. 2026) ทดสอบทุกคู่ใน API ตั้งแต่ {FL.FL_FROM[:10]} · ตัดสินที่รอบดึงราคา {FL.FL_DEC[0]}–{FL.FL_DEC[1]} นาทีก่อนเตะ "
+                   f"· สูง/ต่ำ: ฝั่งหลัก = สูง · แฮนดิแคป: ฝั่งหลัก = ทีมต่อตอนเปิด (ไหลขึ้น = ต่อมากขึ้น) · ไหลลงเรื่อย ๆ = ไม่เคยเด้งกลับ "
+                   f"และยังไหลต่อเทียบราว 3 ชม. ก่อน · แทงที่ราคาดีที่สุดในเรตนั้น วัดกับราคายุติธรรมตอนปิด (≤ {FL.FL_CLOSE_MAX} นาทีก่อนเตะ) "
+                   f"· ตัดสินแยกแต่ละตลาดเมื่อครบ {FL.FL_NEED} ไม้ที่ราคาปิดเรตเดิม")
+        f_ = lambda x: "—" if x is None else f"{x:+.2%}"
+        for kind, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ")):
+            r = r_fl[kind]
+            st.markdown(f"**{nm}** · {r['verdict']}")
+            st.dataframe(_crit_df(r["crit"]), hide_index=True, use_container_width=True)
+            st.caption("แยกตามกฎ (ดูประกอบ): " + " · ".join(
+                f"{FL.RULE_TH[k]} {v[0]} ไม้ CLV {f_(v[1])}" for k, v in r["by_rule"].items()))
+            fo, ag = r["moved"]
+            if fo or ag:
+                st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
+            st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], FL.line_flow)))
+        rows = r_fl["hdp"]["rows"] + r_fl["ou"]["rows"]
+        if rows:
+            rows = sorted(rows, key=lambda f: f.get("at", ""), reverse=True)[:60]
+            st.dataframe(pd.DataFrame([_fl_row(f) for f in rows]), hide_index=True, use_container_width=True)
 
 
 def api_move_par_section(store_, r_mv, r_par):
