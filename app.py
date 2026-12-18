@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -762,6 +762,14 @@ def api_compare_section(store_):
             "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
+    import apiresult as AR
+    try:
+        _sf = list(((AO.load(DATA_DIR).get("scan") or {}).get("flags") or {}).values())
+        _done = [f for f in _sf if f.get("res") is not None]
+        if _done:
+            st.caption("ผลจริงของราคาหลุดที่เตะแล้ว (3 วันล่าสุด · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(_done, AR.line_scan)))
+    except Exception:  # noqa
+        pass
 
     # ---- ราคาขยับแรง (ทาง ก: เทียบ odds/main ระหว่างรอบ)
     try:
@@ -776,6 +784,14 @@ def api_compare_section(store_):
         st.dataframe(pd.DataFrame([_mv_row(f) for f in mo]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (ต้องมีราคาอย่างน้อย 2 รอบ ห่างไม่เกิน 3 ชม. · รอบดึงราคาเกิดเมื่อแอปตื่นอยู่)")
+    try:
+        import apiresult as AR
+        _md = [f for f in (mvd.get("flags") or {}).values() if f.get("res") is not None]
+        if _md:
+            st.caption("ผลจริงของราคาขยับแรงที่เตะแล้ว (2 วันล่าสุด · ทุกไม้ที่เห็น · แทงฝั่งที่ตลาดหนุนที่ราคาดีที่สุดตอนเห็น): "
+                       + AR.text(AR.summary(_md, AR.line_move)))
+    except Exception:  # noqa
+        pass
 
     with st.expander(f"① ราคาปิด API เทียบกับรูป · {r_close['verdict']}"):
         st.caption(f"นับไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ "
@@ -807,12 +823,14 @@ def api_compare_section(store_):
         fo, ag = r_scan["moved"]
         if fo or ag:
             st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+        st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(r_scan["rows"], AR.line_scan)))
         if r_scan["rows"]:
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
                                         "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
                                         "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
-                                                ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน"))}
+                                                ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
+                                        "ผลจริง": AR.cell(f, AR.line_scan)}
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
 
@@ -831,7 +849,16 @@ def _mv_row(f):
             "เห็นเมื่อ": f["at"][11:], "ก่อนเตะ": f"{f.get('lead', 0) // 60}:{f.get('lead', 0) % 60:02d}",
             "คู่ของเรา": {"for": "✅ เข้าข้างไม้ระบบ", "against": "⚠️ สวนไม้ระบบ"}.get(f.get("ours"), "วิเคราะห์ไว้" if f.get("rid") else ""),
             "ราคาปิด": ("" if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
-                                         ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else "")))}
+                                         ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else ""))),
+            "ผลจริง": _ar_cell(f)}
+
+
+def _ar_cell(f):
+    try:
+        import apiresult as AR
+        return AR.cell(f, AR.line_move)
+    except Exception:  # noqa
+        return ""
 
 
 def _par_verdict(r):
@@ -855,6 +882,8 @@ def api_move_par_section(store_, r_mv, r_par):
         fo, ag = r_mv["moved"]
         if fo or ag:
             st.caption(f"เรตเปลี่ยนอีกก่อนปิด: ขยับต่อ {fo} · ย้อนกลับ {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+        import apiresult as AR
+        st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงฝั่งที่ตลาดหนุนที่ราคาดีที่สุดตอนเห็น): " + AR.text(AR.summary(r_mv["rows"], AR.line_move)))
         of, oa = r_mv["ours"]
         if of or oa:
             st.caption(f"คู่ของเรา: ตลาดขยับแรงเข้าข้างไม้ระบบ {of} · สวน {oa}")

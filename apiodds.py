@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 5                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 6                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -278,6 +278,12 @@ def cycle(data_dir, key, now=None):
             MV.update(db.setdefault("move", {}), snaps, sched, now, ours)
         except Exception:  # noqa
             pass
+    try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
+        import apiresult as AR
+        if not scan_over():
+            AR.fill(list((scan.get("flags") or {}).values()) + list(((db.get("move") or {}).get("flags") or {}).values()), key, now)
+    except Exception:  # noqa
+        pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
         import apihist as HI
         if LS.calls_today() < HI.HIST_STOP:
@@ -445,9 +451,14 @@ def apply(store, now=None):
     t = _fmt(now)
     kept = store.state.setdefault("api_scan", [])
     have = {(x.get("mid"), x.get("kind"), x.get("side")) for x in kept}
+    byk = {(x.get("mid"), x.get("kind"), x.get("side")): x for x in kept}
     for fl in ((db.get("scan") or {}).get("flags") or {}).values():
-        if fl.get("ko", "") <= t and fl.get("close") and (fl["mid"], fl["kind"], fl["side"]) not in have:
+        k3 = (fl["mid"], fl["kind"], fl["side"])
+        if fl.get("ko", "") <= t and fl.get("close") and k3 not in have:
             kept.append(fl)
+            dirty = True
+        elif k3 in byk and fl.get("res") is not None and byk[k3].get("res") is None:
+            byk[k3]["res"] = fl["res"]                     # ผลจริงมาทีหลังราคาปิด (apiresult)
             dirty = True
     if dirty:
         store.save()
