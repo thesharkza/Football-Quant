@@ -713,6 +713,11 @@ def _verdict_box(v_):
     (st.success if v_.startswith("ผ่าน") else st.error if v_.startswith("ไม่ผ่าน") else st.info)(v_)
 
 
+def _hdp_txt(x):
+    """เรตแฮนดิแคปมุมฝั่งนั้น: 0 ไม่มีเครื่องหมาย (กัน "-0")"""
+    return "0" if abs(x) < 1e-9 else f"{x:+g}"
+
+
 def api_scan_open():
     """ราคาหลุดที่กำลังติดตาม (ยังไม่เตะ) จาก api_odds.json"""
     import apiodds as AO
@@ -746,8 +751,8 @@ def api_compare_section(store_):
         st.dataframe(pd.DataFrame([{
             "เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
             "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
-            "เรต": (f"{(f['line'] if f['side'] == 'a' else -f['line']):+g}" if f["kind"] == "hdp" else f"{f['line']:g}"),
-            "น้ำ": f["w"], "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
+            "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
+            "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
             "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
@@ -783,8 +788,9 @@ def api_compare_section(store_):
         if fo or ag:
             st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
         if r_scan["rows"]:
-            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])], "เรต": f["line"],
-                                        "น้ำ": f["w"], "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
+                                        "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
+                                        "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
                                                 ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน"))}
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
