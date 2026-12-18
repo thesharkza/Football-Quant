@@ -25,6 +25,7 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
 - The result is stored in `rec["ai"]` and shown in the verdict as source "AI วิเคราะห์" with `role="compare"`. It does not change the verdict.
 - Pre-registered forward test (`askai.stats`, from `AI_FROM`): AI bets reach 100, profit at best price > 0, mean CLV > 0. AI-agrees vs AI-disagrees on verdict bets is shown for reference only.
 - When a new system has its own forward counter, add one line for it in `askai._sec_systems()` so the AI sees it.
+- API team data (`apiteam.py`, 18 Dec 2026): when the button is pressed, `askai.run` first fetches iSports `analysis` (H2H, last 8 matches per team with closing handicap/O-U, next fixtures; once per match) and `lineups` (only within `AT_LU_WIN`=90 min of kickoff). It is stored compactly in `rec["api_team"]` and sent to the AI as its own section. A failed fetch never blocks the AI. `rec["ai"]["api"]` records whether the AI had this data.
 
 ## Other conventions
 
