@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 3                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 4                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -97,6 +97,7 @@ def _f(x):
 
 
 KINDS = (("hdp", "handicap"), ("ou", "overUnder"), ("hdph", "handicapHalf"), ("ouh", "overUnderHalf"))
+SNAP_KEYS = ("hdp", "ou", "hdph", "ouh", "x12")
 
 
 def parse(data, mids=None):
@@ -121,6 +122,14 @@ def parse(data, mids=None):
             if kind in ("hdp", "hdph"):
                 v[0], v[3] = -v[0], -v[3]
             out.setdefault(p[0], {k: [] for k, _ in KINDS})[kind].append([p[1]] + [round(x, 3) for x in v])
+    for row in (data or {}).get("europeOdds") or []:     # 1X2 (18 ธ.ค. 2026 · ใช้วิเคราะห์คู่ขนาน apipar) [รหัส, เปิด H D A, ล่าสุด H D A]
+        p = str(row).split(",")
+        if len(p) < 10 or p[0] not in out or p[1] in SKIP_BOOKS or p[9] == "true":
+            continue
+        v = [_f(x) for x in p[2:8]]
+        if None in v or not all(1.01 <= x <= 200 for x in v):
+            continue
+        out[p[0]].setdefault("x12", []).append([p[1]] + [round(x, 3) for x in v])
     return out
 
 
@@ -257,8 +266,18 @@ def cycle(data_dir, key, now=None):
                 if rid in ana_need:
                     e["ana"] = dict(s, at=_fmt(now))
                 got += 1
+        sched = _sched(LS, key, now)
         if not scan_over():
-            SC.update(scan, snaps, _sched(LS, key, now), now)
+            SC.update(scan, snaps, sched, now)
+        try:                                           # ราคาขยับแรง (apimove · ไม่ใช้โควตาเพิ่ม)
+            import apimove as MV
+            ours = {}
+            for rid, v in db["map"].items():
+                pk = (pend.get(rid) or {}).get("pick") or {}
+                ours[str(v["mid"])] = (rid, None if pk.get("skip") else pk.get("market"))
+            MV.update(db.setdefault("move", {}), snaps, sched, now, ours)
+        except Exception:  # noqa
+            pass
     db["calls"] = {day: LS.calls_today()}
     lim = now - timedelta(days=AO_KEEP)
     for rid in [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]:
@@ -268,7 +287,7 @@ def cycle(data_dir, key, now=None):
         tried.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "scan"):
+        for k in ("tried", "odds_at", "calls", "scan", "move"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -358,7 +377,7 @@ def apply(store, now=None):
         f = rec.get("features") or {}
         if e.get("ana") and not rec.get("api_ana"):
             rec["api_ana"] = {"mid": m["mid"], "at": e["ana"].get("at"), "sum": _sums(e["ana"], f),
-                              "snap": {k: e["ana"].get(k) for k, _ in KINDS}}
+                              "snap": {k: e["ana"].get(k) for k in SNAP_KEYS}}
             dirty = True
         ko = _parse_t(m.get("ko"))
         if not e.get("last") or ko is None or now < ko or rec.get("api_odds"):
@@ -367,7 +386,7 @@ def apply(store, now=None):
         ao = {"mid": m["mid"], "ko": m["ko"], "at": snap.get("at"), "first": e.get("first"),
               "hdp": summary(snap.get("hdp") or [], f.get("line_c")), "ou": summary(snap.get("ou") or [], f.get("ou_c")),
               "hdph": summary(snap.get("hdph") or []), "ouh": summary(snap.get("ouh") or []),
-              "snap": {k: snap.get(k) for k, _ in KINDS}}
+              "snap": {k: snap.get(k) for k in SNAP_KEYS}}
         rec["api_odds"] = ao
         dirty = True
         bad = mismatch(rec, ao)
@@ -404,6 +423,18 @@ def apply(store, now=None):
                          consensus=c["consensus"], market=alt):
                 done += 1
                 dirty = False                              # set_clv บันทึกแล้ว
+    try:                                                   # วิเคราะห์คู่ขนานด้วยราคา API (apipar · 18 ธ.ค. 2026)
+        import apipar as PA
+        if PA.run_due(store):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ราคาขยับแรงที่ปิดแล้ว -> state (apimove)
+        import apimove as MV
+        if MV.keep(store.state, db.get("move") or {}, now):
+            dirty = True
+    except Exception:  # noqa
+        pass
     t = _fmt(now)
     kept = store.state.setdefault("api_scan", [])
     have = {(x.get("mid"), x.get("kind"), x.get("side")) for x in kept}
