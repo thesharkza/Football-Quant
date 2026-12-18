@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -703,30 +703,91 @@ def isp_probe_ui():
                 st.code(x["sample"], language="json", wrap_lines=True)
 
 
-def api_compare_section(store_):
-    """แท็บราคา: เทียบราคาปิดจาก API กับจากรูป (ช่วงทดลอง key) ตามเกณฑ์ที่เขียนไว้ก่อน (apiodds.compare)"""
-    import apiodds as AO
+def _crit_df(crit):
     import pandas as pd
-    res = AO.compare(store_.history)
-    st.subheader("📡 เทียบราคาปิด: API กับรูป")
-    st.caption(f"ช่วงทดลอง key · นับคู่ไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · เกณฑ์เขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) "
-               f"· ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ · กรอกเองไม่นับ (ต้องเป็นรูป)")
-    v_ = res["verdict"]
+    return pd.DataFrame([{"เกณฑ์": a, "ต้องได้": b, "ตอนนี้": c or "—", "ผล": "—" if d is None else ("✅" if d else "❌")}
+                         for a, b, c, d in crit])
+
+
+def _verdict_box(v_):
     (st.success if v_.startswith("ผ่าน") else st.error if v_.startswith("ไม่ผ่าน") else st.info)(v_)
-    st.dataframe(pd.DataFrame([{"เกณฑ์": a, "ต้องได้": b, "ตอนนี้": c or "—", "ผล": "—" if d is None else ("✅" if d else "❌")}
-                               for a, b, c, d in res["crit"]]), hide_index=True, use_container_width=True)
-    if res["rows"]:
-        df = pd.DataFrame(res["rows"])
-        df["เรตตรง"] = df.pop("same").map({True: "✅", False: "❌"})
-        df = df.drop(columns=["dw", "dclv"])
-        st.caption("คู่ที่เทียบได้ (เรต = มุมฝั่งที่แทง · สูง/ต่ำ = เส้น)")
-        st.dataframe(df.iloc[::-1], hide_index=True, use_container_width=True)
+
+
+def api_scan_open():
+    """ราคาหลุดที่กำลังติดตาม (ยังไม่เตะ) จาก api_odds.json"""
+    import apiodds as AO
+    import apiscan as SC
+    t = AO._fmt(AO._now())
+    fl = [f for f in ((AO.load(DATA_DIR).get("scan") or {}).get("flags") or {}).values() if f.get("ko", "") > t]
+    return sorted(fl, key=lambda f: f["ko"]), SC
+
+
+def api_compare_section(store_):
+    """แท็บราคา: ทดลอง key iSportsAPI (19 ธ.ค. 2026) · 4 การทดสอบ เกณฑ์เขียนไว้ก่อนเริ่มนับ · สรุปไว้ตัดสินใจซื้อแพ็กเกจ"""
+    import apiodds as AO
+    import apiscan as SC
+    import pandas as pd
+    hist = store_.history
+    r_close, r_ana, r_fh = AO.compare(hist), AO.compare_ana(hist), AO.compare_fh(hist)
+    r_scan = SC.stats(store_.state.get("api_scan") or [])
+    st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
+    st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
+    st.dataframe(pd.DataFrame([
+        {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
+        {"การทดสอบ": "② ราคาตอนวิเคราะห์ (ใส่ชื่อทีมแทนรูป)", "ผล": r_ana["verdict"]},
+        {"การทดสอบ": "③ ราคาครึ่งแรกอัตโนมัติ", "ผล": r_fh["verdict"]},
+        {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]}]), hide_index=True, use_container_width=True)
+
+    # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
+    fl, _ = api_scan_open()
+    st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคากลางของเจ้าอื่นจนได้เปรียบ ≥ "
+                f"{SC.AS_EV:.0%} (ติดตามไม่เกิน {SC.AS_MAX} คู่/วัน) · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง ส่งรูปเข้าวิเคราะห์ตามปกติ")
+    if fl:
+        st.dataframe(pd.DataFrame([{
+            "เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
+            "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
+            "เรต": (f"{(f['line'] if f['side'] == 'a' else -f['line']):+g}" if f["kind"] == "hdp" else f"{f['line']:g}"),
+            "น้ำ": f["w"], "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
+            "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
     else:
-        st.caption("ยังไม่มีคู่ที่มีราคาปิดทั้งสองแหล่ง · ช่วงทดลองนี้ส่งรูปราคาปิดใกล้เตะต่อไปตามเดิม (อย่างน้อยวันละหลายคู่) เพื่อให้มีคู่เทียบ")
-    if res["miss"]:
-        with st.expander(f"คู่ที่ไม่มีราคาปิดจาก API ({len(res['miss'])} คู่)"):
-            st.caption("สาเหตุที่เป็นไปได้: แอปหลับช่วงก่อนเตะ · จับคู่กับ API ไม่ได้ · เวลาเตะของเราคลาดมาก · ใช้โควตาครบ")
-            st.dataframe(pd.DataFrame(res["miss"][::-1]), hide_index=True, use_container_width=True)
+        st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
+
+    with st.expander(f"① ราคาปิด API เทียบกับรูป · {r_close['verdict']}"):
+        st.caption(f"นับไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ "
+                   "· กรอกเองไม่นับ (ต้องเป็นรูป) · ช่วงทดลองส่งรูปราคาปิดต่อไปตามเดิม")
+        st.dataframe(_crit_df(r_close["crit"]), hide_index=True, use_container_width=True)
+        if r_close["rows"]:
+            df = pd.DataFrame(r_close["rows"])
+            df["เรตตรง"] = df.pop("same").map({True: "✅", False: "❌"})
+            st.dataframe(df.drop(columns=["dw", "dclv"]).iloc[::-1], hide_index=True, use_container_width=True)
+        if r_close["miss"]:
+            st.caption(f"ไม่มีราคาปิดจาก API {len(r_close['miss'])} คู่ (แอปหลับช่วงก่อนเตะ · จับคู่ไม่ได้ · เวลาเตะคลาดมาก · โควตาครบ): "
+                       + ", ".join(x["คู่"] for x in r_close["miss"][-8:]))
+    with st.expander(f"② ราคาตอนวิเคราะห์ · {r_ana['verdict']}"):
+        st.caption(f"ทุกคู่ที่วิเคราะห์ตั้งแต่ {AO.AOC_FROM[:10]}: ระบบเก็บราคา API ชุดหนึ่งภายในไม่กี่นาทีหลังวิเคราะห์ แล้วเทียบกับราคาที่อ่านจากรูป "
+                   f"(ค่ากลางทุกเจ้า) · ตัดสินเมื่อครบ {AO.AOA_NEED} คู่ · ผ่าน = ต่อไปใส่แค่ชื่อทีมได้")
+        st.dataframe(_crit_df(r_ana["crit"]), hide_index=True, use_container_width=True)
+        if r_ana["rows"]:
+            st.dataframe(pd.DataFrame(r_ana["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
+    with st.expander(f"③ ราคาครึ่งแรก · {r_fh['verdict']}"):
+        st.caption(f"คู่เข้าเกณฑ์แท็บครึ่งแรกที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ราคาปิดครึ่งแรกจาก API เทียบกับที่ใส่เอง "
+                   f"· คู่ที่ไม่ได้ใส่เอง ระบบเติมจาก API ให้หลังเตะ ({r_fh['auto']} คู่) · ตัดสินเมื่อมีคู่ที่ใส่เองด้วยครบ {AO.AOF_NEED} คู่")
+        st.dataframe(_crit_df(r_fh["crit"]), hide_index=True, use_container_width=True)
+        if r_fh["rows"]:
+            st.dataframe(pd.DataFrame(r_fh["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
+    with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
+        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM[:10]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
+                   f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
+        st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
+        fo, ag = r_scan["moved"]
+        if fo or ag:
+            st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+        if r_scan["rows"]:
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])], "เรต": f["line"],
+                                        "น้ำ": f["w"], "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
+                                        "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
+                                                ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน"))}
+                                       for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
 
 
 def _askai_model():
@@ -1989,6 +2050,25 @@ def fh_tab(store_):
             if old.get("line"):
                 st.success(f"บันทึกแล้ว: สูงครึ่งแรก {SP._fh_line(old['line'])} · สูง {old['over']:.2f} / ต่ำ {old['under']:.2f} "
                            f"({old.get('at', '')}) · แก้แล้วกดบันทึกอีกครั้งได้")
+            try:                                       # ราคาครึ่งแรกจาก API (apiodds · เก็บเมื่อใกล้เตะ 6 ชม. หรือหลังวิเคราะห์)
+                import apiodds as _AO
+                e_ = _AO.load(DATA_DIR)["odds"].get(pid) or {}
+                fc_ = _AO.fh_close(e_.get("last"))
+                fill_ = ss.pop(f"fh_fill_{pid}", None)
+                if fill_:
+                    for k_, v_ in fill_.items():
+                        ss[f"fh_{k_}_{pid}"] = v_
+                if fc_:
+                    a1_, a2_ = st.columns([3, 2])
+                    a1_.caption(f"📡 ราคาจาก API ({e_['last'].get('at', '')[11:]}): สูงครึ่งแรก {SP._fh_line(fc_[0])} · "
+                                f"สูง {fc_[1]:.2f} / ต่ำ {fc_[2]:.2f} · ค่ากลาง {fc_[3]} เจ้า")
+                    if a2_.button("ใช้ราคาจาก API", key=f"fh_api_{pid}", use_container_width=True):
+                        ss[f"fh_fill_{pid}"] = {"l": float(fc_[0]), "o": float(fc_[1]), "u": float(fc_[2])}
+                        st.rerun()
+                elif _ls_key():
+                    st.caption("📡 ยังไม่มีราคาครึ่งแรกจาก API (ระบบเก็บเมื่อใกล้เตะ 6 ชม. หรือหลังวิเคราะห์ · ถ้าไม่ได้ใส่เอง ระบบเติมราคาปิดให้หลังเตะ)")
+            except Exception:  # noqa
+                pass
             k1, k2, k3 = st.columns(3)
             fl = k1.number_input("เส้น", 0.25, 4.0, float(old.get("line") or md.get("line") or 1.25), 0.25, format="%.2f", key=f"fh_l_{pid}")
             fo = k2.number_input("น้ำสูง", 0.3, 2.5, float(old.get("over") or 0.9), 0.01, format="%.2f", key=f"fh_o_{pid}")

@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 2                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 3                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -32,6 +32,14 @@ AO_RETRY = 60                   # นาที: จับคู่ไม่ไ�
 AO_SCHED_TTL = 3 * 3600         # วินาที: ตารางแข่งที่ใช้จับคู่ ใช้ซ้ำได้นานเท่านี้
 BG_BUDGET = 150                 # งานเบื้องหลังหยุดเมื่อวันนี้เรียกครบเท่านี้ (เหลือให้ปุ่มกดเอง)
 AO_KEEP = 3                     # วัน: ลบข้อมูลของคู่ที่เตะไปแล้วเกินเท่านี้
+# ราคาตอนวิเคราะห์ (ข้อ 5 · 19 ธ.ค. 2026): ระเบียนที่เพิ่งวิเคราะห์ -> จับคู่ทันที แล้วเก็บราคา API ชุดหนึ่งคู่กับราคาจากรูป
+AO_ANA_WIN = 60                 # นาที: ระเบียนที่สร้างภายในเท่านี้ถือว่า "เพิ่งวิเคราะห์"
+AO_ANA_AHEAD = 48               # ชั่วโมง: จับคู่ทันทีถ้าเตะภายในเท่านี้
+AO_ANA_RETRY = 10               # นาที: จับคู่ไม่ได้ ลองใหม่หลังเท่านี้ (เฉพาะช่วงเพิ่งวิเคราะห์)
+AO_ANA_GAP = 3                  # นาที: ดึงราคาเพื่อเก็บราคาตอนวิเคราะห์ห่างกันอย่างน้อยเท่านี้
+# ตัวหาราคาหลุด (ข้อ 3 · apiscan.py)
+AO_SCAN_GAP = 90                # นาที: สแกนอย่างน้อยทุกเท่านี้ (ปกติสแกนไปพร้อมการดึงด้วยเหตุอื่นอยู่แล้ว)
+SCAN_BUDGET = 120               # งานที่ทำเพื่อตัวหาราคาหลุดอย่างเดียว หยุดเมื่อวันนี้เรียกครบเท่านี้ (ระเบียนของเราได้ก่อน)
 ODDS_URL = "https://api.isportsapi.com/sport/football/odds/main"
 SKIP_BOOKS = {"48"}             # ฮ่องกงจ็อกกี้คลับ (รูปแบบเรต/ค่าน้ำต่างจากเจ้าอื่น)
 BOOK_HINT = {"1": "Macauslot", "3": "Crown", "4": "Ladbrokes", "8": "Bet365", "9": "William Hill", "12": "Easybets",
@@ -88,15 +96,20 @@ def _f(x):
         return None
 
 
-def parse(data, mids):
-    """odds/main -> {matchId(str): {"hdp": [[รหัสเจ้า, เรตเปิด, น้ำ, น้ำ, เรตล่าสุด, น้ำ, น้ำ]], "ou": [...]}}
-    เรตแฮนดิแคปแปลงเป็นมุมเจ้าบ้านแบบของเรา (ลบ = เจ้าบ้านต่อ) · ตัดแถวระหว่างเกม/ปิดรับ/ค่าน้ำผิดรูป"""
+KINDS = (("hdp", "handicap"), ("ou", "overUnder"), ("hdph", "handicapHalf"), ("ouh", "overUnderHalf"))
+
+
+def parse(data, mids=None):
+    """odds/main -> {matchId(str): {"hdp"/"ou"/"hdph"/"ouh": [[รหัสเจ้า, เรตเปิด, น้ำ, น้ำ, เรตล่าสุด, น้ำ, น้ำ]]}}
+    hdph/ouh = ครึ่งแรก · mids=None = ทุกคู่ (ตัวหาราคาหลุด)
+    เรตแฮนดิแคปแปลงเป็นมุมเจ้าบ้านแบบของเรา (ลบ = เจ้าบ้านต่อ) · ตัดแถวระหว่างเกม/ปิดรับ/ค่าน้ำผิดรูป
+    (เต็มเวลามีช่องสถานะ: แฮนดิแคป [9]=ระหว่างเกม [11]=ปิดรับ · สูงต่ำ [9]=ปิดรับ · ครึ่งแรกไม่มีช่องสถานะ)"""
     out = {}
-    mids = {str(m) for m in mids}
-    for kind, src in (("hdp", "handicap"), ("ou", "overUnder")):
+    mids = None if mids is None else {str(m) for m in mids}
+    for kind, src in KINDS:
         for row in (data or {}).get(src) or []:
             p = str(row).split(",")
-            if len(p) < 10 or p[0] not in mids or p[1] in SKIP_BOOKS:
+            if len(p) < 10 or (mids is not None and p[0] not in mids) or p[1] in SKIP_BOOKS:
                 continue
             if kind == "hdp" and (len(p) < 12 or p[9] == "true" or p[11] == "true"):
                 continue
@@ -105,9 +118,9 @@ def parse(data, mids):
             v = [_f(x) for x in p[2:8]]
             if None in v or not all(W_MIN <= w <= W_MAX for w in (v[1], v[2], v[4], v[5])):
                 continue
-            if kind == "hdp":
+            if kind in ("hdp", "hdph"):
                 v[0], v[3] = -v[0], -v[3]
-            out.setdefault(p[0], {"hdp": [], "ou": []})[kind].append([p[1]] + [round(x, 3) for x in v])
+            out.setdefault(p[0], {k: [] for k, _ in KINDS})[kind].append([p[1]] + [round(x, 3) for x in v])
     return out
 
 
@@ -164,8 +177,28 @@ def book_label(code):
 
 
 # ---------------------------------------------------------------- เธรดเบื้องหลัง
+def _recent(r, now, mins):
+    c = _parse_t(r.get("created"))
+    return c is not None and 0 <= (now - c).total_seconds() <= mins * 60
+
+
+def _sched(LS, key, now):
+    """ตารางแข่ง (ใช้แคชเป็นหลัก) ของช่วง 12 ชม. ข้างหน้า -> {matchId(str): คู่}"""
+    out = {}
+    for t in (now, now + timedelta(hours=12)):
+        d = (t - timedelta(hours=LS.LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d")
+        try:
+            for m in LS.fetch_day(d, key, AO_SCHED_TTL):
+                out[str(m.get("matchId"))] = m
+        except LS.LSError:
+            pass
+    return out
+
+
 def cycle(data_dir, key, now=None):
-    """หนึ่งรอบ: จับคู่ระเบียนที่รอผล + เก็บราคาล่าสุดก่อนเตะ -> (จำนวนที่จับคู่ได้, จำนวนที่เก็บราคารอบนี้)"""
+    """หนึ่งรอบ (ทุกนาที · เรียก API เฉพาะเมื่อถึงเวลา) -> (จำนวนที่จับคู่ได้, จำนวนที่เก็บราคารอบนี้)
+    ลำดับความสำคัญของโควตา: ระเบียนของเรา (ราคาปิด/ราคาตอนวิเคราะห์) ก่อน · ตัวหาราคาหลุดใช้ได้ถึง SCAN_BUDGET"""
+    import apiscan as SC
     import livescore as LS
     import rank
     now = now or _now()
@@ -180,15 +213,18 @@ def cycle(data_dir, key, now=None):
     day = now.strftime("%Y-%m-%d")
     LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))   # จำนวนครั้งที่เรียกไปแล้ว (ข้ามการรีสตาร์ต)
     tried = db.setdefault("tried", {})
+    scan = db.setdefault("scan", {})
     over = lambda: LS.calls_today() >= BG_BUDGET                                    # noqa: E731
+    scan_over = lambda: LS.calls_today() >= SCAN_BUDGET                             # noqa: E731
     for rid, r in pend.items():
         if rid in db["map"] or over():
             continue
         ko = rank.kickoff(r)
-        if ko is None or not (-1 <= (ko - now).total_seconds() / 3600 <= AO_AHEAD):
+        ana = _recent(r, now, AO_ANA_WIN)
+        if ko is None or not (-1 <= (ko - now).total_seconds() / 3600 <= (AO_ANA_AHEAD if ana else AO_AHEAD)):
             continue
         t0 = _parse_t(tried.get(rid))
-        if t0 and (now - t0).total_seconds() < AO_RETRY * 60:
+        if t0 and (now - t0).total_seconds() < (AO_ANA_RETRY if ana else AO_RETRY) * 60:
             continue
         tried[rid] = _fmt(now)
         try:
@@ -200,20 +236,29 @@ def cycle(data_dir, key, now=None):
                               "name": f'{auto.get("homeName", "")} v {auto.get("awayName", "")}'}
     due = {rid: v for rid, v in db["map"].items()
            if rid in pend and _parse_t(v["ko"]) and _parse_t(v["ko"]) > now}
+    kos = [_parse_t(v["ko"]) for v in due.values()] + ([] if scan_over() else [_parse_t(k) for k in SC.watch_kos(scan, now)])
     last = _parse_t(db.get("odds_at"))
     gap = (now - last).total_seconds() if last else 1e9
-    closing = any((_parse_t(v["ko"]) - now).total_seconds() <= AO_CLOSE_WIN * 60 for v in due.values())
+    closing = any(k and (k - now).total_seconds() <= AO_CLOSE_WIN * 60 for k in kos)
     fresh = any(rid not in db["odds"] for rid in due)
+    ana_need = {rid for rid in due if _recent(pend[rid], now, AO_ANA_WIN) and "ana" not in (db["odds"].get(rid) or {})}
+    scan_due = not scan_over() and gap >= AO_SCAN_GAP * 60
+    want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
+            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due)
     got = 0
-    if due and not over() and ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)):
+    if want and not over():
         db["odds_at"] = _fmt(now)
-        snaps = parse(fetch_odds(key), [v["mid"] for v in due.values()])
+        snaps = parse(fetch_odds(key))
         for rid, v in due.items():
             s = snaps.get(v["mid"])
             if s and (s["hdp"] or s["ou"]):
                 e = db["odds"].setdefault(rid, {"first": _fmt(now)})
                 e["last"] = dict(s, at=_fmt(now))
+                if rid in ana_need:
+                    e["ana"] = dict(s, at=_fmt(now))
                 got += 1
+        if not scan_over():
+            SC.update(scan, snaps, _sched(LS, key, now), now)
     db["calls"] = {day: LS.calls_today()}
     lim = now - timedelta(days=AO_KEEP)
     for rid in [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]:
@@ -223,7 +268,7 @@ def cycle(data_dir, key, now=None):
         tried.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls"):
+        for k in ("tried", "odds_at", "calls", "scan"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -283,27 +328,57 @@ def mismatch(rec, ao):
     return None
 
 
+def _sums(snap, f):
+    """สรุปค่ากลางทุกเจ้าของทุกตลาดในราคาชุดหนึ่ง"""
+    ref = {"hdp": f.get("line_c"), "ou": f.get("ou_c")}
+    return {k: summary(snap.get(k) or [], ref.get(k)) for k, _ in KINDS if snap.get(k)}
+
+
+def fh_close(snap):
+    """ราคาสูง/ต่ำครึ่งแรกจากราคาชุดหนึ่ง -> (เส้น, น้ำสูง, น้ำต่ำ, จำนวนเจ้า) หรือ None"""
+    c = summary((snap or {}).get("ouh") or []).get("close")
+    return tuple(c) if c else None
+
+
 def apply(store, now=None):
-    """เรียกทุกครั้งที่เปิดแอป (เบา: อ่านไฟล์เล็ก) -> จำนวนคู่ที่บันทึกราคาปิดจาก API รอบนี้"""
+    """เรียกทุกครั้งที่เปิดแอป (เบา: อ่านไฟล์เล็ก) -> จำนวนคู่ที่บันทึกราคาปิดจาก API รอบนี้
+    1) ราคาตอนวิเคราะห์ -> rec["api_ana"] ทันที (ไม่รอเตะ · ไม่หายถ้าเซิร์ฟเวอร์รีสตาร์ต)
+    2) หลังเวลาเตะ: ราคาชุดสุดท้ายก่อนเตะ -> rec["api_odds"] + CLV (ถ้ายังไม่มี) + ราคาครึ่งแรก (คู่เข้าเกณฑ์ที่ยังไม่ได้ใส่ราคาเอง)
+    3) ราคาหลุดที่เตะแล้ว -> store.state["api_scan"] (ซิงก์ขึ้นชีต)"""
     import football_quant_v58 as q
     now = now or _now()
     with _LOCK:
         db = load(store.dir)
-    if not db["odds"]:
-        return 0
     recs = {r["id"]: r for r in store.history}
     done, dirty = 0, False
     for rid, e in db["odds"].items():
         m, rec = db["map"].get(rid), recs.get(rid)
-        ko = _parse_t((m or {}).get("ko"))
-        if not rec or not m or not e.get("last") or ko is None or now < ko or rec.get("api_odds"):
+        if not rec or not m:
             continue
-        snap, f = e["last"], rec.get("features") or {}
+        f = rec.get("features") or {}
+        if e.get("ana") and not rec.get("api_ana"):
+            rec["api_ana"] = {"mid": m["mid"], "at": e["ana"].get("at"), "sum": _sums(e["ana"], f),
+                              "snap": {k: e["ana"].get(k) for k, _ in KINDS}}
+            dirty = True
+        ko = _parse_t(m.get("ko"))
+        if not e.get("last") or ko is None or now < ko or rec.get("api_odds"):
+            continue
+        snap = e["last"]
         ao = {"mid": m["mid"], "ko": m["ko"], "at": snap.get("at"), "first": e.get("first"),
               "hdp": summary(snap.get("hdp") or [], f.get("line_c")), "ou": summary(snap.get("ou") or [], f.get("ou_c")),
-              "snap": {k: snap.get(k) for k in ("hdp", "ou")}}
+              "hdph": summary(snap.get("hdph") or []), "ouh": summary(snap.get("ouh") or []),
+              "snap": {k: snap.get(k) for k, _ in KINDS}}
         rec["api_odds"] = ao
         dirty = True
+        bad = mismatch(rec, ao)
+        try:                                               # ราคาครึ่งแรก (ข้อ 4): คู่เข้าเกณฑ์ที่ยังไม่ได้ใส่ราคาเอง
+            import fhalf as FH
+            fc = fh_close(snap)
+            if fc and not bad and FH.qualifies(rec) and not (rec.get("fh") or {}).get("line") and not FH.check_price(*fc[:3]):
+                rec["fh"] = dict(rec.get("fh") or {}, line=fc[0], over=fc[1], under=fc[2], at=snap.get("at"), ver=FH.FH_VER,
+                                 src="api", books=fc[3])
+        except Exception:  # noqa
+            pass
         mins = int((ko - (_parse_t(snap.get("at")) or ko)).total_seconds() // 60)
         targets = [None]
         try:
@@ -321,7 +396,7 @@ def apply(store, now=None):
             if not c:
                 continue
             src = f"API ราคาปิด ค่ากลาง {c['consensus']} เจ้า · {snap.get('at', '')[11:]} (ก่อนเตะ {mins} นาที)"
-            prob = mismatch(rec, ao) or q.clv_check(v, c["line"], c["w_mine"], c["w_other"], c["consensus"])
+            prob = bad or q.clv_check(v, c["line"], c["w_mine"], c["w_other"], c["consensus"])
             if prob:
                 ao.setdefault("problem", {})[alt or "main"] = dict(c, why=prob, source=src)
                 continue
@@ -329,6 +404,13 @@ def apply(store, now=None):
                          consensus=c["consensus"], market=alt):
                 done += 1
                 dirty = False                              # set_clv บันทึกแล้ว
+    t = _fmt(now)
+    kept = store.state.setdefault("api_scan", [])
+    have = {(x.get("mid"), x.get("kind"), x.get("side")) for x in kept}
+    for fl in ((db.get("scan") or {}).get("flags") or {}).values():
+        if fl.get("ko", "") <= t and fl.get("close") and (fl["mid"], fl["kind"], fl["side"]) not in have:
+            kept.append(fl)
+            dirty = True
     if dirty:
         store.save()
     return done
@@ -393,6 +475,107 @@ def compare(history, now=None):
     else:
         verdict = "ผ่านทุกข้อ: ราคาปิดจาก API ใช้แทนรูปได้" if all(x[3] for x in crit) else "ไม่ผ่าน: ยังใช้แทนรูปไม่ได้"
     return {"cover": (n_ok, n_all), "rows": rows, "miss": miss, "crit": crit, "verdict": verdict, "n": n}
+
+
+
+# ---------------------------------------------------------------- ข้อ 5: ราคาตอนวิเคราะห์ (รูป) เทียบกับ API ชุดที่เก็บหลังวิเคราะห์ไม่กี่นาที
+# ถ้าผ่าน = ใส่แค่ชื่อทีมแล้วใช้ราคาจาก API แทนการส่งรูปได้ · เกณฑ์เขียนไว้ก่อนเริ่มนับ (ห้ามขยับ)
+AOA_NEED = 30                   # ระเบียนที่มีทั้งสองแหล่ง
+AOA_COVER = 0.80                # ระเบียนที่วิเคราะห์ (ผ่านไปแล้ว ≥ AOA_WAIT นาที) มีราคา API ตอนวิเคราะห์ ≥ 80%
+AOA_LINE = 0.90                 # เรตแฮนดิแคปหลัก (line_c) และเส้นสูง/ต่ำหลัก (ou_c) ตรงกับค่ากลาง API ≥ 90% (แยกแต่ละตลาด)
+AOA_WATER = 0.03                # ค่าน้ำ (เจ้าบ้าน / สูง) ต่างกัน (มัธยฐาน เฉพาะเรตตรงกัน) ≤ 0.03
+AOA_WAIT = 30                   # นาที: ระเบียนที่เพิ่งวิเคราะห์ยังไม่นับ (รอเธรดเก็บราคา)
+
+# ---------------------------------------------------------------- ข้อ 4: ราคาครึ่งแรก (คู่เข้าเกณฑ์ fhalf) จาก API
+AOF_NEED = 15                   # คู่ที่ผู้ใช้ใส่ราคาเองด้วย (ไว้เทียบ)
+AOF_COVER = 0.80                # คู่เข้าเกณฑ์ที่เตะแล้ว มีราคาปิดครึ่งแรกจาก API ≥ 80%
+AOF_LINE = 0.90                 # เส้นครึ่งแรกตรงกับที่ผู้ใช้ใส่ ≥ 90%
+AOF_WATER = 0.03                # น้ำสูงต่างกัน (มัธยฐาน เฉพาะเส้นตรงกัน) ≤ 0.03
+
+
+def _verdict(n, need, crit, ok_txt, bad_txt):
+    if n < need:
+        return f"รอข้อมูล: {n}/{need}"
+    return ok_txt if all(c[3] for c in crit) else bad_txt
+
+
+def _home_w(f):
+    return f.get("fav_water_c") if f.get("fav_hdp") == "HDP_HOME" else f.get("dog_water_c")
+
+
+def compare_ana(history, now=None):
+    now = now or _now()
+    t0, lim = _parse_t(AOC_FROM), now - timedelta(minutes=AOA_WAIT)
+    n_all, n_ok, rows = 0, 0, []
+    for r in history:
+        c = _parse_t(r.get("created"))
+        if c is None or c < t0 or c > lim or r.get("status") not in ("pending", "settled"):
+            continue
+        n_all += 1
+        a = r.get("api_ana")
+        if not a:
+            continue
+        n_ok += 1
+        f, sm = r.get("features") or {}, a.get("sum") or {}
+        h, o = (sm.get("hdp") or {}).get("close"), (sm.get("ou") or {}).get("close")
+        fe = f'{f.get("home", "")} v {f.get("away", "")}'
+        rows.append({"คู่": fe, "วิเคราะห์": r.get("created", "")[5:], "ห่าง (นาที)": int(((_parse_t(a.get("at")) or c) - c).total_seconds() // 60),
+                     "แฮนดิแคป รูป": f.get("line_c"), "แฮนดิแคป API": h[0] if h else None,
+                     "น้ำเหย้า รูป": _home_w(f), "น้ำเหย้า API": h[1] if h else None,
+                     "สูงต่ำ รูป": f.get("ou_c"), "สูงต่ำ API": o[0] if o else None,
+                     "น้ำสูง รูป": f.get("over_water_c"), "น้ำสูง API": o[1] if o else None})
+    def _same(k1, k2):
+        xs = [x for x in rows if x[k1] is not None and x[k2] is not None]
+        return xs, (sum(abs(x[k1] - x[k2]) < 1e-6 for x in xs) / len(xs) if xs else None)
+    hx, hs = _same("แฮนดิแคป รูป", "แฮนดิแคป API")
+    ox, os_ = _same("สูงต่ำ รูป", "สูงต่ำ API")
+    dws = [abs(x["น้ำเหย้า รูป"] - x["น้ำเหย้า API"]) for x in hx if abs(x["แฮนดิแคป รูป"] - x["แฮนดิแคป API"]) < 1e-6 and x["น้ำเหย้า รูป"]]
+    dws += [abs(x["น้ำสูง รูป"] - x["น้ำสูง API"]) for x in ox if abs(x["สูงต่ำ รูป"] - x["สูงต่ำ API"]) < 1e-6 and x["น้ำสูง รูป"]]
+    dw = _st.median(dws) if dws else None
+    cov = n_ok / n_all if n_all else None
+    pc = lambda v: None if v is None else f"{v:.0%}"                       # noqa: E731
+    crit = [("มีราคา API ตอนวิเคราะห์", f"≥ {AOA_COVER:.0%}", None if cov is None else f"{cov:.0%} ({n_ok}/{n_all})", None if cov is None else cov >= AOA_COVER),
+            ("เรตแฮนดิแคปตรงกับรูป", f"≥ {AOA_LINE:.0%}", pc(hs), None if hs is None else hs >= AOA_LINE),
+            ("เส้นสูง/ต่ำตรงกับรูป", f"≥ {AOA_LINE:.0%}", pc(os_), None if os_ is None else os_ >= AOA_LINE),
+            ("ค่าน้ำต่างจากรูป (มัธยฐาน)", f"≤ {AOA_WATER:.2f}", None if dw is None else f"{dw:.3f}", None if dw is None else dw <= AOA_WATER)]
+    return {"rows": rows, "crit": crit, "n": len(rows),
+            "verdict": _verdict(len(rows), AOA_NEED, crit, "ผ่านทุกข้อ: ใส่ชื่อทีมแล้วใช้ราคาจาก API แทนรูปได้", "ไม่ผ่าน: ยังต้องส่งรูปตอนวิเคราะห์")}
+
+
+def compare_fh(history, now=None):
+    import fhalf as FH
+    import rank
+    now = now or _now()
+    t0 = _parse_t(AOC_FROM)
+    n_all, n_ok, n_auto, rows = 0, 0, 0, []
+    for r in history:
+        if r.get("status") not in ("pending", "settled") or not FH.qualifies(r):
+            continue
+        ao = r.get("api_odds") or {}
+        ko = _parse_t(ao.get("ko")) or rank.kickoff(r)
+        if ko is None or ko < t0 or ko > now:
+            continue
+        n_all += 1
+        fc = fh_close(ao.get("snap")) if ao else None
+        if not fc:
+            continue
+        n_ok += 1
+        fh = r.get("fh") or {}
+        n_auto += fh.get("src") == "api"
+        if fh.get("line") and fh.get("src") != "api":
+            f = r.get("features") or {}
+            rows.append({"คู่": f'{f.get("home", "")} v {f.get("away", "")}', "เตะ": ko.strftime("%d/%m %H:%M"),
+                         "เส้น ใส่เอง": fh["line"], "เส้น API": fc[0], "น้ำสูง ใส่เอง": fh.get("over"), "น้ำสูง API": fc[1], "เจ้า API": fc[3]})
+    n = len(rows)
+    same = sum(abs(x["เส้น ใส่เอง"] - x["เส้น API"]) < 1e-6 for x in rows) / n if n else None
+    dws = [abs(x["น้ำสูง ใส่เอง"] - x["น้ำสูง API"]) for x in rows if abs(x["เส้น ใส่เอง"] - x["เส้น API"]) < 1e-6 and x["น้ำสูง ใส่เอง"]]
+    dw = _st.median(dws) if dws else None
+    cov = n_ok / n_all if n_all else None
+    crit = [("มีราคาปิดครึ่งแรกจาก API", f"≥ {AOF_COVER:.0%}", None if cov is None else f"{cov:.0%} ({n_ok}/{n_all})", None if cov is None else cov >= AOF_COVER),
+            ("เส้นตรงกับที่ใส่เอง", f"≥ {AOF_LINE:.0%}", None if same is None else f"{same:.0%}", None if same is None else same >= AOF_LINE),
+            ("น้ำสูงต่างจากที่ใส่เอง (มัธยฐาน)", f"≤ {AOF_WATER:.2f}", None if dw is None else f"{dw:.3f}", None if dw is None else dw <= AOF_WATER)]
+    return {"rows": rows, "crit": crit, "n": n, "auto": n_auto,
+            "verdict": _verdict(n, AOF_NEED, crit, "ผ่านทุกข้อ: ใช้ราคาครึ่งแรกจาก API แทนการใส่เองได้", "ไม่ผ่าน: ยังต้องใส่ราคาครึ่งแรกเอง")}
 
 
 _LOADED_AT = time.time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

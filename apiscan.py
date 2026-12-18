@@ -1,0 +1,141 @@
+"""ตัวหาราคาหลุดทั้งตลาดจาก iSportsAPI (19 ธ.ค. 2026 ผู้ใช้สั่ง · ช่วงทดลอง key)
+· ทุกครั้งที่ apiodds ดึง odds/main (ได้ราคาทุกคู่ในครั้งเดียว) -> สแกนทุกคู่ที่จะเตะใน 20 นาที - 12 ชม.
+· ราคายุติธรรม = ค่ากลางค่าน้ำของทุกเจ้าที่เรตที่เจ้าส่วนใหญ่อยู่ (ตัดค่าต๋งแบบสัดส่วน) · ต้องมี ≥ AS_MIN_BOOKS เจ้า
+· เจ้าที่ให้ค่าน้ำฝั่งหนึ่งดีกว่าราคายุติธรรมจนได้เปรียบ ≥ AS_EV -> "ราคาหลุด" (ตัดแถวที่ค่าต๋งติดลบ = ราคาค้าง/ผิด)
+· ติดตามสูงสุด AS_MAX คู่/วัน (โควตา 200 ครั้ง/วัน) ไปจนราคาปิด -> CLV = ได้เปรียบเทียบราคายุติธรรมตอนปิด
+  ราคาปิดเรตเดิม: CLV = (1 + ค่าน้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 · เรตเปลี่ยน: นับทิศทาง (เข้าข้าง/สวน) แยก
+· เกณฑ์ผ่าน (เขียนไว้ก่อนเริ่มนับ ห้ามขยับ): ไม้ที่ราคาปิดเรตเดิม ≥ AS_NEED · CLV เฉลี่ย ≥ +1.0% · z ≥ 2
+· ไม่เปลี่ยนไม้ของระบบใด · แสดงในแท็บราคาให้ผู้ใช้เลือกไปวิเคราะห์เอง
+· ผลที่ปิดแล้วเก็บใน store.state["api_scan"] (ซิงก์ขึ้นชีต) ผ่าน apiodds.apply ไม่หายเมื่อเซิร์ฟเวอร์รีสตาร์ต"""
+import math
+import statistics as _st
+from datetime import timedelta
+
+AS_FROM = "2026-12-19 00:00"
+AS_EV = 0.03                    # ได้เปรียบขั้นต่ำเทียบราคายุติธรรม
+AS_MIN_BOOKS = 4                # เจ้าที่เรตเดียวกันอย่างน้อยเท่านี้ (ไม่นับเจ้าที่หลุด)
+AS_MAX = 8                      # ติดตามไม่เกินกี่คู่ต่อวัน (คู่ละราว 3 ครั้งตอนปิด)
+AS_MIN_LEAD, AS_MAX_LEAD = 20, 12 * 60   # นาทีก่อนเตะ
+AS_NEED, AS_CLV, AS_Z = 40, 0.010, 2.0
+SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
+
+
+def _fair(rows, L):
+    """แถวที่เรต L -> (โอกาสยุติธรรมฝั่ง a, ค่ากลางน้ำ a, ค่ากลางน้ำ b, จำนวนเจ้า)"""
+    same = [r for r in rows if abs(r[4] - L) < 1e-9]
+    if not same:
+        return None
+    ma, mb = _st.median(r[5] for r in same), _st.median(r[6] for r in same)
+    ia, ib = 1 / (1 + ma), 1 / (1 + mb)
+    return ia / (ia + ib), ma, mb, len(same)
+
+
+def _mode_line(rows):
+    by = {}
+    for r in rows:
+        by.setdefault(round(r[4] * 4) / 4, []).append(r)
+    return max(by, key=lambda k: len(by[k])) if by else None
+
+
+def find(snaps, sched, now):
+    """snaps = apiodds.parse(ทุกคู่) · sched = {matchId(str): คู่ในตารางแข่ง} -> [ราคาหลุด] เรียงจากได้เปรียบมากสุด"""
+    import livescore as LS
+    out = []
+    for mid, s in snaps.items():
+        m = sched.get(mid)
+        ko = LS.kick(m) if m else None
+        if ko is None:
+            continue
+        lead = (ko - now).total_seconds() / 60
+        if not (AS_MIN_LEAD <= lead <= AS_MAX_LEAD):
+            continue
+        for kind in ("hdp", "ou"):
+            rows = s.get(kind) or []
+            L = _mode_line(rows)
+            if L is None:
+                continue
+            for r in rows:
+                if abs(r[4] - L) > 1e-9 or 1 / (1 + r[5]) + 1 / (1 + r[6]) < 1.0:
+                    continue                           # คนละเรต / ค่าต๋งติดลบ (ราคาค้างหรือผิด)
+                others = [x for x in rows if x[0] != r[0]]
+                fr = _fair(others, L)
+                if not fr or fr[3] < AS_MIN_BOOKS:
+                    continue
+                pa = fr[0]
+                for side, w, p in (("a", r[5], pa), ("b", r[6], 1 - pa)):
+                    ev = (1 + w) * p - 1
+                    if ev >= AS_EV:
+                        out.append({"mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
+                                    "ev": round(ev, 4), "p": round(p, 4), "n": fr[3], "at": now.strftime("%Y-%m-%d %H:%M"),
+                                    "ko": ko.strftime("%Y-%m-%d %H:%M"), "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
+                                    "league": m.get("leagueShortName") or m.get("leagueName") or ""})
+    out.sort(key=lambda x: -x["ev"])
+    return out
+
+
+def update(scan, snaps, sched, now):
+    """เพิ่มราคาหลุดใหม่ (ไม่เกิน AS_MAX/วัน · คู่ละ 1 ไม้) และอัปเดตราคาปิดของที่ติดตามอยู่ -> scan (dict ใน api_odds.json)"""
+    flags = scan.setdefault("flags", {})
+    day = now.strftime("%Y-%m-%d")
+    per_day = scan.setdefault("day", {})
+    seen = {f["mid"] for f in flags.values()}
+    for x in find(snaps, sched, now):
+        if per_day.get(day, 0) >= AS_MAX:
+            break
+        if x["mid"] in seen:
+            continue
+        seen.add(x["mid"])
+        flags[f'{x["mid"]}:{x["kind"]}:{x["side"]}'] = x
+        per_day[day] = per_day.get(day, 0) + 1
+    for k, f in flags.items():                       # ราคาล่าสุดก่อนเตะ = ราคาปิด
+        if f.get("ko", "") <= now.strftime("%Y-%m-%d %H:%M") or f["mid"] not in snaps:
+            continue
+        rows = snaps[f["mid"]].get(f["kind"]) or []
+        Lc = _mode_line(rows)
+        if Lc is None:
+            continue
+        cl = {"at": now.strftime("%Y-%m-%d %H:%M"), "line": Lc, "n": len([r for r in rows if abs(r[4] - Lc) < 1e-9])}
+        if abs(Lc - f["line"]) < 1e-9:
+            fr = _fair(rows, Lc)
+            p = fr[0] if f["side"] == "a" else 1 - fr[0]
+            cl.update(p=round(p, 4), clv=round((1 + f["w"]) * p - 1, 4))
+        else:
+            # เรตเปลี่ยน: ฝั่งที่แทงแพงขึ้น = ตลาดเข้าข้าง (แฮนดิแคปเจ้าบ้าน: เรตลดลง · เยือน: เพิ่มขึ้น · สูง: เส้นขึ้น · ต่ำ: เส้นลง)
+            up = Lc > f["line"]
+            cl["dir"] = "for" if (f["kind"], f["side"], up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
+        f["close"] = cl
+    lim = (now - timedelta(days=3)).strftime("%Y-%m-%d %H:%M")
+    for k in [k for k, f in flags.items() if f.get("ko", "") < lim]:
+        flags.pop(k, None)
+    for d in [d for d in per_day if d < (now - timedelta(days=3)).strftime("%Y-%m-%d")]:
+        per_day.pop(d, None)
+    return scan
+
+
+def watch_kos(scan, now):
+    """เวลาเตะของคู่ที่ติดตามอยู่ (ให้ apiodds ดึงราคาช่วงปิดด้วย)"""
+    t = now.strftime("%Y-%m-%d %H:%M")
+    return [f["ko"] for f in (scan.get("flags") or {}).values() if f.get("ko", "") > t]
+
+
+def stats(done):
+    """done = ไม้ที่เตะแล้ว (store.state["api_scan"]) -> สรุปตามเกณฑ์"""
+    done = [f for f in done if f.get("at", "") >= AS_FROM and f.get("close")]
+    same = [f["close"]["clv"] for f in done if "clv" in f["close"]]
+    moved = [f["close"]["dir"] for f in done if "dir" in f["close"]]
+    n = len(same)
+    mean = sum(same) / n if n else None
+    sd = _st.pstdev(same) if n > 1 else None
+    z = mean / (sd / math.sqrt(n)) if n > 1 and sd else None
+    crit = [("ไม้ที่ราคาปิดเรตเดิม", f"≥ {AS_NEED}", str(n), n >= AS_NEED),
+            ("CLV เฉลี่ย (เทียบราคายุติธรรมตอนปิด)", f"≥ {AS_CLV:+.1%}", "—" if mean is None else f"{mean:+.2%}", None if mean is None else mean >= AS_CLV),
+            ("z", f"≥ {AS_Z:g}", "—" if z is None else f"{z:.2f}", None if z is None else z >= AS_Z)]
+    if n < AS_NEED:
+        verdict = f"รอข้อมูล: {n}/{AS_NEED} ไม้"
+    else:
+        verdict = "ผ่าน: ราคาหลุดที่ระบบเจอ ได้เปรียบจริงถึงราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ราคาหลุดที่เจอไม่ได้เปรียบจริง"
+    return {"n": n, "mean": mean, "z": z, "moved": (moved.count("for"), moved.count("against")), "crit": crit,
+            "verdict": verdict, "rows": done}
+
+
+_LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
