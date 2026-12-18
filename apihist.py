@@ -4,8 +4,8 @@ API ไม่มีราคาย้อนหลังโดยตรง แต
 · ลำดับความสำคัญของโควตาต่ำสุด: เรียกเมื่อใช้ไปทั้งวันไม่ถึง HIST_STOP · ไม่เกิน HIST_MAX ครั้ง/วัน · ห่างกันอย่างน้อย HIST_GAP นาที
   และไม่เรียกเมื่อคู่ของเราใกล้เตะ (ช่วงเก็บราคาปิด) · ทุกการเรียกผ่าน livescore._get_paced (นับโควตา)
 · เลือกคู่ที่จะเรียก: ลีกที่เราวิเคราะห์อยู่ก่อน แล้วทีมที่ยังไม่เคยเก็บ
-· เก็บในไฟล์ api_hist.json ในเครื่องเซิร์ฟเวอร์ (ใหญ่เกินกว่าจะซิงก์ขึ้นชีต) -> มีปุ่มดาวน์โหลด CSV ในแท็บราคา
-  เซิร์ฟเวอร์รีบูต (เช่น แอปหลับนาน) ไฟล์นี้หายได้: ให้ดาวน์โหลดเก็บไว้เป็นระยะ
+· เก็บในไฟล์ api_hist.json ในเครื่องเซิร์ฟเวอร์ + ส่งขึ้น Google Sheets เป็นแท็บรายวัน "API ย้อนหลัง YYYY-MM-DD" (sheet_views)
+  ไปพร้อมการซิงก์ปกติ (ผู้ใช้สั่ง 18 ธ.ค. 2026) · มีปุ่มดาวน์โหลด CSV ในแท็บราคาด้วย
 · เรตแฮนดิแคปเก็บเป็นมุมเจ้าบ้านแบบของเรา (ลบ = เจ้าบ้านต่อ · API ใช้บวก = เจ้าบ้านต่อ จึงกลับเครื่องหมาย)
 · ใช้หาไอเดีย/ทดสอบย้อนหลังเท่านั้น ไม่ใช้แทนเกณฑ์ไปข้างหน้าที่เขียนไว้ล่วงหน้า"""
 import json
@@ -33,12 +33,12 @@ def load(data_dir):
         with open(os.path.join(data_dir, HIST_FILE), encoding="utf-8") as f:
             d = json.load(f)
         if isinstance(d, dict):
-            for k in ("m", "teams", "lg", "done", "day", "seen"):
+            for k in ("m", "teams", "lg", "done", "day", "seen", "fd"):
                 d.setdefault(k, {})
             return d
     except (OSError, ValueError):
         pass
-    return {"m": {}, "teams": {}, "lg": {}, "done": {}, "day": {}, "seen": {}}
+    return {"m": {}, "teams": {}, "lg": {}, "done": {}, "day": {}, "seen": {}, "fd": {}}
 
 
 def save(data_dir, d):
@@ -79,7 +79,7 @@ def row(s):
     return p[0], rec, {"lg": (p[2], p[1]), "home": (p[5], p[4]), "away": (p[7], p[6])}
 
 
-def merge(d, data):
+def merge(d, data, day=None):
     """data ของ analysis -> เพิ่มนัดเก่าที่ยังไม่มี -> จำนวนนัดใหม่"""
     data = data[0] if isinstance(data, list) and data else data
     if not isinstance(data, dict):
@@ -96,6 +96,8 @@ def merge(d, data):
                 d["teams"].setdefault(nm[t][0], nm[t][1])
             if mid not in d["m"]:
                 d["m"][mid] = rec
+                if day:
+                    d.setdefault("fd", {})[mid] = day          # วันที่เก็บได้ครั้งแรก (แบ่งแท็บในชีต)
                 new += 1
     return new
 
@@ -149,7 +151,7 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     try:
         r = LS._get_paced(ISP + "?" + urllib.parse.urlencode({"api_key": key, "matchId": mid}), "analysis")
         data = r.get("data") if isinstance(r, dict) and r.get("code") in (None, 0) else None
-        new = merge(d, data)
+        new = merge(d, data, day)
         for t in ("homeId", "awayId"):
             if m.get(t):
                 d["seen"][str(m[t])] = day
@@ -161,8 +163,9 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     d["day"] = {k: v for k, v in d["day"].items() if k >= lim}
     with _LOCK:
         cur = load(data_dir)                           # รวมกับไฟล์ล่าสุด (กันเขียนทับ)
-        for k in ("teams", "lg", "m", "seen"):
-            cur[k].update(d[k])
+        cur.setdefault("fd", {})
+        for k in ("teams", "lg", "m", "seen", "fd"):
+            cur[k].update(d.get(k) or {})
         for k in ("done", "day", "last", "err"):
             cur[k] = d.get(k)
         save(data_dir, cur)
@@ -179,6 +182,58 @@ def rows(d):
         out.append(x)
     out.sort(key=lambda x: x["date"])
     return out
+
+
+SHEET_PREFIX = "API ย้อนหลัง "
+SHEET_EVERY = 2 * 3600           # วินาที: ส่งแท็บของวันนี้ซ้ำได้ไม่บ่อยกว่านี้ (เขียนทับทั้งแท็บทุกครั้ง)
+SHEET_HEAD = ["matchId", "วันที่แข่ง", "ลีก", "เหย้า", "เยือน", "ประตูเหย้า", "ประตูเยือน", "HT เหย้า", "HT เยือน",
+              "ใบแดงเหย้า", "ใบแดงเยือน", "เตะมุมเหย้า", "เตะมุมเยือน",
+              "เรตเปิด (มุมเจ้าบ้าน ลบ=เจ้าบ้านต่อ)", "น้ำเหย้าเปิด", "น้ำเยือนเปิด", "เรตปิด", "น้ำเหย้าปิด", "น้ำเยือนปิด",
+              "1X2 เหย้าเปิด", "1X2 เสมอเปิด", "1X2 เยือนเปิด", "1X2 เหย้าปิด", "1X2 เสมอปิด", "1X2 เยือนปิด",
+              "สูงต่ำเปิด", "น้ำสูงเปิด", "น้ำต่ำเปิด", "สูงต่ำปิด", "น้ำสูงปิด", "น้ำต่ำปิด"]
+
+
+def sheet_views(state, data_dir=None, now=None):
+    """แท็บใน Google Sheets: หนึ่งแท็บต่อวันที่เก็บ ("API ย้อนหลัง YYYY-MM-DD") -> {ชื่อแท็บ: ตาราง}
+    สคริปต์ในชีตล้างแท็บแล้วเขียนใหม่ทุกครั้ง -> ส่งเฉพาะวันที่มีนัดมากกว่าที่เคยส่ง (จำไว้ใน state ซึ่งซิงก์ขึ้นชีต)
+    ไฟล์ในเครื่องหายหลังรีบูต = จำนวนน้อยกว่าที่เคยส่ง -> ไม่ส่ง แท็บเดิมบนชีตจึงไม่ถูกเขียนทับ"""
+    data_dir = data_dir or os.environ.get("QUANT_DATA_DIR", "quant_data")
+    now = now or datetime.utcnow() + timedelta(hours=7)
+    if not os.path.exists(os.path.join(data_dir, HIST_FILE)):
+        return {}
+    with _LOCK:
+        d = load(data_dir)
+    fd = d.get("fd") or {}
+    by = {}
+    for mid in d["m"]:
+        by.setdefault(fd.get(mid) or "ก่อนแบ่งวัน", []).append(mid)
+    sent = state.setdefault("api_hist_sent", {})
+    today = now.strftime("%Y-%m-%d")
+    out = {}
+    for day, mids in by.items():
+        n0, t0 = (sent.get(day) or [0, None])[:2]
+        if len(mids) <= n0:
+            continue
+        if day == today and t0:
+            try:
+                if (now - datetime.strptime(t0, "%Y-%m-%d %H:%M")).total_seconds() < SHEET_EVERY:
+                    continue
+            except ValueError:
+                pass
+        sub = {"m": {k: d["m"][k] for k in mids}, "teams": d["teams"], "lg": d["lg"]}
+        tab = [SHEET_HEAD] + [[_cell(v) for v in x.values()] for x in reversed(rows(sub))]
+        out[SHEET_PREFIX + day] = tab
+        sent[day] = [len(mids), now.strftime("%Y-%m-%d %H:%M")]
+    return out
+
+
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        return v
+    v = str(v)
+    return " " + v if v[:1] in ("=", "+", "-", "@") else v
 
 
 def summary(d):

@@ -923,8 +923,10 @@ def api_hist_section():
                        + (f" · ผิดพลาดล่าสุด: {sm['err']}" if sm.get("err") else ""))
         if sm["top"]:
             st.dataframe(pd.DataFrame(sm["top"], columns=["ลีก", "นัด"]), hide_index=True, use_container_width=True)
-        st.warning("ไฟล์คลังนี้อยู่ในเครื่องเซิร์ฟเวอร์ (ใหญ่เกินกว่าจะซิงก์ขึ้นชีต) ถ้าเซิร์ฟเวอร์รีบูต เช่น แอปหลับนาน ข้อมูลหายได้ "
-                   "ให้กดดาวน์โหลด CSV เก็บไว้เป็นระยะ")
+        sent = page_store().state.get("api_hist_sent") or {}
+        st.info("ส่งขึ้น Google Sheets ด้วย: แท็บละวันที่เก็บ \"API ย้อนหลัง YYYY-MM-DD\" ไปพร้อมการซิงก์ปกติ "
+                "(แท็บของวันนี้ส่งซ้ำได้ทุก 2 ชม. · ส่งเฉพาะเมื่อมีนัดเพิ่ม ไฟล์ในเซิร์ฟเวอร์หายหลังรีบูตจึงไม่เขียนทับแท็บเดิม)"
+                + ("\n\nส่งแล้ว: " + " · ".join(f"{k} {v[0]:,} นัด ({v[1][11:]})" for k, v in sorted(sent.items())) if sent else ""))
         if sm["n"]:
             st.download_button("⬇️ ดาวน์โหลด CSV", pd.DataFrame(HI.rows(d)).to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"api_history_{today}.csv", mime="text/csv", key="api_hist_dl")
