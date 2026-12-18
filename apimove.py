@@ -23,6 +23,7 @@ MV_LEAD = (60, 12 * 60)           # นาทีก่อนเตะ ที่�
 MV_CLOSE_MAX = 15
 MV_NEED, MV_CLV, MV_Z = 60, 0.010, 2.0
 MV_SHOW = 40
+MV_DAY_MAX = 30                   # ไม้ที่นับเข้าการทดสอบต่อวัน (ตั้ง 18 ธ.ค. 2026 ก่อนเริ่มนับ 19 ธ.ค.)
 MV_KEEP = 500                     # ไม้ที่เก็บในไฟล์ (รวมที่ยังไม่เตะ)                      # แถวที่เก็บไว้แสดง (ล่าสุด)
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
 
@@ -122,6 +123,12 @@ def update(mv, snaps, sched, now, ours=None):
                         "lead": int((ko - now).total_seconds() // 60),
                         "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                         "league": m.get("leagueShortName") or m.get("leagueName") or "", "rid": rid, "ours": rel}
+            if counted(flags[k]):                      # นับเข้าการทดสอบไม่เกิน MV_DAY_MAX ไม้/วัน (ตามลำดับที่เห็น · คุมขนาด state)
+                dd = mv.setdefault("day", {})
+                if dd.get(t[:10], 0) >= MV_DAY_MAX:
+                    flags[k]["cap"] = True
+                else:
+                    dd[t[:10]] = dd.get(t[:10], 0) + 1
     for mid, v in new.items():
         prev[mid] = v
     for mid in [x for x, v in prev.items() if (now - _parse(v.get("at"))).total_seconds() > 26 * 3600]:
@@ -136,6 +143,9 @@ def update(mv, snaps, sched, now, ours=None):
     lim = _t(now - timedelta(days=2))
     for k in [k for k, f in flags.items() if f.get("ko", "") < lim]:
         flags.pop(k, None)
+    dd = mv.get("day") or {}
+    for x in [x for x in dd if x < lim[:10]]:
+        dd.pop(x, None)
     if len(flags) > MV_KEEP:                           # จำกัดขนาดไฟล์: ตัดที่เตะไปนานสุดก่อน
         for k in sorted(flags, key=lambda k: flags[k].get("ko", ""))[:len(flags) - MV_KEEP]:
             flags.pop(k, None)
@@ -151,18 +161,23 @@ def _parse(s):
 
 
 def counted(f):
-    return f.get("at", "") >= MV_FROM and MV_LEAD[0] <= (f.get("lead") or 0) <= MV_LEAD[1] and f.get("w") is not None
+    return (f.get("at", "") >= MV_FROM and MV_LEAD[0] <= (f.get("lead") or 0) <= MV_LEAD[1] and f.get("w") is not None
+            and not f.get("cap"))
 
 
 def keep(state, mv, now):
-    """ไม้ที่เตะแล้วและมีราคาปิด -> state["api_move"] (ซิงก์ขึ้นชีต) -> True ถ้ามีของใหม่"""
+    """ไม้ที่เตะแล้วและมีราคาปิด -> state["api_move"] (ซิงก์ขึ้นชีต) · ผลจริงที่มาทีหลังก็อัปเดต -> True ถ้ามีของใหม่"""
     kept = state.setdefault("api_move", [])
-    have = {(x.get("mid"), x.get("kind")) for x in kept}
+    have = {(x.get("mid"), x.get("kind")): x for x in kept}
     new = False
     for f in (mv.get("flags") or {}).values():
-        if f.get("close_final") and f.get("close") and counted(f) and (f["mid"], f["kind"]) not in have:
-            kept.append({k: f[k] for k in ("mid", "kind", "side", "from", "to", "n", "w", "book", "at", "ko", "lead", "name",
-                                           "league", "rid", "ours", "close")})
+        k2 = (f["mid"], f["kind"])
+        if f.get("close_final") and f.get("close") and counted(f) and k2 not in have:
+            kept.append({k: f.get(k) for k in ("mid", "kind", "side", "from", "to", "n", "w", "book", "at", "ko", "lead", "name",
+                                               "league", "rid", "ours", "close", "res")})
+            new = True
+        elif k2 in have and f.get("res") is not None and have[k2].get("res") is None:
+            have[k2]["res"] = f["res"]
             new = True
     return new
 
