@@ -668,6 +668,21 @@ def _ls_key():
     return secret("THSCORE_API_KEY") or (ss.get("opt_ls_key") or "").strip() or None
 
 
+def quota_line():
+    """จำนวนครั้งที่เรียก API วันนี้ แยกตามประเภท + แจ้งเมื่อ API บอกว่าโควตาหมด"""
+    try:
+        import apiodds as AO
+        import livescore as LS
+        by = (getattr(LS, "CALLS_BY", {}) or {}).get(LS._now().strftime("%Y-%m-%d")) or {}
+        st.caption(f"เรียก API วันนี้ {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง"
+                   + (" (" + " · ".join(f"{k} {n}" for k, n in sorted(by.items(), key=lambda x: -x[1])) + ")" if by else "")
+                   + f" · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET} (เหลือให้ปุ่มกดเอง)")
+        if getattr(LS, "quota_out", lambda: None)():
+            st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ชั่วโมงละครั้ง")
+    except Exception:  # noqa
+        pass
+
+
 def isp_probe_ui():
     """ตั้งค่าขั้นสูง: ตรวจว่า key ใช้กับ api.isportsapi.com หน้าไหนได้บ้าง (ราคา/สถิติ/รายชื่อ/ชื่ออังกฤษ)"""
     import livescore as LS
@@ -689,7 +704,7 @@ def isp_probe_ui():
                    + (f" · ⚠️ {s_['err']}" if s_.get("err") else "")
                    + f" · เก็บราคาชุดแรกเมื่อจับคู่ได้ และทุก {AO.AO_EVERY // 60} นาทีในช่วง {AO.AO_CLOSE_WIN} นาทีก่อนเตะ (ทำงานเมื่อแอปตื่นอยู่)")
         import livescore as LS
-        st.caption(f"เรียก API วันนี้ {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET} (เหลือให้ปุ่มกดเอง)")
+        quota_line()
     except Exception:  # noqa
         pass
     res = ss.get("isp_res")
@@ -742,6 +757,7 @@ def api_compare_section(store_):
     import apiflow as FL
     r_fl = FL.stats(store_.state.get("api_flow") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
+    quota_line()
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
     st.dataframe(pd.DataFrame([
         {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
@@ -1375,6 +1391,7 @@ def api_auto_panel():
     d = AA.load(DATA_DIR)
     qq = sorted(d["q"].values(), key=lambda x: (x.get("ko") or "", x.get("home") or ""))
     act = [x for x in qq if x.get("st") in ("wait", "run", "err")]
+    quota_line()
     st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[0] // 60}–{AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
                f"(ติ๊กช้า: วิเคราะห์ทันทีจนถึง {AA.AA_LATE} นาทีก่อนเตะ) · ราคาทุกเจ้า ฟอร์ม H2H อันดับ จาก API · บริบท/ข่าวทีมค้นด้วย Gemini · "
                f"ไม่เกิน {AA.AA_DAY_MAX} คู่ต่อวัน · ไม้ที่ได้ไปอยู่ในแท็บบันทึกผลเหมือนไม้ที่ส่งรูป · "

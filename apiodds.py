@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 8                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 9                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -37,6 +37,7 @@ AO_ANA_WIN = 60                 # นาที: ระเบียนที่�
 AO_ANA_AHEAD = 48               # ชั่วโมง: จับคู่ทันทีถ้าเตะภายในเท่านี้
 AO_ANA_RETRY = 10               # นาที: จับคู่ไม่ได้ ลองใหม่หลังเท่านี้ (เฉพาะช่วงเพิ่งวิเคราะห์)
 AO_ANA_GAP = 3                  # นาที: ดึงราคาเพื่อเก็บราคาตอนวิเคราะห์ห่างกันอย่างน้อยเท่านี้
+AO_MISS_MAX = 2                 # คู่ที่ดึงราคาแล้วไม่มีใน odds/main ครบเท่านี้ -> ไม่ดึงเพื่อมันอีก (ราคาชุดแรก/ตอนวิเคราะห์) · 19 ธ.ค. 2026 โควตาหมดเพราะดึงซ้ำทุก 3 นาที
 # ตัวหาราคาหลุด (ข้อ 3 · apiscan.py)
 AO_SCAN_GAP = 90                # นาที: สแกนอย่างน้อยทุกเท่านี้ (ปกติสแกนไปพร้อมการดึงด้วยเหตุอื่นอยู่แล้ว)
 SCAN_BUDGET = 120               # งานที่ทำเพื่อตัวหาราคาหลุดอย่างเดียว หยุดเมื่อวันนี้เรียกครบเท่านี้ (ระเบียนของเราได้ก่อน)
@@ -222,6 +223,10 @@ def cycle(data_dir, key, now=None):
     pend = {r["id"]: r for r in hist if isinstance(r, dict) and r.get("status") == "pending"}
     day = now.strftime("%Y-%m-%d")
     LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))   # จำนวนครั้งที่เรียกไปแล้ว (ข้ามการรีสตาร์ต)
+    by0 = (db.get("calls_by") or {}).get(day) or {}
+    by = LS.CALLS_BY.setdefault(day, {})
+    for k, n in by0.items():
+        by[k] = max(by.get(k, 0), n)
     tried = db.setdefault("tried", {})
     scan = db.setdefault("scan", {})
     over = lambda: LS.calls_today() >= BG_BUDGET                                    # noqa: E731
@@ -250,8 +255,10 @@ def cycle(data_dir, key, now=None):
     last = _parse_t(db.get("odds_at"))
     gap = (now - last).total_seconds() if last else 1e9
     closing = any(k and (k - now).total_seconds() <= AO_CLOSE_WIN * 60 for k in kos)
-    fresh = any(rid not in db["odds"] for rid in due)
-    ana_need = {rid for rid in due if _recent(pend[rid], now, AO_ANA_WIN) and "ana" not in (db["odds"].get(rid) or {})}
+    miss = db.setdefault("miss", {})
+    fresh = any(rid not in db["odds"] and miss.get(rid, 0) < AO_MISS_MAX for rid in due)
+    ana_need = {rid for rid in due if _recent(pend[rid], now, AO_ANA_WIN) and "ana" not in (db["odds"].get(rid) or {})
+                and miss.get(rid, 0) < AO_MISS_MAX}
     scan_due = not scan_over() and gap >= AO_SCAN_GAP * 60
     flow_close = False                                 # ⑦ ไม้ที่นับยังไม่มีราคาปิด: ดึงครั้งเดียวก่อนเตะ ≤ FL_CLOSE_FETCH นาที (ถ้ายังไม่มีรอบในช่วงปิด)
     try:
@@ -280,6 +287,8 @@ def cycle(data_dir, key, now=None):
                 if rid in ana_need:
                     e["ana"] = dict(s, at=_fmt(now))
                 got += 1
+            elif rid not in db["odds"] or rid in ana_need:
+                miss[rid] = miss.get(rid, 0) + 1
         sched = _sched(LS, key, now)
         if not scan_over():
             SC.update(scan, snaps, sched, now)
@@ -312,21 +321,25 @@ def cycle(data_dir, key, now=None):
     except Exception:  # noqa
         pass
     db["calls"] = {day: LS.calls_today()}
+    db["calls_by"] = {day: dict(LS.CALLS_BY.get(day) or {})}
     lim = now - timedelta(days=AO_KEEP)
-    for rid in [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]:
+    gone = [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]
+    for rid in gone:
         db["map"].pop(rid, None)
         db["odds"].pop(rid, None)
     for rid in [k for k in tried if k not in pend]:
         tried.pop(rid, None)
+    for rid in [k for k in miss if k not in pend]:
+        miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "scan", "move", "flow"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "miss", "scan", "move", "flow"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
         for rid, e in db["odds"].items():
             cur["odds"][rid] = dict(cur["odds"].get(rid) or {}, **e)
-        for rid in [k for k in cur["map"] if k not in db["map"]]:
+        for rid in gone:                               # ลบเฉพาะที่รอบนี้หมดอายุเอง (ไม่ลบที่เธรดอื่นเพิ่งเขียน เช่น apiauto)
             cur["map"].pop(rid, None)
             cur["odds"].pop(rid, None)
         save(data_dir, cur)
