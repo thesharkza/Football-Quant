@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "gate", "footystats", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -681,6 +681,37 @@ def quota_line():
             st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ชั่วโมงละครั้ง")
     except Exception:  # noqa
         pass
+
+
+def fs_probe_ui():
+    """ตั้งค่าขั้นสูง: ตรวจ key FootyStats (FOOTYSTATS_API_KEY) ว่าครอบคลุมลีกไหน มีราคาแบบไหน · ดูอย่างเดียว"""
+    import footystats as FS
+    import pandas as pd
+    key = secret(FS.FS_KEY_NAME)
+    if st.button(f"🔎 ตรวจ FootyStats (ใช้ key {FS.FS_KEY_NAME} · เรียก 2 ครั้ง)", key="fs_go", disabled=not key,
+                 help=None if key else f"ยังไม่พบ {FS.FS_KEY_NAME} ใน Streamlit Secrets"):
+        with st.spinner("กำลังเรียก FootyStats..."):
+            try:
+                ss["fs_res"] = FS.probe(key)
+            except FS.FSError as e_:
+                st.warning(str(e_))
+    r = ss.get("fs_res")
+    if not r:
+        return
+    st.caption(f"ตรวจเมื่อ {r['at']} · {'✅ key ใช้ได้' if r['ok'] else '❌ key ใช้ไม่ได้'} · {r['msg'][:120]}")
+    m = r.get("meta") or {}
+    st.caption(f"โควตา: เหลือ {m.get('request_remaining') or '-'} / {m.get('request_limit') or '-'} · {m.get('request_reset_message') or ''}")
+    st.markdown(f"- ลีกที่ key นี้ใช้ได้: **{len(r['leagues'])}** ลีก\n"
+                + f"- นัดวันนี้: **{r['today_n']}** คู่ (มีราคา 1X2 {r['today_with_odds']} คู่)\n"
+                + (f"- ราคาแฮนดิแคปเอเชีย: **{'มี' if r['has_ah'] else 'ไม่มี'}** · สูง/ต่ำเส้นควอเตอร์: **{'มี' if r['quarter_ou'] else 'ไม่มี'}** · "
+                   f"ราคาแยกเจ้า/เปิด-ปิด: **{'มี' if r['has_book'] else 'ไม่มี'}**" if r["odds_keys"]
+                   else "- ราคาแบบไหนบ้าง: **ยังไม่ทราบ** (วันนี้ไม่มีนัดในลีกที่ key ใช้ได้ · ลองกดใหม่วันที่มีแข่ง)"))
+    if r["leagues"]:
+        st.dataframe(pd.DataFrame(r["leagues"]), hide_index=True, height=220)
+    if r["sample"]:
+        st.dataframe(pd.DataFrame(r["sample"]), hide_index=True)
+    with st.expander(f"ช่องราคาทั้งหมดที่พบ ({len(r['odds_keys'])})"):
+        st.write(", ".join(r["odds_keys"]) or "-")
 
 
 def isp_probe_ui():
@@ -1589,6 +1620,7 @@ with tab1:
             if not secret("THSCORE_API_KEY"):
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             isp_probe_ui()
+            fs_probe_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
             for i, (k, lb) in enumerate(CTX_LABELS):
