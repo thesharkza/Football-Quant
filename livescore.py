@@ -39,6 +39,11 @@ ISP_SCHEDULE = "https://api.isportsapi.com/sport/football/schedule"
 _LAST = globals().get("_LAST", [0.0])  # เวลาที่ดึงครั้งล่าสุด (ใช้ร่วมกับ apiodds)
 CALLS = globals().get("CALLS", {})      # วันที่ (เวลาไทย) -> จำนวนครั้งที่เรียก API · แพ็กเกจทดลอง 200 ครั้ง/วัน
 DAY_LIMIT = 200
+CALLS_BY = globals().get("CALLS_BY", {})  # วันที่ -> {ประเภท: จำนวน} ไว้ดูว่าโควตาหมดไปกับอะไร (19 ธ.ค. 2026: โควตาหมดก่อนบ่ายสอง)
+_FAIL = globals().get("_FAIL", {})        # วันที่ของตาราง -> เวลาที่ดึงไม่สำเร็จ (ไม่ลองซ้ำทุกนาที)
+_OUT = globals().get("_OUT", {})          # {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
+LS_OUT_WAIT = 3600                        # วินาที: API แจ้งโควตาหมด -> หยุดทุกการเรียกเท่านี้ แล้วลองครั้งเดียว (ไม่รู้ว่า API ขึ้นวันใหม่กี่โมงไทย)
+LS_FAIL_TTL = 600                         # วินาที: ตารางวันที่ดึงไม่สำเร็จ รอเท่านี้ก่อนลองใหม่
 MANUAL_STOP = 195                       # ปุ่มกดเองหยุดที่นี่ (เผื่อคลาดเคลื่อน) · งานเบื้องหลังหยุดก่อนที่ apiodds.BG_BUDGET
 
 
@@ -54,8 +59,20 @@ def _now():
     return datetime.utcnow() + timedelta(hours=7)
 
 
+def _kind(label):
+    s = str(label)
+    return "ตารางแข่ง" if re.match(r"^\d{4}-\d{2}-\d{2}$", s) else s
+
+
+def quota_out():
+    """API เพิ่งแจ้งว่าโควตาหมด (ภายใน LS_OUT_WAIT) -> ข้อความ หรือ None"""
+    return _OUT.get("msg") if time.time() - _OUT.get("t", 0) < LS_OUT_WAIT else None
+
+
 def _get_paced(url, date_s):
     """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง"""
+    if quota_out():
+        raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
     if calls_today() >= MANUAL_STOP:
         raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
     for tries in range(2):
@@ -71,7 +88,14 @@ def _get_paced(url, date_s):
             _LAST[0] = time.time()
             d_ = _now().strftime("%Y-%m-%d")
             CALLS[d_] = CALLS.get(d_, 0) + 1
+            by = CALLS_BY.setdefault(d_, {})
+            by[_kind(date_s)] = by.get(_kind(date_s), 0) + 1
+            for k in [k for k in CALLS_BY if k < d_]:
+                CALLS_BY.pop(k, None)
         msg = str(d.get("message") or "") if isinstance(d, dict) else ""
+        if "trials" in msg.lower() or "try again tomorrow" in msg.lower():
+            _OUT.update(t=time.time(), msg=msg)            # โควตาหมด: หยุดเรียกทั้งระบบ แล้วลองใหม่ทุก LS_OUT_WAIT
+            raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว: {msg[:80]}")
         if "frequency" not in msg.lower():
             return d
     raise LSError("API จำกัดความถี่ · รอราว 1 นาทีแล้วกดใหม่ (วันที่ดึงได้แล้วจำไว้ ไม่ดึงซ้ำ)")
@@ -98,6 +122,22 @@ def fetch_day(date_s, key, ttl=None):
     hit = _CACHE.get(date_s)
     if hit and time.time() - hit[0] < (ttl or (TTL_OLD if old else TTL_LIVE)):
         return hit[1]
+    f0 = _FAIL.get(date_s)
+    if f0 and time.time() - f0[0] < LS_FAIL_TTL:
+        if hit:
+            return hit[1]                               # เพิ่งดึงไม่สำเร็จ -> ใช้ของเดิมไปก่อน
+        raise LSError(f0[1])
+    try:
+        rows = _fetch_day_raw(date_s, key)
+    except LSError as e:
+        _FAIL[date_s] = (time.time(), str(e))
+        raise
+    _FAIL.pop(date_s, None)
+    _CACHE[date_s] = (time.time(), rows)
+    return rows
+
+
+def _fetch_day_raw(date_s, key):
     d = None
     for src in ([_SRC[key]] if key in _SRC else ["isp", "ths"]):   # key ของ iSportsAPI (ชื่ออังกฤษ) หรือของ thscore (ชื่อไทย)
         base = ISP_SCHEDULE if src == "isp" else LS_URL
@@ -112,9 +152,7 @@ def fetch_day(date_s, key, ttl=None):
         raise LSError("key ใช้ไม่ได้ทั้ง api.isportsapi.com และ thscore.info")
     if _SRC[key] == "isp":
         d["data"] = [_norm_isp(m) for m in d["data"] if isinstance(m, dict)]
-    rows = [m for m in d["data"] if isinstance(m, dict) and m.get("matchTime")]
-    _CACHE[date_s] = (time.time(), rows)
-    return rows
+    return [m for m in d["data"] if isinstance(m, dict) and m.get("matchTime")]
 
 
 # ---------------------------------------------------------------- เทียบชื่อทีม (ภาษาอังกฤษของเรา กับ ภาษาไทยใน API)
