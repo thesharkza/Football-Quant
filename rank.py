@@ -34,13 +34,28 @@ TIERS = {"A": "หลักฐานราคาแข็ง", "B": "มีเ�
 _PRICE_NOMS = ("ตัวจับราคาหลุด",)
 
 
+def day_fix(ko, created):
+    """แก้วันเตะที่ช้าไป 1 วัน: วิเคราะห์ตอนดึก (เช่น 23:38) แล้วงานค้นได้วันที่ของวันนั้นมาแต่เวลาหลังเที่ยงคืน
+    (เช่น "18 00:00" ที่จริงคือ 19 00:00) -> เวลาเตะเก่ากว่าเวลาวิเคราะห์ >= 12 ชม. แต่ +1 วันแล้วอยู่ใน -1..+12 ชม.
+    คืน datetime ที่แก้แล้ว (หรือค่าเดิม)"""
+    if ko is None or created is None:
+        return ko
+    h = (ko - created).total_seconds() / 3600
+    return ko + timedelta(days=1) if h <= -12 and -1 <= h + 24 <= 12 else ko
+
+
 def kickoff(rec):
-    """เวลาเตะ (เวลาไทย, datetime) หรือ None"""
+    """เวลาเตะ (เวลาไทย, datetime) หรือ None · แก้วันที่ช้าไป 1 วันด้วย day_fix"""
     f = rec.get("features") or {}
     k = f.get("kickoff_th")
     try:
         if k:
-            return datetime.strptime(str(k)[:16], "%Y-%m-%d %H:%M")
+            ko = datetime.strptime(str(k)[:16], "%Y-%m-%d %H:%M")
+            try:
+                cr = datetime.strptime(str(rec.get("created"))[:16], "%Y-%m-%d %H:%M")
+            except (TypeError, ValueError):
+                cr = None
+            return day_fix(ko, cr)
         h = f.get("hrs_to_ko")
         if h is not None and rec.get("created"):
             return datetime.strptime(str(rec["created"])[:16], "%Y-%m-%d %H:%M") + timedelta(hours=float(h))

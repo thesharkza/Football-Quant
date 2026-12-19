@@ -13,6 +13,7 @@
 import difflib
 import json
 import re
+import unicodedata
 import time
 import urllib.error
 import urllib.parse
@@ -147,10 +148,14 @@ def sk_en(s):
     s = re.sub(r"[aeiouyh]", "", s).replace("C", "c")
     return re.sub(r"(.)\1+", r"\1", s)
 
+def _ascii(s):
+    """ตัดเครื่องหมายเน้นเสียง/ขีดแบบพิเศษ (เช่น U+2011 ใน "Hay Al‑Amir Hasan", é, ü) ให้เป็นอักษรอังกฤษล้วน"""
+    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+
 def sim(en, th):
     """ชื่อของเรา (อังกฤษ) กับชื่อใน API (ไทยจาก thscore หรืออังกฤษจาก iSportsAPI)"""
     th = th or ""
-    a, b = sk_en(en or ""), (sk_en(th) if th.isascii() else sk_th(th))
+    a, b = sk_en(_ascii(en or "")), (sk_th(th) if re.search(r"[\u0e00-\u0e7f]", th) else sk_en(_ascii(th)))
     if not a or not b:
         return 0.5
     return difflib.SequenceMatcher(None, a, b).ratio()
