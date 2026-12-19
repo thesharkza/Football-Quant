@@ -13,6 +13,16 @@ When you add a new system, filter, router, grade, or warning to the analysis car
 3. If a system's forward test fails, keep it as `compare` and say so in its `note`.
 4. Price indicators that don't pick a side (for example per-book movement `move_agree` or price spread `dispersion`) go in `verdict.indicators()`. They are shown as "ตัวชี้วัดราคา (ดูเทียบ)" with their own forward counter per value (`IND_NEED`), and they don't change the answer until the owner approves a rule.
 
+## Passed-systems gate and paper mode (gate.py)
+
+On 19 Dec 2026 the owner asked to treat every system as paper bets until one passes, because no analysis system beat the close (main system: 857 bets, CLV at best price −0.85%, z −4.1).
+
+- The stats tab starts with "🏁 ระบบที่ผ่านเกณฑ์": every system in one table, judged only by pre-registered criteria.
+- Analysis systems without their own criteria: every `verdict` source, plus the main system on API data (`src="api"`). They are counted forward from `GATE_FROM` 19 Dec 2026, using only bets with CLV at best price (`clv_best`) on the same market and side. Pass after `GATE_NEED` 60 bets: mean ≥ `GATE_CLV` +1.0% and z ≥ `GATE_Z` 2. Reaching 60 without meeting both = fail. Back-data is shown for reference only. Don't change these numbers.
+- Systems with their own criteria keep them: the verdict (`verdict.stats`), AI (`askai.stats`), ④ ⑤ ⑦.
+- While nothing passes, `gate.paper_note()` puts a 🧻 paper-mode notice on every non-skip verdict box and at the top of the analysis tab. Once a system passes, the notice names it instead. `decide()` is unchanged, so forward counts continue.
+- New systems: they appear automatically if added to `verdict.SOURCES`; a test with its own counter needs a row in `gate.table()`.
+
 ## Match-by-match learning (review.py)
 
 After each settled match, `review.review()` separates decision quality from luck. Decision quality comes from the closing price (CLV) of the summary's bet; luck is the result against the line. `_review_chapter` shows the counts, and the settle page shows the review card. The score-vs-market residual (`score_ind`) is a verdict indicator. Systems added later show up in the review automatically, because it reads `verdict.decide()` sources.

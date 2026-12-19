@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1277,6 +1277,11 @@ try:                                                # ราคาเปิด/�
                     st.toast(f"📚 ดึงคลังข้อมูลย้อนหลังจากชีตกลับมา {_hr['n']:,} นัด")
 except Exception:  # noqa
     pass
+try:                                                # โหมดไม้กระดาษ / ระบบที่ผ่านเกณฑ์ (gate.py · 19 ธ.ค. 2026) · คำนวณใหม่เมื่อประวัติเปลี่ยน
+    import gate as _GT
+    _GT.refresh(page_store().history, page_store().state)
+except Exception:  # noqa
+    pass
 if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["dlg_rid"] = st.query_params.get("dlg")        # มือถือโหลดหน้าใหม่ (เซสชันใหม่) ระหว่างเปิดหน้าต่างใส่ผล -> เปิดคู่เดิมให้อีกครั้ง
     ss["settle_sel"] = ss["dlg_rid"]
@@ -1316,6 +1321,41 @@ def risk_banner(store_):
         st.error(f"ตอนนี้ขาดทุนจากจุดสูงสุดไป {-rk['dd_pct']:.0%} ของทุนแล้ว ({rk['dd'] * rk['unit']:+,.0f} บาท จากทุน {rk['bank']:,.0f}) "
                  "แม้จะยังไม่ถึงเพดานที่ตั้งไว้ · ควรลดเงินต่อไม้ หรือพักแทงเงินจริงก่อน")
     return rk
+
+
+def paper_banner():
+    try:
+        import gate as G
+        pn = G.paper_note()
+    except Exception:  # noqa
+        pn = None
+    if pn:
+        (st.warning if pn[1] == "paper" else st.success)(pn[0])
+
+
+_GATE_ST = {"pass": "✅ ผ่าน · ใช้ได้", "wait": "⏳ รอข้อมูล", "fail": "❌ ไม่ผ่าน"}
+
+
+def gate_section(store_):
+    """🏁 ระบบที่ผ่านเกณฑ์: ทุกระบบในตารางเดียว ตัดสินด้วยเกณฑ์ที่เขียนไว้ล่วงหน้าเท่านั้น"""
+    import pandas as pd
+    import gate as G
+    st.subheader("🏁 ระบบที่ผ่านเกณฑ์")
+    paper_banner()
+    try:
+        rows = G.table(store_.history, store_.state)
+    except Exception as e_:  # noqa
+        st.caption(f"คำนวณไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
+        return
+    st.caption(f"ตัดสินด้วยราคาปิด (CLV) เท่านั้น ไม่ใช้ผลได้เสียช่วงสั้น · ระบบวิเคราะห์ที่ไม่มีเกณฑ์ของตัวเอง นับไปข้างหน้าตั้งแต่ {G.GATE_FROM[:10]} "
+               f"(ไม้ที่วัด CLV ที่ราคาดีสุดได้) ผ่านเมื่อครบ {G.GATE_NEED} ไม้ · CLV เฉลี่ย ≥ {G.GATE_CLV:+.1%} · z ≥ {G.GATE_Z:g} "
+               "· ระบบที่มีเกณฑ์อยู่แล้ว (บทสรุป AI ④ ⑤ ⑦) ใช้เกณฑ์เดิม · เกณฑ์ทั้งหมดเขียนไว้ก่อนนับ ไม่ขยับภายหลัง "
+               "· ตัวเลขย้อนหลังไว้ดูประกอบ ไม่ใช้ตัดสิน")
+    st.dataframe(pd.DataFrame([{
+        "ระบบ": x["name"], "ประเภท": x["kind"], "สถานะ": _GATE_ST.get(x["status"], x["status"]),
+        "ไม้ที่นับ": f'{x["n"]}/{x["need"]}', "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}',
+        "z": "—" if x["z"] is None else f'{x["z"]:+.2f}', "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rows]),
+        hide_index=True, use_container_width=True)
 
 
 _AA_ST = {"wait": "⏳ รอ", "run": "🔄 กำลังวิเคราะห์", "done": "✅ เสร็จ", "err": "⚠️ มีปัญหา (จะลองใหม่)", "late": "⏰ ไม่ทัน"}
@@ -1409,6 +1449,7 @@ with tab1:
     if _tab_open(tab1):
         risk_banner(page_store())
         if IS_ADMIN:
+            paper_banner()
             try:
                 api_auto_panel()
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
@@ -2115,6 +2156,7 @@ with tab3:
         store = page_store()
         S = store.state
         rk_ = risk_banner(store)
+        gate_section(store)
         # v6 คู่ขนาน / ห้องทดลองรวม: ยังเก็บข้อมูลตอนวิเคราะห์ตามเดิม (เอาตารางออกจากหน้าแอป 4 ธ.ค. 2026)
         stats_live()
         with st.expander("คุมความเสี่ยง: ทุน · หน่วย · เพดานขาดทุน · ไม้กระดาษ"):
