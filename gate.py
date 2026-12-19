@@ -147,6 +147,13 @@ def table(history, state):
         api.append(("⑦ ราคาไหล · สูง/ต่ำ (API)", FL.FL_NEED, r["ou"]))
     except Exception:  # noqa
         pass
+    try:
+        import apisharp as SH
+        r = SH.stats(state.get("api_sharp") or [])
+        for b in SH.SH_BOOKS:
+            api.append((f"⑧ เจ้าคมนำตลาด · {SH.SH_BOOKS[b]} (API)", SH.SH_NEED, r[b]))
+    except Exception:  # noqa
+        pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")

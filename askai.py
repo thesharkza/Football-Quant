@@ -251,7 +251,7 @@ def _sec_review(rec):
     return out
 
 
-def _sec_systems(history):
+def _sec_systems(history, state=None):
     """ผลไปข้างหน้าของแต่ละระบบ (ทั้งประวัติ ไม่ใช่เฉพาะคู่นี้) · ใช้ memo ของแต่ละโมดูล"""
     out = []
     try:
@@ -284,10 +284,18 @@ def _sec_systems(history):
         out.append(f'ระบบสวนต่อ: ผลตัดสิน {vd} · ไปข้างหน้า {_stat(x.get("fwd"))}')
     except Exception:  # noqa
         pass
+    try:                                                   # ⑧ เจ้าคมนำตลาด (ทดสอบล่วงหน้า แยกต่อเจ้า)
+        import apisharp as SH
+        r = SH.stats((state or {}).get("api_sharp") or [])
+        out.append("⑧ ตามเจ้าคม (Sbobet/Pinnacle) ขยับก่อนตลาด: " + " · ".join(
+            f'{SH.SH_BOOKS[b]} {r[b]["n"]}/{SH.SH_NEED} ไม้' + (f' CLV {r[b]["mean"] * 100:+.2f}%' if r[b]["mean"] is not None else "")
+            for b in SH.SH_BOOKS) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     return out
 
 
-def context(rec, history=None, bias=None):
+def context(rec, history=None, bias=None, state=None):
     """ข้อมูลทั้งหมดของคู่เป็นข้อความ (ส่งให้ AI) -> str"""
     parts = []
 
@@ -311,7 +319,7 @@ def context(rec, history=None, bias=None):
     sec("ราคาปิด", _sec_close(rec, d))
     sec("ทบทวนนัดนี้", _sec_review(rec))
     if history:
-        sec("ผลงานของแต่ละระบบ (ทั้งประวัติ ไม่ใช่เฉพาะคู่นี้)", _sec_systems(history))
+        sec("ผลงานของแต่ละระบบ (ทั้งประวัติ ไม่ใช่เฉพาะคู่นี้)", _sec_systems(history, state))
     return "\n\n".join(parts)
 
 # ----------------------------------------------------------------------------- AI วิเคราะห์ (ค้นข้อมูล + ตัดสินไม้)
@@ -398,7 +406,7 @@ def _ko(rec):
         return None
 
 
-def build_prompt(rec, d, history=None):
+def build_prompt(rec, d, history=None, state=None):
     f = rec.get("features") or {}
     vm = d["m"]
     om = q._PAIR4.get(vm)
@@ -410,7 +418,7 @@ def build_prompt(rec, d, history=None):
     p = AI_PROMPT
     for k, v in rep.items():
         p = p.replace(k, str(v))
-    return p + context(rec, history)
+    return p + context(rec, history, state=state)
 
 
 def _clean(raw, d, res):
@@ -467,7 +475,7 @@ def run(store, rid, model, api_key, isp_key=None, data_dir=None):
             store.save()
         except Exception:  # noqa
             pass
-    res = q.gemini_search(build_prompt(rec, d, store.history), model, api_key, max_tokens=8192, temperature=0.2)
+    res = q.gemini_search(build_prompt(rec, d, store.history, getattr(store, "state", None)), model, api_key, max_tokens=8192, temperature=0.2)
     raw = q.parse_json_reply(res.get("text") or "")
     if not isinstance(raw, dict):
         raise ValueError("AI ตอบผิดรูปแบบ ลองกดใหม่อีกครั้ง")
