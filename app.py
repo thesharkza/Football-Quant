@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apiauto", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -767,6 +767,8 @@ def api_compare_section(store_):
     r_par = PA.stats(hist)
     import apiflow as FL
     r_fl = FL.stats(store_.state.get("api_flow") or [])
+    import apisharp as SH
+    r_sh = SH.stats(store_.state.get("api_sharp") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
@@ -777,7 +779,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]},
         {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
         {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
-        {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
+        {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -866,6 +869,7 @@ def api_compare_section(store_):
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl)
+    api_sharp_section(r_sh)
 
 
 def _mv_line(kind, c):
@@ -961,6 +965,55 @@ def api_flow_now():
             st.caption("ข้าม/ไม่เก็บ (2 วันล่าสุด): " + " · ".join(f"{FL.SKIP_TH.get(k, k)} {v}" for k, v in sorted(sk.items(), key=lambda x: -x[1])))
     except Exception:  # noqa
         pass
+
+
+def _sh_row(f):
+    import apiodds as AO
+    import apiresult as AR
+    import apisharp as SH
+    cl = f.get("close") or {}
+    return {"เตะ": f["ko"][5:], "คู่": f["name"], "เจ้าคม": SH.SH_BOOKS.get(str(f.get("bid")), f.get("bid")),
+            "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ", "เจ้าคมหนุน": SH.SIDE_TH[(f["kind"], f["side"])],
+            "เจ้าคม จาก → เป็น": f'{_mv_line(f["kind"], f["from"])} → {_mv_line(f["kind"], f["to"])}',
+            "ตลาดตอนนั้น": _mv_line(f["kind"], f["cons"]),
+            "ราคาที่แทง": "—" if f.get("w") is None else f'{f["w"]:.2f} ({AO.book_label(f.get("book"))})',
+            "เห็นก่อนเตะ": f'{(f.get("lead") or 0) // 60} ชม. {(f.get("lead") or 0) % 60} น.',
+            "CLV": (f'{cl["clv"]:+.1%}' if cl.get("clv") is not None else
+                    ("เรตขยับเข้าข้าง" if cl.get("dir") == "for" else "เรตขยับสวน" if cl.get("dir") else "รอราคาปิด")),
+            "ผลจริง": AR.cell(f, SH.line_sharp) if f.get("res") is not None else "—",
+            "นับ": "✓" if SH.counted(f) else ("เกินโควตาวัน" if f.get("cap") else "ไม่นับ")}
+
+
+def api_sharp_section(r_sh):
+    import apiodds as AO
+    import apiresult as AR
+    import apisharp as SH
+    import pandas as pd
+    with st.expander(f"⑧ เจ้าคมนำตลาด · {r_sh['verdict']}"):
+        st.caption(f"เริ่มนับ {SH.SH_FROM[:10]} (คุณสั่ง 19 ธ.ค. 2026 · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · ทุกครั้งที่ดึงราคา เทียบราคาของ Sbobet และ Pinnacle กับรอบก่อน "
+                   f"(ไม่เกิน {SH.SH_MAX_GAP // 60} ชม.): เรตเปลี่ยน ≥ 0.25 หรือโอกาสเปลี่ยน ≥ {SH.SH_P:.0%} · และค่ากลางของเจ้าอื่น "
+                   f"(≥ {SH.SH_MIN_BOOKS} เจ้า) ยังเรตเดิมและตามไปไม่ถึง {SH.SH_LAG:.1%} → สมมติแทงฝั่งที่เจ้าคมหนุน ที่ราคาดีที่สุดในเรตของตลาด "
+                   f"· เห็นก่อนเตะ {SH.SH_LEAD[0] // 60}–{SH.SH_LEAD[1] // 60} ชม. · คู่ละตลาดละเจ้าละ 1 ไม้ · ไม่เกิน {SH.SH_DAY_MAX} ไม้/เจ้า/วัน "
+                   f"· วัดกับราคายุติธรรมตอนปิด (≤ {SH.SH_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี) "
+                   f"· ตัดสินแยกต่อเจ้าเมื่อครบ {SH.SH_NEED} ไม้ที่ราคาปิดเรตเดิม: CLV ≥ +1.0% และ z ≥ 2")
+        for bid, nm in SH.SH_BOOKS.items():
+            r = r_sh[bid]
+            st.markdown(f"**{nm}** · {r['verdict']}")
+            st.dataframe(_crit_df(r["crit"]), hide_index=True, use_container_width=True)
+            fo, ag = r["moved"]
+            if fo or ag:
+                st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
+            if r["rows"]:
+                st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], SH.line_sharp)))
+        try:
+            cur = SH.open_rows(AO.load(DATA_DIR).get("sharp") or {})
+        except Exception:  # noqa
+            cur = []
+        if cur:
+            st.caption("ไม้ล่าสุด (รวมที่ยังไม่เตะ · ไม่ใช่คำสั่งแทง)")
+            st.dataframe(pd.DataFrame([_sh_row(f) for f in cur]), hide_index=True, use_container_width=True)
+        else:
+            st.caption("ยังไม่มีไม้ (ต้องมีการดึงราคาอย่างน้อย 2 รอบก่อน)")
 
 
 def api_flow_section(r_fl):
