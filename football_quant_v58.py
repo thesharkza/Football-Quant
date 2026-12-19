@@ -5063,6 +5063,15 @@ def _flag_empty_cloud(data_):
     return False
 
 
+
+SAVE_LOCK = globals().get("SAVE_LOCK") or _threading.RLock()
+
+
+def tmp_name(p):
+    """ชื่อไฟล์ชั่วคราวไม่ซ้ำ (ต่อโปรเซส/เธรด) สำหรับเขียนแล้วแทนที่"""
+    return f"{p}.{os.getpid()}.{_threading.get_ident()}.tmp"
+
+
 class Store:
     _CORRUPT = set()      # ไฟล์ในเครื่องที่อ่านไม่ได้ในรอบนี้ -> ต้องดึงจากชีตใหม่เสมอ
 
@@ -5143,8 +5152,9 @@ class Store:
 
     @staticmethod
     def _write(p, obj):
-        """เขียนไฟล์แบบไม่ทิ้งไฟล์ครึ่ง ๆ: เขียนลงไฟล์ชั่วคราวให้จบก่อน แล้วค่อยแทนที่"""
-        tmp = p + ".tmp"
+        """เขียนไฟล์แบบไม่ทิ้งไฟล์ครึ่ง ๆ: เขียนลงไฟล์ชั่วคราวให้จบก่อน แล้วค่อยแทนที่
+        ไฟล์ชั่วคราวชื่อไม่ซ้ำต่อเธรด (19 ธ.ค. 2026: หน้าแอปกับเธรดวิเคราะห์อัตโนมัติบันทึกพร้อมกัน -> FileNotFoundError ที่ .tmp)"""
+        tmp = tmp_name(p)
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
             fh.flush()
@@ -5169,9 +5179,10 @@ class Store:
                 self.history.append(r)
 
     def save(self, push=True):
-        self._keep_new()
-        for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
-            self._write(p, obj)
+        with SAVE_LOCK:                                 # หลายเธรดในเซิร์ฟเวอร์เดียว: บันทึกทีละครั้ง (อ่านของใหม่จากไฟล์ + เขียน ไม่สลับกัน)
+            self._keep_new()
+            for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
+                self._write(p, obj)
         if push:
             remote_push(self.state, self.history)       # ล้มเหลวได้ (ข้อมูลในเครื่องยังอยู่) ดูสถานะที่ REMOTE_STATE
 
