@@ -85,7 +85,7 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
 - Quota leak fix (19 Dec 2026, owner saw "More than 200 trials today" before 14:00):
   - `fetch_day` remembers a failed date for `LS_FAIL_TTL` 10 min, so callers don't retry every minute.
   - When the API answers "trials"/"try again tomorrow", `livescore.quota_out()` stops every call for `LS_OUT_WAIT` 1 h, then allows one probe. The API's day boundary in Thai time is unknown.
-  - Every call is counted by purpose in `livescore.CALLS_BY` (label from `_get_paced`; dates = "ตารางแข่ง"), saved in `api_odds.json` `calls_by`, and shown by `app.quota_line()` in the price tab, the API auto panel and advanced settings.
+  - Every call is counted by purpose in `livescore.CALLS_BY` (label from `_get_paced`; dates = "ตารางแข่ง", history collector = "คลังย้อนหลัง"), saved in `api_odds.json` `calls_by`, and shown by `app.quota_line()` in the price tab, the API auto panel and advanced settings.
   - `apiodds.cycle`: a matched record missing from `odds/main` counts in `db["miss"]`; after `AO_MISS_MAX` 2 misses it no longer triggers first/analysis-time fetches. The old code refetched every 3 min for an hour.
   - The end-of-cycle merge removes only map entries this cycle expired (`AO_KEEP`), so entries apiauto wrote mid-cycle survive.
 - Quota priority: our records first (`BG_BUDGET` 185, raised from 150 on 19 Dec 2026 for auto analysis), scanner-only calls stop at `SCAN_BUDGET` 120, new auto analyses stop at `apiauto.AA_STOP` 175. A simulated day (51 records plus the scanner) used about 97 calls.

@@ -149,7 +149,7 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     d["done"][mid] = day
     d["day"][day] = d["day"].get(day, 0) + 1
     try:
-        r = LS._get_paced(ISP + "?" + urllib.parse.urlencode({"api_key": key, "matchId": mid}), "analysis")
+        r = LS._get_paced(ISP + "?" + urllib.parse.urlencode({"api_key": key, "matchId": mid}), "คลังย้อนหลัง")
         data = r.get("data") if isinstance(r, dict) and r.get("code") in (None, 0) else None
         new = merge(d, data, day)
         for t in ("homeId", "awayId"):
