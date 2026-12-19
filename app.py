@@ -1740,7 +1740,8 @@ def ls_panel(store_, rec, rid):
         a_.markdown("**📡 ดึงสกอร์จาก API** · เติมสกอร์จบเกมและครึ่งแรกให้ (ตรวจก่อนบันทึก)")
         if b_.button("ดึงสกอร์", key=f"dlg_lsgo_{rid}", disabled=not key, use_container_width=True):
             try:
-                cs, auto = LS.candidates(rec, key, history=store_.history)
+                with st.spinner("กำลังค้นคู่ใน API... (ถ้าช่วงเวลาเตะหาไม่เจอ จะค้นวันก่อน/หลังด้วย อาจใช้ 2-3 นาที)"):
+                    cs, auto = LS.candidates(rec, key, history=store_.history, wide=True)
                 ss[f"dlg_lsc_{rid}"] = {"c": [m for _, m in cs], "auto": auto["matchId"] if auto else None}
             except LS.LSError as e:
                 ss[f"dlg_lsc_{rid}"] = {"err": str(e)}
@@ -1761,11 +1762,20 @@ def ls_panel(store_, rec, rid):
             return
         ids = [m["matchId"] for m in cs]
         bym = {m["matchId"]: m for m in cs}
-        dflt = ids.index(res["auto"]) if res.get("auto") in ids else 0
-        if not res.get("auto"):
-            st.caption(f"มี {len(cs)} คู่ที่เตะเวลาใกล้กัน · เลือกคู่ที่ถูก")
-        mid = st.selectbox("คู่ใน API", ids, index=dflt, key=f"dlg_lssel_{rid}", format_func=lambda k: LS.label(bym[k]))
+        if res.get("auto") in ids:                    # จับคู่ได้ชัด -> เลือกไว้ให้
+            opts, dflt = ids, ids.index(res["auto"])
+        else:                                         # ไม่ชัด -> ไม่เลือกให้ (กันกดใช้สกอร์ผิดคู่) · ผู้ใช้ต้องเลือกเอง
+            opts, dflt = [None] + ids, 0
+            st.caption(f"จับคู่อัตโนมัติไม่ได้ · มี {len(cs)} คู่ที่เตะเวลาใกล้กัน (เรียงจากชื่อคล้ายที่สุด) · เลือกคู่ที่ถูกเอง หรือกรอกสกอร์เอง")
+        mid = st.selectbox("คู่ใน API", opts, index=dflt, key=f"dlg_lssel_{rid}",
+                           format_func=lambda k: "— เลือกคู่ —" if k is None else
+                           ("⏰ " if bym[k].get("_dshift") else "") + LS.label(bym[k]))
+        if mid is None:
+            return
         m = bym[mid]
+        if m.get("_dshift"):
+            st.warning(f"⏰ คู่นี้ใน API เตะห่างจากเวลาที่บันทึกไว้ {m['_dshift']:+g} ชม. (เวลาเตะตอนวิเคราะห์น่าจะผิดวัน) "
+                       "· ตรวจชื่อทีมและลีกให้แน่ใจก่อนใช้สกอร์")
         if not LS.ht_ready(m):
             st.info(f"คู่นี้ใน API: {LS.STATUS_TH.get(m.get('status'), m.get('status'))} · ยังไม่มีสกอร์ให้ใช้")
             return

@@ -1550,10 +1550,12 @@ def closing_queue(history, now=None):
         pk = r.get("pick") or {}
         if str(pk.get("market", ""))[:2] not in ("HD", "OU"):
             continue
-        ko, mins = (r.get("features") or {}).get("kickoff_th"), None
+        import rank as _rank
+        ko_dt, mins = _rank.kickoff(r) if (r.get("features") or {}).get("kickoff_th") else None, None
+        ko = ko_dt.strftime("%Y-%m-%d %H:%M") if ko_dt else None
         if ko and now_:
             try:
-                mins = int((_th_dt(ko) - now_).total_seconds() // 60)
+                mins = int((ko_dt - now_).total_seconds() // 60)
             except Exception:  # noqa
                 mins = None
         out.append({"id": r["id"], "home": r["features"].get("home", ""), "away": r["features"].get("away", ""),
@@ -7077,8 +7079,14 @@ def kickoff_features(m):
     out = {"kickoff_th": ko, "hrs_to_ko": None}
     if ko:
         try:
+            import rank as _rank
             k = _dt_mod.datetime.strptime(ko, "%Y-%m-%d %H:%M")
             n = _dt_mod.datetime.strptime(now_th(), "%Y-%m-%d %H:%M")
+            k2 = _rank.day_fix(k, n)                   # วิเคราะห์ตอนดึก แต่ได้วันที่ช้าไป 1 วัน
+            if k2 != k:
+                k = k2
+                out["kickoff_th"] = k.strftime("%Y-%m-%d %H:%M")
+                out["kickoff_src"] = "dayfix"
             h = (k - n).total_seconds() / 3600
             out["hrs_to_ko"] = round(h, 1) if -3 <= h <= 72 else None
         except Exception:  # noqa
