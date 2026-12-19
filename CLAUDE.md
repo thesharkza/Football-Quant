@@ -37,6 +37,12 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
 
 - One key in Streamlit Secrets `THSCORE_API_KEY`: an api.isportsapi.com key (English names, tried first) or a thscore.info key (Thai names). Never commit keys.
 - `livescore.py` fetches FT/HT scores (settle dialog, FH tab). The API allows about 1 call per minute; calls are paced and cached.
+- Score matching fix (19 Dec 2026, owner reported NK Istra 1961 v NK Osijek getting another match's score):
+  - Croatian prefixes (nk/hnk/gnk/znk) are dropped when comparing names.
+  - Auto-pick by name also needs each team ≥ `LS_TEAM_MIN`.
+  - The settle dialog calls `candidates(wide=True)`: when nothing matches within ±4 h, it also looks ±1 day (up to 2 more calls) for a clear name match, marked `_dshift` and shown with a ⏰ warning. This catches a kickoff saved one day off at analysis.
+  - Without a confident match the dialog preselects nothing.
+  - A shared-word boost was tried and rejected: city words such as Dubai or Luanda caused false matches.
 - Call quota: the trial plan allows 200 calls/day (`livescore.CALLS`, `DAY_LIMIT`). Buttons stop at `MANUAL_STOP`; the background worker stops at `apiodds.BG_BUDGET`. Any new API use must go through `livescore._get_paced` so it is counted.
 - `apiodds.py` runs a background thread that stores pre-kickoff prices into `api_odds.json` (never history): one snapshot when a match is first matched (within 6 h of kickoff), then about 12, 7 and 2 minutes before kickoff. A simulated day with 51 matches used about 75 calls. `apply()` turns the last snapshot before kickoff into the closing price with `q.set_clv` when no CLV exists. If the API line is far from the analysis line (`mismatch`) or `clv_check` complains, it waits for the user to confirm in the CLV panel.
 - The server loads new code without restarting, so a running background thread keeps its old loop. Bump `apiodds.AO_VER` whenever you change the background loop or its timing; the old thread then exits.

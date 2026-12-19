@@ -22,7 +22,9 @@ from datetime import datetime, timedelta
 LS_URL = "https://www.thscore.info/football_th/schedule.aspx"
 KEY_NAME = "THSCORE_API_KEY"
 LS_WIN = 240                    # นาที: เวลาเตะของเรา (จากการค้นตอนวิเคราะห์) คลาดจริงได้ถึงหลายชั่วโมง -> ใช้ชื่อทีมตัดสิน
+LS_TEAM_MIN = 0.45              # เลือกอัตโนมัติด้วยชื่อ: ทั้งสองทีมต้องคล้ายอย่างน้อยเท่านี้ด้วย (19 ธ.ค. 2026 · กันทีมเดียวตรงแล้วจับผิดคู่)
 LS_NAME_OK = 0.45               # ชื่อทีม (เฉลี่ยเหย้า/เยือน) คล้ายกันอย่างน้อยเท่านี้ และต้องนำคู่ที่สองชัดเจน จึงเลือกให้อัตโนมัติ
+LS_WIDE_OK = 0.7                # ค้นวันข้างเคียง (เวลาเตะที่บันทึกไว้ผิดไป 1 วัน): ชื่อเฉลี่ยต้องคล้ายอย่างน้อยเท่านี้ และทั้งสองทีม ≥ LS_TEAM_MIN
 LS_DAY_SHIFT = 7                # ชั่วโมง: วันของตาราง = (เวลาเตะ - 7 ชม.) · คู่ 06:00-08:00 ดูวันข้างเคียงด้วย
 TTL_LIVE, TTL_OLD = 120, 24 * 3600
 LS_GAP = 62                     # วินาที: เว้นระยะระหว่างการดึง (ทดสอบ: ห่าง 7-54 วิ ถูกปฏิเสธ · ราว 1 นาทีผ่าน)
@@ -122,7 +124,7 @@ for ch, v in (("กขฃคฅฆ", "k"), ("ง", "n"), ("จฉชฌ", "c"), 
     for c in ch:
         _TH[c] = v
 _DROP_TH = ("เอฟซี", "เอสซี", "(ญ)", "สำรอง", "เยาวชน", "ยู", "ซีเอฟ", "เอเอฟซี")
-_DROP_EN = r"\b(fc|sc|cf|afc|ac|club|women|w|u\d+|ii|b|youth|reserves?|cd|ca|fk|sk|if|bk)\b"
+_DROP_EN = r"\b(fc|sc|cf|afc|ac|club|women|w|u\d+|ii|b|youth|reserves?|cd|ca|fk|sk|if|bk|nk|hnk|gnk|znk)\b"
 
 def sk_th(s):
     s = re.sub(r"\(.*?\)", " ", s)
@@ -154,9 +156,13 @@ def sim(en, th):
     return difflib.SequenceMatcher(None, a, b).ratio()
 
 
-def name_sim(rec, m):
+def team_sims(rec, m):
     f = rec.get("features") or {}
-    return (sim(f.get("home"), m.get("homeName")) + sim(f.get("away"), m.get("awayName"))) / 2
+    return sim(f.get("home"), m.get("homeName")), sim(f.get("away"), m.get("awayName"))
+
+
+def name_sim(rec, m):
+    return sum(team_sims(rec, m)) / 2
 
 
 def kick(m):
@@ -230,14 +236,17 @@ def _rank(rec, pool, ko, tmap, f, ls, sc):
     auto = None
     if out:
         top, m0, nm0 = out[0]
-        strong = nm0 >= LS_NAME_OK or ls.get("mid") == m0["matchId"] or tmap.get(f.get("home")) == m0.get("homeId")
+        strong = ((nm0 >= LS_NAME_OK and min(team_sims(rec, m0)) >= LS_TEAM_MIN) or ls.get("mid") == m0["matchId"]
+                  or tmap.get(f.get("home")) == m0.get("homeId"))
         if strong and top >= 1.5 and (len(out) == 1 or (out[1][0] <= top - 1.0 and out[1][2] <= nm0 - 0.08)):
             auto = m0
     return out, auto
 
 
-def candidates(rec, key, tmap=None, history=None, ttl=None):
-    """คู่ใน API ที่น่าจะเป็นคู่นี้ เรียงจากน่าจะใช่ที่สุด -> (รายการ [(คะแนน, คู่)], คู่ที่เลือกให้อัตโนมัติ | None)"""
+def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
+    """คู่ใน API ที่น่าจะเป็นคู่นี้ เรียงจากน่าจะใช่ที่สุด -> (รายการ [(คะแนน, คู่)], คู่ที่เลือกให้อัตโนมัติ | None)
+    wide=True (ปุ่มดึงสกอร์ · 19 ธ.ค. 2026): ช่วงเวลาปกติหาไม่เจอ -> ค้นคู่ที่เตะห่างราว 1 วัน (±LS_WIN) ที่ชื่อตรงชัด
+    (เวลาเตะที่บันทึกตอนวิเคราะห์ผิดไป 1 วัน) · คู่ที่เจอแบบนี้มี "_dshift" = ชั่วโมงที่ต่าง · ใช้โควตาเพิ่มได้ถึง 2 ครั้ง"""
     import rank
     ko = rank.kickoff(rec)
     if ko is None:
@@ -257,6 +266,28 @@ def candidates(rec, key, tmap=None, history=None, ttl=None):
         if auto is not None:
             break
     out = [(s_, m_) for s_, m_, _ in out]
+    if wide and auto is None:
+        far = []
+        for sh in (-24, 24):
+            k2 = ko + timedelta(hours=sh)
+            for d in days_for(k2):
+                try:
+                    rows = fetch_day(d, key, ttl)
+                except LSError:
+                    continue
+                for m in rows:
+                    k = kick(m)
+                    if (k and abs((k - k2).total_seconds()) <= LS_WIN * 60 and m["matchId"] not in pool
+                            and m.get("status") not in (-10, -14)):
+                        ts = team_sims(rec, m)
+                        if sum(ts) / 2 >= LS_WIDE_OK and min(ts) >= LS_TEAM_MIN:
+                            far.append((round(sum(ts) / 2, 3), dict(m, _dshift=round((k - ko).total_seconds() / 3600, 1))))
+        far = list({m["matchId"]: (s_, m) for s_, m in sorted(far, key=lambda x: x[0])}.values())
+        far.sort(key=lambda x: -x[0])
+        if far:
+            if len(far) == 1 or far[1][0] <= far[0][0] - 0.1:
+                auto = far[0][1]
+            out = far + out
     return out, auto
 
 
