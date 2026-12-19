@@ -1,0 +1,179 @@
+"""ระบบที่ผ่านเกณฑ์ + โหมดไม้กระดาษ (เริ่ม 19 ธ.ค. 2026 · ผู้ใช้สั่ง "ทำตามนี้เลย")
+ที่มา: ไม้ของระบบวิเคราะห์ทุกตัวยังไม่ชนะราคาปิด (ระบบหลัก 857 ไม้ CLV ที่ราคาดีสุด −0.85% z −4.1)
+-> ทุกระบบเป็น "ไม้กระดาษ" (เก็บข้อมูลต่อ ไม่แนะนำลงเงินจริง) จนกว่าจะมีระบบผ่านเกณฑ์ที่เขียนไว้ล่วงหน้า
+
+เกณฑ์ (เขียนไว้ก่อนเริ่มนับ 19 ธ.ค. 2026 ห้ามขยับ):
+- ระบบวิเคราะห์ที่ยังไม่มีเกณฑ์ของตัวเอง (ทุกระบบในบทสรุป + ระบบหลักจากข้อมูล API): นับไปข้างหน้าตั้งแต่ GATE_FROM
+  เฉพาะไม้ที่วัด CLV ที่ราคาดีสุดได้ (clv_best ของตลาด/ฝั่งเดียวกับระบบ) · ผ่านเมื่อครบ GATE_NEED ไม้ และ CLV เฉลี่ย ≥ GATE_CLV และ z ≥ GATE_Z
+  ครบแล้วไม่ถึง = ไม่ผ่าน · ตัวเลขย้อนหลังทั้งหมดแสดงไว้ดูประกอบ ไม่ใช้ตัดสิน
+- ระบบที่มีเกณฑ์ของตัวเองอยู่แล้ว ใช้เกณฑ์เดิม: บทสรุป (verdict.stats), AI (askai.stats), ④ ⑤ ⑦ (CLV ≥ +1.0% z ≥ 2 ตามจำนวนของแต่ละอัน)
+- ไม่มีระบบไหนผ่าน -> โหมดไม้กระดาษ (ป้ายเตือนบนบทสรุปทุกใบ) · มีระบบผ่าน -> บอกว่าระบบไหนผ่าน ให้ใช้ไม้ของระบบนั้น"""
+
+import math
+import statistics as _st
+
+import football_quant_v58 as q
+
+GATE_VER = 1
+GATE_FROM = "2026-12-19 00:00"
+GATE_NEED = 60
+GATE_CLV = 0.010
+GATE_Z = 2.0
+SKIP_SRC = ("AI วิเคราะห์",)          # มีแถวของตัวเอง (เกณฑ์ askai)
+STATE = globals().get("STATE") or {}   # app ตั้งค่าทุกครั้งที่รันหน้า: {"passed": [...], "n_sys": int}
+
+
+def _calc(xs):
+    n = len(xs)
+    if not n:
+        return 0, None, None
+    m = sum(xs) / n
+    sd = _st.pstdev(xs) if n > 1 else 0
+    return n, m, (m / (sd / math.sqrt(n)) if sd else None)
+
+
+def clv_best(r, m):
+    """CLV ที่ราคาดีสุดของไม้ m ในระเบียนนี้ (ตลาด/ฝั่งเดียวกับที่มีราคาปิด) หรือ None"""
+    if not m:
+        return None
+    pm = (r.get("pick") or {}).get("market")
+    c = None
+    if m == pm:
+        c = r.get("clv") or {}
+        if q.clv_suspect(r):
+            return None
+    else:
+        a = r.get("clv_alt") or {}
+        if a.get("m") == m:
+            c = a
+    if not c or c.get("clv") is None:
+        return None
+    v = c.get("clv_best", c.get("clv"))
+    return float(v) if v is not None else None
+
+
+def _status(n, mean, z):
+    if n < GATE_NEED:
+        return "wait"
+    return "pass" if (mean is not None and mean >= GATE_CLV and z is not None and z >= GATE_Z) else "fail"
+
+
+def _sys_calc(history):
+    """ระบบวิเคราะห์ทุกตัวในบทสรุป + ระบบหลักจากข้อมูล API -> {ชื่อ: {"fwd": [...], "all": [...]}}"""
+    import verdict as V
+    out = {}
+    for r in history:
+        if r.get("status") not in ("pending", "settled") or not (r.get("clv") or r.get("clv_alt")):
+            continue
+        fwd = str(r.get("created") or "") >= GATE_FROM
+        try:
+            d = V.decide(r)
+        except Exception:  # noqa
+            continue
+        seen = set()
+        for s in d.get("sources") or []:
+            nm = s.get("name")
+            if not nm or nm in seen or nm in SKIP_SRC or not s.get("m"):
+                continue
+            seen.add(nm)
+            v = clv_best(r, s["m"])
+            if v is None:
+                continue
+            a = out.setdefault(nm, {"fwd": [], "all": []})
+            a["all"].append(v)
+            if fwd:
+                a["fwd"].append(v)
+        if r.get("src") == "api" and not (r.get("pick") or {}).get("skip"):
+            v = clv_best(r, (r.get("pick") or {}).get("market"))
+            if v is not None:
+                a = out.setdefault("ระบบหลัก · วิเคราะห์จาก API", {"fwd": [], "all": []})
+                a["all"].append(v)
+                if fwd:
+                    a["fwd"].append(v)
+    return out
+
+
+def systems(history):
+    return q._hist_memo("gate_sys", history, lambda: _sys_calc(history), (GATE_VER, 1))
+
+
+def table(history, state):
+    """-> [{"name", "kind", "crit", "n", "need", "mean", "z", "status", "ref"}] เรียงผ่าน > รอ > ไม่ผ่าน"""
+    rows = []
+    for nm, a in systems(history).items():
+        n, m, z = _calc(a["fwd"])
+        na, ma, za = _calc(a["all"])
+        rows.append({"name": nm, "kind": "ระบบวิเคราะห์", "crit": f"≥{GATE_NEED} ไม้ · CLV ราคาดีสุด ≥ {GATE_CLV:+.1%} · z ≥ {GATE_Z:g}",
+                     "n": n, "need": GATE_NEED, "mean": m, "z": z, "status": _status(n, m, z),
+                     "ref": f"ย้อนหลัง {na} ไม้ · {ma:+.2%} · z {za:+.1f}" if na and ma is not None and za is not None else
+                            (f"ย้อนหลัง {na} ไม้" if na else "")})
+    try:                                               # บทสรุป: เกณฑ์เดิมของ verdict.py
+        import verdict as V
+        vs = V.stats(history)
+        F, cf = vs["fwd"], vs["clv_fwd"]
+        rows.append({"name": "📌 บทสรุป (เกณฑ์ของตัวเอง)", "kind": "ระบบวิเคราะห์",
+                     "crit": f"≥{V.VERD_NEED} ไม้ · กำไร > 0 · CLV > 0", "n": F["n"], "need": V.VERD_NEED, "mean": cf[1], "z": None,
+                     "status": {"pending": "wait"}.get(vs["verdict"], vs["verdict"]),
+                     "ref": f'กำไร {F["profit"]:+.1f} หน่วย' + (f" · CLV {cf[0]} ไม้" if cf[0] else "")})
+    except Exception:  # noqa
+        pass
+    try:                                               # AI: เกณฑ์เดิมของ askai.py
+        import askai as AI
+        s = AI.stats(history)
+        S, c = s["own"], s["clv"]
+        rows.append({"name": "🤖 AI วิเคราะห์ (ไม้ที่ AI แทง)", "kind": "ระบบวิเคราะห์", "crit": f"≥{AI.AI_NEED} ไม้ · กำไร > 0 · CLV > 0",
+                     "n": S["n"], "need": AI.AI_NEED, "mean": c[1], "z": None,
+                     "status": "pass" if s["pass"] else ("wait" if S["n"] < AI.AI_NEED else "fail"),
+                     "ref": f'กำไร {S["profit"]:+.1f} หน่วย · รอผล {s["pending"]}'})
+    except Exception:  # noqa
+        pass
+    api = []
+    try:
+        import apiscan as SC
+        r = SC.stats(state.get("api_scan") or [])
+        api.append(("④ ราคาหลุดทั้งตลาด (API)", SC.AS_NEED, r))
+    except Exception:  # noqa
+        pass
+    try:
+        import apimove as MV
+        r = MV.stats(state.get("api_move") or [])
+        api.append(("⑤ ตามราคาขยับแรง (API)", MV.MV_NEED, r))
+    except Exception:  # noqa
+        pass
+    try:
+        import apiflow as FL
+        r = FL.stats(state.get("api_flow") or [])
+        api.append(("⑦ ราคาไหล · แฮนดิแคป (API)", FL.FL_NEED, r["hdp"]))
+        api.append(("⑦ ราคาไหล · สูง/ต่ำ (API)", FL.FL_NEED, r["ou"]))
+    except Exception:  # noqa
+        pass
+    for nm, need, r in api:
+        v = r.get("verdict") or ""
+        stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
+        rows.append({"name": nm, "kind": "ราคาจาก API", "crit": f"≥{need} ไม้ · CLV ≥ +1.0% · z ≥ 2", "n": r.get("n") or 0, "need": need,
+                     "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": ""})
+    order = {"pass": 0, "wait": 1, "fail": 2}
+    rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
+    return rows
+
+
+def refresh(history, state):
+    """คำนวณสถานะไม้กระดาษ (app เรียกทุกครั้งที่รันหน้า · คำนวณจริงเมื่อประวัติเปลี่ยน) -> STATE"""
+    rows = table(history, state)
+    STATE.clear()
+    STATE.update(passed=[x["name"] for x in rows if x["status"] == "pass"], n_sys=len(rows),
+                 n_fail=sum(1 for x in rows if x["status"] == "fail"))
+    return rows
+
+
+def paper_note():
+    """ข้อความเตือนบนบทสรุป -> (ข้อความ, ระดับ) · ยังไม่เคยคำนวณ -> None"""
+    if not STATE:
+        return None
+    if not STATE.get("passed"):
+        return ("🧻 โหมดไม้กระดาษ: ยังไม่มีระบบไหนผ่านเกณฑ์ราคาปิด (CLV) · บันทึกเก็บข้อมูลได้ตามปกติ แต่ไม่แนะนำลงเงินจริง "
+                "· ดูหน้า “ระบบที่ผ่านเกณฑ์” ในแท็บสถิติ", "paper")
+    return ("✅ ระบบที่ผ่านเกณฑ์: " + ", ".join(STATE["passed"]) + " · ใช้ไม้ของระบบนี้ ระบบอื่นยังเป็นไม้กระดาษ", "live")
+
+
+_LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

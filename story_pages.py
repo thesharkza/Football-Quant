@@ -1663,11 +1663,21 @@ def _verdict_html(rec, vst=None, bias=None):
               + (f' · {F["profit"]:+.1f} หน่วย' if F["n"] else "")
               + (f' · CLV {cf[1] * 100:+.2f}% ({cf[0]})' if cf[0] else "")
               + f' · ย้อนหลัง {vst["walk"]["n"]} ไม้ {vst["walk"]["profit"]:+.1f} (ดูดีเกินจริง)</div>')
+    pp = ""
+    try:                                             # โหมดไม้กระดาษ (gate.py · 19 ธ.ค. 2026): ยังไม่มีระบบผ่านเกณฑ์ราคาปิด
+        import gate as _G
+        pn = _G.paper_note()
+        if pn and d["act"] != "skip":
+            pc = "#f5b942" if pn[1] == "paper" else "#3ddc97"
+            pp = (f'<div style="margin:2px 0 8px;padding:6px 10px;border-radius:8px;border:1px dashed {pc};color:{pc}" '
+                  f'class="s-xs">{e(pn[0])}</div>')
+    except Exception:  # noqa
+        pp = ""
     return (f'<div style="margin:4px 0 12px;padding:12px 14px;border-radius:12px;border:1.5px solid {col};'
             f'text-align:left;font-size:.9rem;line-height:1.65">'
             f'<div style="font-size:.78rem;letter-spacing:.04em;opacity:.8">📌 บทสรุป (รวมทุกระบบและคำเตือนของคู่นี้)</div>'
             f'<div style="font-size:1.15rem;font-weight:800;margin:2px 0 6px"><span style="color:{col}">{act}</span>'
-            f'{" · " + what if what else ""}</div>{body}{cmp_}{fw}</div>')
+            f'{" · " + what if what else ""}</div>{pp}{body}{cmp_}{fw}</div>')
 
 
 def review_card(rec):
