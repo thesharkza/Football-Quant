@@ -102,7 +102,7 @@ def view(rec, par=None):
 
 def due(rec):
     return (rec.get("api_ana") and not rec.get("api_par") and str(rec.get("created") or "") >= PAR_FROM
-            and rec.get("status") == "pending")
+            and rec.get("status") == "pending" and rec.get("src") != "api")      # วิเคราะห์จาก API อยู่แล้ว ไม่ต้องทำคู่ขนาน
 
 
 def run_due(store):
@@ -178,7 +178,7 @@ def pairs(history):
     out = []
     for r in history:
         par = r.get("api_par") or {}
-        if not par.get("vd") or par.get("err") or str(r.get("created") or "") < PAR_FROM:
+        if not par.get("vd") or par.get("err") or str(r.get("created") or "") < PAR_FROM or r.get("src") == "api":
             continue
         if r.get("status") != "settled" or not r.get("score"):
             continue

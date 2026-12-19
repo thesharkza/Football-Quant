@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apiauto", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1256,6 +1256,15 @@ if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
 try:                                                # ราคาเปิด/ปิดจาก iSportsAPI (apiodds.py · 19 ธ.ค. 2026)
     import apiodds as _AO
     _AO.ensure(DATA_DIR, _ls_key())                  # เธรดเบื้องหลังเก็บราคาก่อนเตะ (ครั้งเดียวต่อเซิร์ฟเวอร์)
+    if IS_ADMIN:                                     # วิเคราะห์อัตโนมัติจาก API (apiauto.py · 19 ธ.ค. 2026): เธรด + คิวกันรีบูต
+        try:
+            import apiauto as _AA
+            _AA.ensure(DATA_DIR, _ls_key(), get_opts())
+            _AA.restore(page_store().state, DATA_DIR)
+            if _AA.mirror(page_store().state, DATA_DIR):
+                page_store().save()
+        except Exception:  # noqa
+            pass
     if IS_ADMIN:
         _ao_n = _AO.apply(page_store())               # คู่ที่เตะไปแล้ว -> ราคาชุดสุดท้ายก่อนเตะ = ราคาปิด -> บันทึก CLV
         if _ao_n:
@@ -1309,9 +1318,102 @@ def risk_banner(store_):
     return rk
 
 
+_AA_ST = {"wait": "⏳ รอ", "run": "🔄 กำลังวิเคราะห์", "done": "✅ เสร็จ", "err": "⚠️ มีปัญหา (จะลองใหม่)", "late": "⏰ ไม่ทัน"}
+
+
+def api_auto_panel():
+    """วิเคราะห์อัตโนมัติจาก API: เลือกคู่จากตารางแข่ง -> ระบบวิเคราะห์ให้เอง 1-3 ชม.ก่อนเตะ (ไม่ต้องส่งรูป)"""
+    from datetime import timedelta
+    import apiauto as AA
+    import livescore as LS
+    key = _ls_key()
+    st.markdown("#### ⚡ วิเคราะห์จาก API · ไม่ต้องส่งรูป")
+    if not key:
+        st.info("ยังไม่ได้ตั้งค่า THSCORE_API_KEY ใน Secrets")
+        return
+    now = AA._now()
+    d = AA.load(DATA_DIR)
+    qq = sorted(d["q"].values(), key=lambda x: (x.get("ko") or "", x.get("home") or ""))
+    act = [x for x in qq if x.get("st") in ("wait", "run", "err")]
+    st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[0] // 60}–{AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
+               f"(ติ๊กช้า: วิเคราะห์ทันทีจนถึง {AA.AA_LATE} นาทีก่อนเตะ) · ราคาทุกเจ้า ฟอร์ม H2H อันดับ จาก API · บริบท/ข่าวทีมค้นด้วย Gemini · "
+               f"ไม่เกิน {AA.AA_DAY_MAX} คู่ต่อวัน · ไม้ที่ได้ไปอยู่ในแท็บบันทึกผลเหมือนไม้ที่ส่งรูป · "
+               f"API วันนี้ใช้ไป {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · เธรด: {AA.STATUS.get('state')}"
+               + (f" ({AA.STATUS['err']})" if AA.STATUS.get("err") else ""))
+    if qq:
+        rows = []
+        for x in qq[-80:]:
+            ko = AA._pt(x.get("ko"))
+            stt = _AA_ST.get(x.get("st"), x.get("st") or "")
+            if x.get("st") == "wait" and ko:
+                stt += f" · วิเคราะห์ราว {max(ko - timedelta(minutes=AA.AA_WIN[1]), now).strftime('%H:%M')}"
+            if x.get("st") in ("err", "late") and x.get("err"):
+                stt += f" · {x['err']}"
+            rows.append([(x.get("ko") or "")[5:16], f'{x.get("home", "")} v {x.get("away", "")}', x.get("lg", ""), stt])
+        n_ = {k: sum(1 for x in qq if x.get("st") == k) for k in _AA_ST}
+        st.markdown("**คิว** · " + " · ".join(f"{_AA_ST[k]} {v}" for k, v in n_.items() if v))
+        st.markdown(html_table(["เตะ", "คู่", "ลีก", "สถานะ"], rows), unsafe_allow_html=True)
+        rm = [x for x in act if x.get("st") in ("wait", "err")]
+        if rm:
+            c1, c2 = st.columns([3, 1])
+            sel = c1.multiselect("เอาออกจากคิว", [x["mid"] for x in rm], key="aa_rm",
+                                 format_func=lambda m_: next((f'{x["ko"][11:16]} {x["home"]} v {x["away"]}' for x in rm if x["mid"] == m_), m_))
+            if c2.button("เอาออก", key="aa_rm_go", disabled=not sel):
+                for m_ in sel:
+                    AA.remove(DATA_DIR, m_)
+                if AA.mirror(page_store().state, DATA_DIR):
+                    page_store().save()
+                st.rerun()
+    with st.expander("➕ เลือกคู่ให้วิเคราะห์อัตโนมัติ", expanded=not act):
+        if st.button(f"โหลดรายการคู่ที่จะเตะใน {AA.AA_LIST_H} ชม.", key="aa_load"):
+            try:
+                ss["aa_list"] = AA.choices(key, now)
+            except LS.LSError as e_:
+                st.error(f"ดึงตารางแข่งไม่ได้: {e_}")
+        lst, snap_at = ss.get("aa_list") or ([], None)
+        if not lst:
+            st.caption("กดปุ่มด้านบนเพื่อโหลดตารางแข่ง (ใช้ตารางที่ระบบดึงไว้แล้ว ส่วนใหญ่ไม่ใช้โควตาเพิ่ม)")
+            return
+        inq = set(d["q"])
+        lst = [x for x in lst if x["mid"] not in inq and (AA._pt(x["ko"]) or now) > now + timedelta(minutes=AA.AA_LATE)]
+        f1, f2, f3 = st.columns([2, 2, 1])
+        txt = f1.text_input("ค้นชื่อทีม/ลีก", key="aa_txt").strip().lower()
+        lgs = sorted({x["lg"] for x in lst})
+        lsel = f2.multiselect("ลีก", lgs, key="aa_lg")
+        has_snap = any(x.get("nb") is not None for x in lst)
+        only = f3.toggle(f"มีราคา ≥{AA.AA_MIN_BOOKS} เจ้า", value=has_snap, key="aa_only", disabled=not has_snap)
+        view = [x for x in lst if (not txt or txt in f'{x["home"]} {x["away"]} {x["lg"]}'.lower())
+                and (not lsel or x["lg"] in lsel) and (not only or (x.get("nb") or 0) >= AA.AA_MIN_BOOKS)]
+        st.caption(f"{len(view)} คู่ (จาก {len(lst)})" + (f" · จำนวนเจ้าจากราคาชุด {snap_at.strftime('%H:%M')}" if snap_at else
+                                                       " · ยังไม่มีราคาชุดล่าสุดในหน่วยความจำ (ไม่กรองจำนวนเจ้า)"))
+        if not view:
+            return
+        import pandas as pd
+        df = pd.DataFrame([{"เลือก": False, "เตะ": x["ko"][5:16], "ลีก": x["lg"], "เจ้าบ้าน": x["home"], "ทีมเยือน": x["away"],
+                            "อันดับ": f'{x.get("hr") or "-"}/{x.get("ar") or "-"}', "เจ้า": x.get("nb"), "_mid": x["mid"]} for x in view[:400]]).set_index("_mid")
+        ed = st.data_editor(df, key="aa_ed", hide_index=True, column_order=["เลือก", "เตะ", "ลีก", "เจ้าบ้าน", "ทีมเยือน", "อันดับ", "เจ้า"],
+                            disabled=["เตะ", "ลีก", "เจ้าบ้าน", "ทีมเยือน", "อันดับ", "เจ้า"], height=min(420, 38 + 35 * len(df)))
+        pick = {str(i) for i in ed.index[ed["เลือก"].fillna(False).astype(bool)]} if len(ed) else set()
+        if st.button(f"เพิ่ม {len(pick)} คู่เข้าคิว", type="primary", key="aa_add", disabled=not pick):
+            n_add, over = AA.add(DATA_DIR, [x for x in view if x["mid"] in pick], now)
+            if AA.mirror(page_store().state, DATA_DIR):
+                page_store().save()
+            ss["aa_msg"] = f"เพิ่มเข้าคิว {n_add} คู่" + (f" · เกินเพดาน {AA.AA_DAY_MAX} คู่/วัน {len(over)} คู่: " + ", ".join(over[:5]) if over else "")
+            ss.pop("aa_ed", None)
+            st.rerun()
+    if ss.get("aa_msg"):
+        st.success(ss.pop("aa_msg"))
+
+
 with tab1:
     if _tab_open(tab1):
         risk_banner(page_store())
+        if IS_ADMIN:
+            try:
+                api_auto_panel()
+            except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
+                st.warning(f"ส่วนวิเคราะห์จาก API มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+            st.markdown("#### 🖼️ หรือส่งรูปแบบเดิม")
         ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
         files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
                                  type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
