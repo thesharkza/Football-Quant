@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 9                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 10                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -222,6 +222,12 @@ def cycle(data_dir, key, now=None):
         db = load(data_dir)
     pend = {r["id"]: r for r in hist if isinstance(r, dict) and r.get("status") == "pending"}
     day = now.strftime("%Y-%m-%d")
+    LS.use_key(key)
+    fp = LS.key_fp(key)
+    if db.get("key_fp") and db["key_fp"] != fp:       # เปลี่ยน key -> ตัวนับที่บันทึกไว้เป็นของ key เก่า
+        db["calls"], db["calls_by"] = {}, {}
+        LS.CALLS[day], LS.CALLS_BY[day] = 0, {}
+    db["key_fp"] = fp
     LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))   # จำนวนครั้งที่เรียกไปแล้ว (ข้ามการรีสตาร์ต)
     by0 = (db.get("calls_by") or {}).get(day) or {}
     by = LS.CALLS_BY.setdefault(day, {})
@@ -333,7 +339,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "miss", "scan", "move", "flow"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "key_fp", "miss", "scan", "move", "flow"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -367,6 +373,11 @@ def ensure(data_dir, key):
     if not key:
         return
     STATUS["_key"] = key
+    try:
+        import livescore as LS
+        LS.use_key(key)                                # เปลี่ยน key -> ล้างตัวนับ/สถานะโควตาของ key เก่าทันที
+    except Exception:  # noqa
+        pass
     name = f"{_THREAD_NAME}-{AO_VER}"
     if any(t.name == name and t.is_alive() for t in threading.enumerate()):
         return

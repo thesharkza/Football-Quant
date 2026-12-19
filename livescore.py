@@ -11,6 +11,7 @@
   สกอร์ครึ่งแรกตรงกับที่กรอกเอง ยกเว้น Al-Jandal (ผู้ใช้กรอกผิด) · ถ้ายังไม่มีสกอร์จบ: อัตโนมัติ 84/98 ผิด 0
 · API ยอมให้ดึงราว 1 ครั้ง/นาที -> เว้นระยะเอง (LS_GAP) และเก็บผลรายวันไว้ในหน่วยความจำ"""
 import difflib
+import hashlib
 import json
 import re
 import unicodedata
@@ -43,6 +44,7 @@ CALLS_BY = globals().get("CALLS_BY", {})  # วันที่ -> {ประเ�
 _FAIL = globals().get("_FAIL", {})        # วันที่ของตาราง -> เวลาที่ดึงไม่สำเร็จ (ไม่ลองซ้ำทุกนาที)
 _OUT = globals().get("_OUT", {})          # {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
 LS_OUT_WAIT = 3600                        # วินาที: API แจ้งโควตาหมด -> หยุดทุกการเรียกเท่านี้ แล้วลองครั้งเดียว (ไม่รู้ว่า API ขึ้นวันใหม่กี่โมงไทย)
+KEY_FP = globals().get("KEY_FP", [None])   # ลายนิ้วมือของ key ที่ใช้อยู่ (ไม่เก็บ key) · เปลี่ยน key -> ล้างตัวนับ/สถานะโควตาของ key เก่า
 LS_FAIL_TTL = 600                         # วินาที: ตารางวันที่ดึงไม่สำเร็จ รอเท่านี้ก่อนลองใหม่
 MANUAL_STOP = 195                       # ปุ่มกดเองหยุดที่นี่ (เผื่อคลาดเคลื่อน) · งานเบื้องหลังหยุดก่อนที่ apiodds.BG_BUDGET
 
@@ -57,6 +59,28 @@ class LSError(Exception):
 
 def _now():
     return datetime.utcnow() + timedelta(hours=7)
+
+
+def key_fp(key):
+    return hashlib.sha256(str(key or "").encode()).hexdigest()[:10] if key else None
+
+
+def use_key(key):
+    """เรียกทุกครั้งก่อนใช้ key · ถ้าเปลี่ยนจาก key เดิม -> ล้างตัวนับวันนี้ สถานะโควตาหมด และแคชความล้มเหลวของ key เก่า
+    (19 ธ.ค. 2026 เจ้าของเปลี่ยน key ใหม่ · ถ้า key ใหม่ยังโควตาหมด API จะตอบเองในครั้งแรกแล้วหยุดตาม quota_out) -> True ถ้าเปลี่ยน"""
+    fp = key_fp(key)
+    if not fp or fp == KEY_FP[0]:
+        return False
+    old, KEY_FP[0] = KEY_FP[0], fp
+    if old is None:
+        return False
+    d_ = _now().strftime("%Y-%m-%d")
+    CALLS[d_] = 0
+    CALLS_BY[d_] = {}
+    _OUT.clear()
+    _FAIL.clear()
+    _SRC.clear()
+    return True
 
 
 def _kind(label):
