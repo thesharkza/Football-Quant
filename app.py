@@ -891,7 +891,7 @@ def _fl_row(f):
     if f.get("w_open") is not None and f.get("w_now") is not None:
         wv = f'{f["w_open"]:.2f} → {f["w_now"]:.2f}'
     return {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
-            "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv, "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")),
+            "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv, "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")) + ("" if FL.counted(f) or f.get("at", "") < FL.FL_FROM else " (กฎแฮนดิแคปรุ่นเก่า ไม่นับ)"),
             "แทง": bet, "ราคา": f'{f["w"]:.2f} {AO.book_label(f["book"])}' if f.get("w") is not None else "-",
             "ราคาปิด": ("" if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
                                          ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else ""))),
@@ -942,7 +942,7 @@ def api_flow_section(r_fl):
     import pandas as pd
     with st.expander(f"⑦ ทฤษฎีราคาไหล · {r_fl['verdict']}"):
         st.caption(f"ทฤษฎีของคุณ (19 ธ.ค. 2026) ทดสอบทุกคู่ใน API ตั้งแต่ {FL.FL_FROM[:10]} · ตัดสินที่รอบดึงราคา {FL.FL_DEC[0]}–{FL.FL_DEC[1]} นาทีก่อนเตะ "
-                   f"· สูง/ต่ำ: ฝั่งหลัก = สูง · แฮนดิแคป: ฝั่งหลัก = ทีมต่อตอนเปิด (ไหลขึ้น = ต่อมากขึ้น) · ไหลลงเรื่อย ๆ = ไม่เคยเด้งกลับ "
+                   f"· สูง/ต่ำ: ฝั่งหลัก = สูง · แฮนดิแคป (กฎรุ่น 2 ของคุณ): ต่อมากขึ้น + น้ำทีมต่อต่ำกว่าเปิด หรือไม่เกิน {FL.FL_HDP_WMAX:.2f} → ทีมต่อ · ต่อน้อยลงเรื่อย ๆ → ทีมรอง · ไหลลงเรื่อย ๆ = ไม่เคยเด้งกลับ "
                    f"และยังไหลต่อเทียบราว 3 ชม. ก่อน · แทงที่ราคาดีที่สุดในเรตนั้น วัดกับราคายุติธรรมตอนปิด (≤ {FL.FL_CLOSE_MAX} นาทีก่อนเตะ) "
                    f"· ตัดสินแยกแต่ละตลาดเมื่อครบ {FL.FL_NEED} ไม้ที่ราคาปิดเรตเดิม")
         f_ = lambda x: "—" if x is None else f"{x:+.2%}"
