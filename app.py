@@ -1177,7 +1177,7 @@ def _askai_model():
 
 
 def ai_panel(store_, rec, key):
-    """🤖 AI วิเคราะห์ (askai.py · 17 ธ.ค. 2026): คู่ที่บทสรุปบอกแทง -> Gemini ค้นข้อมูล + ตัดสินไม้ ครั้งเดียวต่อคู่ ก่อนเตะ
+    """🤖 AI วิเคราะห์ (askai.py · 17 ธ.ค. 2026): คู่ที่บทสรุปบอกแทง/ตรวจราคาก่อนแทง -> Gemini ค้นข้อมูล + ตัดสินไม้ ครั้งเดียวต่อคู่ ก่อนเตะ
     ดูเทียบในบทสรุป ไม่เปลี่ยนคำตอบ · เฉพาะผู้ดูแล (ใช้โควตา Gemini)"""
     if not IS_ADMIN or not rec or not rec.get("id"):
         return
@@ -1188,8 +1188,8 @@ def ai_panel(store_, rec, key):
         return
     a = rec.get("ai") or {}
     d, why = _A.eligible(rec)
-    if not a.get("act") and (d is None or d.get("act") != "bet"):
-        return                                      # บทสรุปไม่ได้บอกแทง -> ไม่มีปุ่ม
+    if not a.get("act") and (d is None or d.get("act") not in _A.AI_ACTS):
+        return                                      # บทสรุปไม่ได้บอกแทง/ตรวจราคา -> ไม่มีปุ่ม
     in_hist = any(r.get("id") == rec["id"] for r in store_.history)
     with st.container(border=True):
         st.markdown("**🤖 AI วิเคราะห์** · ค้นข้อมูลเพิ่ม + ตัดสินไม้ (ดูเทียบ ไม่เปลี่ยนบทสรุป)")
