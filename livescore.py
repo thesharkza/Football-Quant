@@ -38,19 +38,74 @@ _CACHE = globals().get("_CACHE", {})   # date -> (เวลาดึง, [คู
 _SRC = globals().get("_SRC", {})       # key -> "isp" / "ths" (โฮสต์ที่ key นี้ใช้ได้)
 ISP_SCHEDULE = "https://api.isportsapi.com/sport/football/schedule"
 _LAST = globals().get("_LAST", [0.0])  # เวลาที่ดึงครั้งล่าสุด (ใช้ร่วมกับ apiodds)
-CALLS = globals().get("CALLS", {})      # วันที่ (เวลาไทย) -> จำนวนครั้งที่เรียก API · แพ็กเกจทดลอง 200 ครั้ง/วัน
+CALLS = globals().get("CALLS", {})      # วันที่ (เวลาไทย) -> จำนวนครั้งที่เรียก API รวมทุก key (ไว้แสดง)
 DAY_LIMIT = 200
 CALLS_BY = globals().get("CALLS_BY", {})  # วันที่ -> {ประเภท: จำนวน} ไว้ดูว่าโควตาหมดไปกับอะไร (19 ธ.ค. 2026: โควตาหมดก่อนบ่ายสอง)
 _FAIL = globals().get("_FAIL", {})        # วันที่ของตาราง -> เวลาที่ดึงไม่สำเร็จ (ไม่ลองซ้ำทุกนาที)
-_OUT = globals().get("_OUT", {})          # {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
-LS_OUT_WAIT = 3600                        # วินาที: API แจ้งโควตาหมด -> หยุดทุกการเรียกเท่านี้ แล้วลองครั้งเดียว (ไม่รู้ว่า API ขึ้นวันใหม่กี่โมงไทย)
-KEY_FP = globals().get("KEY_FP", [None])   # ลายนิ้วมือของ key ที่ใช้อยู่ (ไม่เก็บ key) · เปลี่ยน key -> ล้างตัวนับ/สถานะโควตาของ key เก่า
+LS_OUT_WAIT = 3600                        # วินาที: API แจ้งโควตาหมด -> หยุดใช้ key นั้นเท่านี้ แล้วลองครั้งเดียว (ไม่รู้ว่า API ขึ้นวันใหม่กี่โมงไทย)
 LS_FAIL_TTL = 600                         # วินาที: ตารางวันที่ดึงไม่สำเร็จ รอเท่านี้ก่อนลองใหม่
 MANUAL_STOP = 195                       # ปุ่มกดเองหยุดที่นี่ (เผื่อคลาดเคลื่อน) · งานเบื้องหลังหยุดก่อนที่ apiodds.BG_BUDGET
+# หลาย key (19 ธ.ค. 2026 เจ้าของขอ): THSCORE_API_KEY (หลัก) + THSCORE_API_KEY_2 (สำรอง) · นับแยกต่อ key (ลายนิ้วมือ SHA-256 ไม่เก็บ key)
+# key ที่ใช้อยู่ใช้ไปถึง SWITCH_AT หรือ API ตอบว่าโควตาหมด -> สลับไป key ถัดไปเอง · key สุดท้ายใช้เพดานเดิม (BG_BUDGET/MANUAL_STOP)
+KEY_NAMES = ("THSCORE_API_KEY", "THSCORE_API_KEY_2")
+KEY_LABELS = ("หลัก", "สำรอง")
+SWITCH_AT = 185                         # = apiodds.BG_BUDGET (งานเบื้องหลังของ key นี้จบแล้ว -> ไป key ถัดไป)
+KEYS = globals().get("KEYS", [])          # [key, ...] ตามลำดับ (อยู่ในหน่วยความจำเท่านั้น · ตั้งจากหน้าแอปด้วย set_keys)
+CALLS_K = globals().get("CALLS_K", {})    # ลายนิ้วมือ -> {วันที่: จำนวนครั้ง}
+_OUT = globals().get("_OUT", {})          # ลายนิ้วมือ -> {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
+if "t" in _OUT or "msg" in _OUT:          # รูปแบบเดิม (key เดียว) -> เริ่มใหม่
+    _OUT.clear()
+
+
+def _day():
+    return _now().strftime("%Y-%m-%d")
+
+
+def key_fp(key):
+    return hashlib.sha256(str(key or "").encode()).hexdigest()[:10] if key else None
+
+
+def set_keys(keys):
+    """ตั้งรายการ key (หลักก่อน) · เรียกทุกครั้งที่โหลดหน้า"""
+    ks = [k for k in keys if k]
+    ks = [k for i, k in enumerate(ks) if k not in ks[:i]]
+    if ks and ks != KEYS:
+        KEYS[:] = ks
+
+
+def used(fp, day=None):
+    return (CALLS_K.get(fp) or {}).get(day or _day(), 0)
+
+
+def _is_out(fp):
+    o = _OUT.get(fp) or {}
+    return time.time() - o.get("t", 0) < LS_OUT_WAIT
+
+
+def active_key():
+    """key ที่ควรใช้ตอนนี้: ตัวแรกที่ยังไม่ถึง SWITCH_AT และ API ยังไม่แจ้งว่าหมด · ถ้าไม่มี -> ตัวที่ยังไม่หมดซึ่งใช้น้อยที่สุด"""
+    ok = [k for k in KEYS if not _is_out(key_fp(k))]
+    for k in ok:
+        if used(key_fp(k)) < SWITCH_AT:
+            return k
+    return min(ok, key=lambda k: used(key_fp(k))) if ok else None
 
 
 def calls_today():
-    return CALLS.get(_now().strftime("%Y-%m-%d"), 0)
+    """จำนวนครั้งของ key ที่ใช้อยู่ (เพดานทุกงานเทียบกับค่านี้) · ไม่มีรายการ key -> ยอดรวม"""
+    k = active_key()
+    if k:
+        return used(key_fp(k))
+    if KEYS:
+        return max(DAY_LIMIT, CALLS.get(_day(), 0))     # ทุก key แจ้งว่าหมด
+    return CALLS.get(_day(), 0)
+
+
+def key_status():
+    """[{label, used, out, active}] ของทุก key (ไม่มีตัว key)"""
+    a = active_key()
+    return [{"label": KEY_LABELS[i] if i < len(KEY_LABELS) else f"key {i + 1}", "used": used(key_fp(k)),
+             "out": _is_out(key_fp(k)), "active": k == a} for i, k in enumerate(KEYS)]
 
 
 class LSError(Exception):
@@ -61,26 +116,31 @@ def _now():
     return datetime.utcnow() + timedelta(hours=7)
 
 
-def key_fp(key):
-    return hashlib.sha256(str(key or "").encode()).hexdigest()[:10] if key else None
+def _count(fp, label):
+    d_ = _day()
+    CALLS[d_] = CALLS.get(d_, 0) + 1
+    if fp:
+        c = CALLS_K.setdefault(fp, {})
+        c[d_] = c.get(d_, 0) + 1
+        for k in [k for k in c if k < d_]:
+            c.pop(k, None)
+    by = CALLS_BY.setdefault(d_, {})
+    by[_kind(label)] = by.get(_kind(label), 0) + 1
+    for k in [k for k in CALLS_BY if k < d_]:
+        CALLS_BY.pop(k, None)
 
 
-def use_key(key):
-    """เรียกทุกครั้งก่อนใช้ key · ถ้าเปลี่ยนจาก key เดิม -> ล้างตัวนับวันนี้ สถานะโควตาหมด และแคชความล้มเหลวของ key เก่า
-    (19 ธ.ค. 2026 เจ้าของเปลี่ยน key ใหม่ · ถ้า key ใหม่ยังโควตาหมด API จะตอบเองในครั้งแรกแล้วหยุดตาม quota_out) -> True ถ้าเปลี่ยน"""
-    fp = key_fp(key)
-    if not fp or fp == KEY_FP[0]:
-        return False
-    old, KEY_FP[0] = KEY_FP[0], fp
-    if old is None:
-        return False
-    d_ = _now().strftime("%Y-%m-%d")
-    CALLS[d_] = 0
-    CALLS_BY[d_] = {}
-    _OUT.clear()
-    _FAIL.clear()
-    _SRC.clear()
-    return True
+def _swap_key(url, key):
+    """แทน api_key ใน URL ด้วย key ที่ใช้อยู่"""
+    if not key or "api_key=" not in url:
+        return url
+    base, _, qs = url.partition("?")
+    prm = urllib.parse.parse_qsl(qs, keep_blank_values=True)
+    return base + "?" + urllib.parse.urlencode([(k, key if k == "api_key" else v) for k, v in prm])
+
+
+def _url_key(url):
+    return dict(urllib.parse.parse_qsl(url.partition("?")[2])).get("api_key")
 
 
 def _kind(label):
@@ -89,17 +149,23 @@ def _kind(label):
 
 
 def quota_out():
-    """API เพิ่งแจ้งว่าโควตาหมด (ภายใน LS_OUT_WAIT) -> ข้อความ หรือ None"""
-    return _OUT.get("msg") if time.time() - _OUT.get("t", 0) < LS_OUT_WAIT else None
+    """ทุก key ที่มีถูก API แจ้งว่าโควตาหมด (ภายใน LS_OUT_WAIT) -> ข้อความล่าสุด หรือ None"""
+    fps = [key_fp(k) for k in KEYS] or list(_OUT)
+    if fps and all(_is_out(f) for f in fps):
+        return max((_OUT[f] for f in fps), key=lambda o: o.get("t", 0)).get("msg") or "โควตาหมด"
+    return None
 
 
 def _get_paced(url, date_s):
-    """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง"""
-    if quota_out():
-        raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
-    if calls_today() >= MANUAL_STOP:
-        raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
-    for tries in range(2):
+    """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง
+    ใช้ key ที่ควรใช้ตอนนี้ (active_key) แทน key ใน URL · API แจ้งว่าโควตาหมด -> ทำเครื่องหมาย key นั้น แล้วลอง key ถัดไปทันที"""
+    for tries in range(2 + len(KEYS)):
+        if quota_out():
+            raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
+        if calls_today() >= MANUAL_STOP:
+            raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
+        url = _swap_key(url, active_key())
+        fp = key_fp(_url_key(url))
         wait = _LAST[0] + LS_GAP - time.time()
         if wait > 0:
             time.sleep(wait)
@@ -110,15 +176,13 @@ def _get_paced(url, date_s):
             raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
         finally:
             _LAST[0] = time.time()
-            d_ = _now().strftime("%Y-%m-%d")
-            CALLS[d_] = CALLS.get(d_, 0) + 1
-            by = CALLS_BY.setdefault(d_, {})
-            by[_kind(date_s)] = by.get(_kind(date_s), 0) + 1
-            for k in [k for k in CALLS_BY if k < d_]:
-                CALLS_BY.pop(k, None)
+            _count(fp, date_s)
         msg = str(d.get("message") or "") if isinstance(d, dict) else ""
         if "trials" in msg.lower() or "try again tomorrow" in msg.lower():
-            _OUT.update(t=time.time(), msg=msg)            # โควตาหมด: หยุดเรียกทั้งระบบ แล้วลองใหม่ทุก LS_OUT_WAIT
+            if fp:
+                _OUT[fp] = {"t": time.time(), "msg": msg}   # key นี้หมด: หยุดใช้ LS_OUT_WAIT แล้วไป key ถัดไป
+            if active_key() and not quota_out():
+                continue
             raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว: {msg[:80]}")
         if "frequency" not in msg.lower():
             return d
@@ -415,15 +479,12 @@ ISP_PROBES = (                                  # (ชื่อ, path, พาร
 
 def _isp_get(path, params, key):
     url = ISP_URL + path + "?" + urllib.parse.urlencode(dict(params, api_key=key))
-    d_ = _now().strftime("%Y-%m-%d")
-    CALLS[d_] = CALLS.get(d_, 0) + 1                   # นับเข้าโควตาวันนี้ด้วย (ปุ่มตรวจสิทธิ์ = 10 ครั้ง)
-    by = CALLS_BY.setdefault(d_, {})
-    by["ตรวจสิทธิ์"] = by.get("ตรวจสิทธิ์", 0) + 1
+    _count(key_fp(key), "ตรวจสิทธิ์")                  # นับเข้าโควตาของ key นี้ (ปุ่มตรวจสิทธิ์ = 10 ครั้ง)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
             d = json.loads(r_.read().decode("utf-8"))
         if isinstance(d, dict) and d.get("code") in (None, 0) and d.get("data") is not None:
-            _OUT.clear()                               # API ตอบได้ปกติ -> ไม่ใช่โควตาหมดแล้ว
+            _OUT.pop(key_fp(key), None)                # API ตอบได้ปกติ -> key นี้ไม่ใช่โควตาหมดแล้ว
         return d, None
     except urllib.error.HTTPError as e:
         return None, f"HTTP {e.code}"

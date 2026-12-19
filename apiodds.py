@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 10                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 11                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -222,13 +222,14 @@ def cycle(data_dir, key, now=None):
         db = load(data_dir)
     pend = {r["id"]: r for r in hist if isinstance(r, dict) and r.get("status") == "pending"}
     day = now.strftime("%Y-%m-%d")
-    LS.use_key(key)
-    fp = LS.key_fp(key)
-    if db.get("key_fp") and db["key_fp"] != fp:       # เปลี่ยน key -> ตัวนับที่บันทึกไว้เป็นของ key เก่า
-        db["calls"], db["calls_by"] = {}, {}
-        LS.CALLS[day], LS.CALLS_BY[day] = 0, {}
-    db["key_fp"] = fp
-    LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))   # จำนวนครั้งที่เรียกไปแล้ว (ข้ามการรีสตาร์ต)
+    if not LS.KEYS:
+        LS.set_keys([key])                               # ไม่มีรายการจากหน้าแอป (เช่นหลังรีสตาร์ต) -> ใช้ key ที่ได้มา
+    db.pop("key_fp", None)
+    for fp, c in (db.get("calls_k") or {}).items():    # จำนวนครั้งต่อ key ที่เรียกไปแล้ว (ข้ามการรีสตาร์ต · ลายนิ้วมือ ไม่ใช่ key)
+        n = (c or {}).get(day, 0)
+        if n > LS.used(fp, day):
+            LS.CALLS_K.setdefault(fp, {})[day] = n
+    LS.CALLS[day] = max(LS.CALLS.get(day, 0), (db.get("calls") or {}).get(day, 0))
     by0 = (db.get("calls_by") or {}).get(day) or {}
     by = LS.CALLS_BY.setdefault(day, {})
     for k, n in by0.items():
@@ -326,7 +327,8 @@ def cycle(data_dir, key, now=None):
                     our_lgs=[v.get("lg") for v in db["map"].values() if v.get("lg")])
     except Exception:  # noqa
         pass
-    db["calls"] = {day: LS.calls_today()}
+    db["calls"] = {day: LS.CALLS.get(day, 0)}
+    db["calls_k"] = {fp: {day: c[day]} for fp, c in LS.CALLS_K.items() if c.get(day)}
     db["calls_by"] = {day: dict(LS.CALLS_BY.get(day) or {})}
     lim = now - timedelta(days=AO_KEEP)
     gone = [k for k, v in db["map"].items() if (_parse_t(v.get("ko")) or now) < lim]
@@ -339,7 +341,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "key_fp", "miss", "scan", "move", "flow"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -373,11 +375,6 @@ def ensure(data_dir, key):
     if not key:
         return
     STATUS["_key"] = key
-    try:
-        import livescore as LS
-        LS.use_key(key)                                # เปลี่ยน key -> ล้างตัวนับ/สถานะโควตาของ key เก่าทันที
-    except Exception:  # noqa
-        pass
     name = f"{_THREAD_NAME}-{AO_VER}"
     if any(t.name == name and t.is_alive() for t in threading.enumerate()):
         return
