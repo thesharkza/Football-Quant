@@ -664,8 +664,15 @@ def flow_lean_view(rec, mix_m=None):
 
 
 def _ls_key():
-    """key ของ API สกอร์ (livescore.py)"""
-    return secret("THSCORE_API_KEY") or (ss.get("opt_ls_key") or "").strip() or None
+    """key หลักของ API สกอร์ (livescore.py) · ตั้งรายการ key ทั้งหมด (หลัก + THSCORE_API_KEY_2) ให้ livescore สลับเองเมื่อโควตาใกล้หมด"""
+    import livescore as LS
+    keys = [secret(n) for n in LS.KEY_NAMES] + [(ss.get("opt_ls_key") or "").strip() or None]
+    keys = [k for k in keys if k]
+    try:
+        LS.set_keys(keys)
+    except Exception:  # noqa
+        pass
+    return keys[0] if keys else None
 
 
 def quota_line():
@@ -674,9 +681,13 @@ def quota_line():
         import apiodds as AO
         import livescore as LS
         by = (getattr(LS, "CALLS_BY", {}) or {}).get(LS._now().strftime("%Y-%m-%d")) or {}
-        st.caption(f"เรียก API วันนี้ {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง"
+        ks = LS.key_status() if hasattr(LS, "key_status") else []
+        kt = (" · ".join(f"{'▶ ' if x['active'] else ''}key {x['label']} {x['used']}/{LS.DAY_LIMIT}{' (API แจ้งว่าหมด)' if x['out'] else ''}"
+                         for x in ks) if len(ks) > 1 else f"{LS.calls_today()}/{LS.DAY_LIMIT}")
+        st.caption(f"เรียก API วันนี้ {kt} ครั้ง"
                    + (" (" + " · ".join(f"{k} {n}" for k, n in sorted(by.items(), key=lambda x: -x[1])) + ")" if by else "")
-                   + f" · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET} (เหลือให้ปุ่มกดเอง)")
+                   + f" · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET}"
+                   + (f" · ใช้ถึง {LS.SWITCH_AT} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)"))
         if getattr(LS, "quota_out", lambda: None)():
             st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ชั่วโมงละครั้ง")
     except Exception:  # noqa
@@ -691,7 +702,7 @@ def isp_probe_ui():
         mid = next((r["ls"]["mid"] for r in reversed(q.Store(DATA_DIR).history) if (r.get("ls") or {}).get("mid")), None)
         with st.spinner("กำลังเรียกทีละหน้า (~30 วินาที)..."):
             try:
-                ss["isp_res"] = LS.probe(key, mid=mid)
+                ss["isp_res"] = LS.probe(LS.active_key() or key, mid=mid)
             except LS.LSError as e_:
                 st.warning(str(e_))
     try:
