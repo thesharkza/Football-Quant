@@ -417,9 +417,14 @@ def _isp_get(path, params, key):
     url = ISP_URL + path + "?" + urllib.parse.urlencode(dict(params, api_key=key))
     d_ = _now().strftime("%Y-%m-%d")
     CALLS[d_] = CALLS.get(d_, 0) + 1                   # นับเข้าโควตาวันนี้ด้วย (ปุ่มตรวจสิทธิ์ = 10 ครั้ง)
+    by = CALLS_BY.setdefault(d_, {})
+    by["ตรวจสิทธิ์"] = by.get("ตรวจสิทธิ์", 0) + 1
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
-            return json.loads(r_.read().decode("utf-8")), None
+            d = json.loads(r_.read().decode("utf-8"))
+        if isinstance(d, dict) and d.get("code") in (None, 0) and d.get("data") is not None:
+            _OUT.clear()                               # API ตอบได้ปกติ -> ไม่ใช่โควตาหมดแล้ว
+        return d, None
     except urllib.error.HTTPError as e:
         return None, f"HTTP {e.code}"
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
