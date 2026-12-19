@@ -81,7 +81,7 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - Up + water ≥ 0.01 lower than open → over only if water < 0.90; 0.90 or more → under (`up_low` / `up_low90`).
       - Exactly 0.90 counts as "under" (owner's choice). Water within 0.01 of open → skip. Down and flat rules unchanged.
     - Down → bet the other side only if the line never bounced and is still moving down vs a reference snapshot about 3 h earlier (2–4 h). Bounced, stalled or no reference → skip. Line unchanged → no bet.
-    - Bet at the best price on the consensus line. Store at most `FL_DAY_MAX` 30 flags per market per day; the rest are only counted in `skips`.
+    - Bet at the best price on the consensus line. No daily cap: `FL_DAY_MAX` = None (owner asked 19 Dec 2026; it was 30 per market per day, and the earlier days never reached it). Each flag is about 0.4 KB in synced state, so watch the state size.
     - For counted flags without a close, the background thread makes one extra fetch ≤ 12 min before kickoff (only below `SCAN_BUDGET`). A simulated day added about 11 calls.
     - Pass, per market, after 60 flags whose close stays on the same line: mean CLV ≥ +1.0% and z ≥ 2. Per-rule numbers and actual results are for reference only. Finished flags go to `store.state["api_flow"]`; open ones are mirrored in `api_open`.
     - Backtest on 2,029 image records (open vs analysis-time price, results only) did not support it: up + lower water → over was −19.9% ROI over 107 bets.
