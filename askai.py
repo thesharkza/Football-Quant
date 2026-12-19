@@ -12,6 +12,7 @@ import football_quant_v58 as q
 
 AI_VER = 1
 AI_FROM = "2026-12-17 00:00"
+AI_ACTS = ("bet", "check")          # บทสรุปที่กดปุ่ม AI ได้ (check เพิ่ม 19 ธ.ค. 2026 ผู้ใช้ขอ · เกณฑ์ทดสอบ AI ไม่เปลี่ยน)
 AI_NEED = 100
 MODEL_AI = "gemini-3.8-flash"         # ผู้ใช้กำหนด 17 ธ.ค. 2026 (ปรับได้ที่ตั้งค่าขั้นสูง)
 AI_FACTS_MAX = 25
@@ -346,7 +347,7 @@ AI_PROMPT = """คุณคือนักวิเคราะห์ฟุต�
   ถ้ามีตัวจริงแล้ว ให้ค้นต่อว่าใครหายไปจากตัวหลักปกติและเพราะอะไร · ผลได้/เสียราคาในนัดก่อน ๆ ส่วนใหญ่อยู่ในราคาแล้ว อย่าใช้เป็นเหตุผลหลัก
 
 # ส่วนที่ 2: ตัดสินไม้
-บทสรุปของระบบบอก: แทง @VLABEL@ ที่ @BOOK@ @PRICE@ (ราคาดีที่สุด)
+บทสรุปของระบบบอก: @VACT@ @VLABEL@ ที่ @BOOK@ @PRICE@ (ราคาดีที่สุด)@VCHECK@
 ให้คุณตัดสินเองโดยอิสระ เลือกได้ 3 ทาง:
 - decision "bet" market "@VM@" = แทงฝั่งเดียวกับบทสรุป (@VLABEL@)
 - decision "bet" market "@OM@" = แทงอีกฝั่งของตลาดเดียวกัน (@OLABEL@)
@@ -375,13 +376,14 @@ TOPIC_TH = {"injury": "ตัวเจ็บ/แบน", "lineup": "ตัวจ
 
 
 def eligible(rec):
-    """-> (verdict dict, เหตุผลที่กดไม่ได้ | None) · กดได้เมื่อบทสรุปบอกแทง ยังไม่เคยกด และยังไม่ถึงเวลาเตะ"""
+    """-> (verdict dict, เหตุผลที่กดไม่ได้ | None) · กดได้เมื่อบทสรุปบอกแทง หรือ "ตรวจราคาก่อนแทง" (มีไม้แต่ติดตรวจข้อมูล · 19 ธ.ค. 2026 ผู้ใช้ขอ)
+    ยังไม่เคยกด และยังไม่ถึงเวลาเตะ"""
     import verdict as V
     try:
         d = V.decide(rec)
     except Exception:  # noqa
         return None, "คำนวณบทสรุปไม่ได้"
-    if d["act"] != "bet" or not d.get("m"):
+    if d["act"] not in AI_ACTS or not d.get("m"):
         return d, "บทสรุปไม่ได้บอกแทง"
     if (rec.get("ai") or {}).get("act"):
         return d, "วิเคราะห์ไปแล้ว (กดได้ครั้งเดียวต่อคู่)"
@@ -414,7 +416,10 @@ def build_prompt(rec, d, history=None, state=None):
     rep = {"@HOME@": f.get("home"), "@AWAY@": f.get("away"), "@LEAGUE@": f.get("league") or (rec.get("match") or {}).get("league") or "ไม่ระบุ",
            "@KO@": ko.strftime("%Y-%m-%d %H:%M") if ko else "ไม่ทราบ", "@NOW@": q.now_th("%Y-%m-%d %H:%M"),
            "@VLABEL@": _lab(f, vm), "@OLABEL@": _lab(f, om), "@VM@": vm, "@OM@": om,
-           "@BOOK@": d.get("book") or "-", "@PRICE@": f"@{_fl(d.get('price'))}"}
+           "@BOOK@": d.get("book") or "-", "@PRICE@": f"@{_fl(d.get('price'))}",
+           "@VACT@": "ตรวจราคาก่อนแทง" if d.get("act") == "check" else "แทง",
+           "@VCHECK@": ("\nบทสรุปติด \"ต้องตรวจ\": " + " · ".join(str(x) for x in d.get("checks") or [])
+                        + "\nให้ประเมินด้วยว่าคำเตือนนี้ทำให้ราคา/ฝั่งที่ระบบใช้ผิดจริงไหม ถ้าน่าจะผิดหรือไม่แน่ใจ = skip") if d.get("act") == "check" else ""}
     p = AI_PROMPT
     for k, v in rep.items():
         p = p.replace(k, str(v))
@@ -448,7 +453,7 @@ def _clean(raw, d, res):
     lst = lambda k, n: [str(x)[:400] for x in (raw.get(k) or []) if str(x).strip()][:n]
     ko = _ko(res.get("_rec") or {})
     return {"ver": AI_VER, "at": q.now_th("%Y-%m-%d %H:%M"), "model": res.get("_model"), "act": act, "m": m,
-            "v_m": vm, "v_book": d.get("book"), "v_price": d.get("price"),
+            "v_m": vm, "v_act": d.get("act"), "v_book": d.get("book"), "v_price": d.get("price"),
             "conf": str(raw.get("confidence") or "")[:10], "summary": str(raw.get("summary") or "")[:600],
             "reasons": lst("reasons", 8), "risks": lst("risks", 8), "facts": facts[:AI_FACTS_MAX],
             "not_found": lst("not_found", 10), "notes": notes, "searched": bool(res.get("searched")),
