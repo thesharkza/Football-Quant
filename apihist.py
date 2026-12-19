@@ -43,9 +43,11 @@ def load(data_dir):
 
 def save(data_dir, d):
     p = os.path.join(data_dir, HIST_FILE)
-    with open(p + ".tmp", "w", encoding="utf-8") as f:
+    import football_quant_v58 as _q
+    tmp = _q.tmp_name(p)
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(p + ".tmp", p)
+    os.replace(tmp, p)
 
 
 def _f(x):
