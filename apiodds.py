@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 7                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 8                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -30,7 +30,7 @@ AO_FIRST_GAP = 30               # นาที: คู่ที่เพิ่�
 AO_AHEAD = 6                    # ชั่วโมง: เริ่มจับคู่เมื่อใกล้เตะเท่านี้
 AO_RETRY = 60                   # นาที: จับคู่ไม่ได้ ลองใหม่หลังเท่านี้
 AO_SCHED_TTL = 3 * 3600         # วินาที: ตารางแข่งที่ใช้จับคู่ ใช้ซ้ำได้นานเท่านี้
-BG_BUDGET = 150                 # งานเบื้องหลังหยุดเมื่อวันนี้เรียกครบเท่านี้ (เหลือให้ปุ่มกดเอง)
+BG_BUDGET = 185                 # งานเบื้องหลังหยุดเมื่อวันนี้เรียกครบเท่านี้ (เหลือให้ปุ่มกดเอง) · 150 -> 185 (19 ธ.ค. 2026: วิเคราะห์อัตโนมัติใช้โควตาเพิ่ม ราคาปิดต้องได้ก่อน)
 AO_KEEP = 3                     # วัน: ลบข้อมูลของคู่ที่เตะไปแล้วเกินเท่านี้
 # ราคาตอนวิเคราะห์ (ข้อ 5 · 19 ธ.ค. 2026): ระเบียนที่เพิ่งวิเคราะห์ -> จับคู่ทันที แล้วเก็บราคา API ชุดหนึ่งคู่กับราคาจากรูป
 AO_ANA_WIN = 60                 # นาที: ระเบียนที่สร้างภายในเท่านี้ถือว่า "เพิ่งวิเคราะห์"
@@ -49,6 +49,7 @@ W_MIN, W_MAX = 0.3, 2.5
 STATUS = globals().get("STATUS") or {"state": "ยังไม่เริ่ม", "at": None, "err": None, "matched": 0, "tracked": 0}
 _LOCK = globals().get("_LOCK") or threading.Lock()
 _THREAD_NAME = "fq-apiodds"
+LAST_SNAPS = globals().get("LAST_SNAPS") or {}      # ราคาทุกคู่ชุดล่าสุด {"at": datetime, "snaps": {...}} (อยู่ในหน่วยความจำ)
 
 
 def _now():
@@ -270,6 +271,7 @@ def cycle(data_dir, key, now=None):
     if want and not over():
         db["odds_at"] = _fmt(now)
         snaps = parse(fetch_odds(key))
+        globals()["LAST_SNAPS"] = {"at": now, "snaps": snaps}   # วิเคราะห์อัตโนมัติ (apiauto) ใช้ซ้ำได้ไม่ต้องดึงเพิ่ม
         for rid, v in due.items():
             s = snaps.get(v["mid"])
             if s and (s["hdp"] or s["ou"]):
@@ -581,6 +583,8 @@ def compare(history, now=None):
     n_all, n_ok, rows, miss = 0, 0, [], []
     for r in history:
         mk = (r.get("pick") or {}).get("market") or ""
+        if r.get("src") == "api":                           # วิเคราะห์จาก API (ไม่มีรูปให้เทียบ)
+            continue
         if not (mk.startswith("HDP") or mk.startswith("OU")) or r.get("status") not in ("pending", "settled"):
             continue
         ao = r.get("api_odds") or {}
@@ -653,7 +657,7 @@ def compare_ana(history, now=None):
     n_all, n_ok, rows = 0, 0, []
     for r in history:
         c = _parse_t(r.get("created"))
-        if c is None or c < t0 or c > lim or r.get("status") not in ("pending", "settled"):
+        if c is None or c < t0 or c > lim or r.get("status") not in ("pending", "settled") or r.get("src") == "api":
             continue
         n_all += 1
         a = r.get("api_ana")

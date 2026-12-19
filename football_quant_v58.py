@@ -5090,6 +5090,7 @@ class Store:
             self.state["weights"].setdefault(k, v)
         retire_x12_learned(self.state)
         self.history = self._load(self.hist_p, [])
+        self._t0 = now_th("%Y-%m-%d %H:%M")           # ระเบียนที่เธรดอื่นสร้างหลังเวลานี้ ห้ามถูกเขียนทับหายตอน save (ดู _keep_new)
         ren = getattr(self, "_pending_migration", None)
         if ren:
             for r in self.history:
@@ -5150,7 +5151,25 @@ class Store:
             os.fsync(fh.fileno())
         os.replace(tmp, p)
 
+    def _keep_new(self):
+        """ระเบียนที่เธรดอื่น (วิเคราะห์อัตโนมัติจาก API / งานวิเคราะห์เบื้องหลัง) บันทึกลงไฟล์หลังจาก Store นี้โหลด
+        แต่ไม่อยู่ในหน่วยความจำของ Store นี้ -> เติมกลับก่อนเขียนทับ (19 ธ.ค. 2026)
+        เฉพาะระเบียนที่สร้างหลังเวลาที่โหลด จึงไม่ชุบชีวิตระเบียนที่ผู้ใช้ลบ"""
+        t0 = getattr(self, "_t0", None)
+        if not t0 or not os.path.exists(self.hist_p):
+            return
+        try:
+            with open(self.hist_p, "r", encoding="utf-8") as fh:
+                disk = json.load(fh)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return
+        have = {r.get("id") for r in self.history if isinstance(r, dict)}
+        for r in disk if isinstance(disk, list) else []:
+            if isinstance(r, dict) and r.get("id") not in have and str(r.get("created") or "") >= t0:
+                self.history.append(r)
+
     def save(self, push=True):
+        self._keep_new()
         for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
             self._write(p, obj)
         if push:
