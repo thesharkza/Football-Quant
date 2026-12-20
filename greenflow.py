@@ -1,31 +1,39 @@
-"""🟩 กรอบ CLV อัตโนมัติสีเขียว ไม่มี ⚠️ -> ตาม (20 ธ.ค. 2026 · ผู้ใช้สังเกตจากการ์ด แล้วสั่ง "นับไปข้างหน้า")
+"""กรอบ 🧭 CLV อัตโนมัติ 2 กฎ นับไปข้างหน้า (20 ธ.ค. 2026 · ผู้ใช้สังเกตจากการ์ด แล้วสั่งนับ)
 
-กฎ (เขียนไว้ก่อนเริ่มนับ ห้ามขยับ) · อ่านจากกรอบ 🧭 CLV อัตโนมัติ บนการ์ด (app.flow_lean_view) แบบเดียวกันทุกอย่าง
-· ไล่ระบบ สวนต่อ → มิกซ์ → ตัดสินใจสุดท้าย → ระบบหลัก · ระบบแรกที่มีไม้และวัดการไหลได้ = ตัวกำหนดสี
-  ราคาเปิด → ราคาตอนวิเคราะห์ ไหลเข้าฝั่งของระบบนั้น (≥ CLV_LEAN_FLAT) = เขียว
-· ไม่มี ⚠️ = ไม่มีระบบไหนในกรอบที่ราคาไหลสวน (ระบบหลักนับด้วยแม้ข้าม เพราะกรอบแสดง)
-· ไม้ = ตลาด/ฝั่งของระบบที่กำหนดสี · นับระเบียนที่วิเคราะห์ตั้งแต่ GF_FROM
-· วัดด้วย CLV ที่ราคาดีสุด (gate.clv_best ของตลาดนั้น · ถ้าไม่มี ใช้ rec["gf"] ที่ apiodds คำนวณจากราคาปิด API)
-· ผ่าน = ครบ GF_NEED ไม้ · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 · ครบแล้วไม่ถึง = ไม่ผ่าน · ผลแพ้ชนะดูประกอบเท่านั้น
-· ย้อนหลังก่อนเริ่มนับ (5 พ.ย. – 20 ธ.ค. เช้า): 733 ไม้ กำไร +4.2 หน่วย · CLV ราคาดีสุด −1.18% (355 ไม้ z −3.6) · ตั้งแต่ 14 ธ.ค. กำไร −5.8%"""
+อ่านจากกรอบบนการ์ด (app.flow_lean_view) แบบเดียวกันทุกอย่าง:
+· ไล่ระบบ สวนต่อ → มิกซ์ → ตัดสินใจสุดท้าย → ระบบหลัก (ระบบหลักนับด้วยแม้ข้าม เพราะกรอบแสดง)
+  แต่ละระบบที่มีไม้: ราคาเปิด → ราคาตอนวิเคราะห์ ไหลเข้าฝั่งของระบบ (≥ CLV_LEAN_FLAT) = ✅ · ไหลสวน = ⚠️ · น้อยกว่านั้น = ➖
+  ระบบแรกที่วัดได้ = ตัวกำหนดสี (✅ เขียว · ⚠️ เหลือง)
+
+กฎ (เขียนไว้ก่อนเริ่มนับ ห้ามขยับ)
+· "green" 🟩 เขียวไม่มี ⚠️ → ตามตลาด/ฝั่งของระบบที่กำหนดสี · นับตั้งแต่ GF_FROM
+· "fade"  🟨 เหลืองและทุกระบบที่วัดได้เป็น ⚠️ (ไม่มี ✅ ไม่มี ➖) → แทงอีกฝั่งของตลาดของระบบที่กำหนดสี · นับตั้งแต่ YF_FROM
+· วัดด้วย CLV ที่ราคาดีสุด (gate.clv_best ของตลาดนั้น · ถ้าไม่มี ใช้ rec["gf"][ตลาด] ที่ apiodds คำนวณจากราคาปิด API)
+· ผ่าน (แยกต่อกฎ) = ครบ GF_NEED ไม้ · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 · ครบแล้วไม่ถึง = ไม่ผ่าน · ผลแพ้ชนะดูประกอบเท่านั้น
+· ย้อนหลังก่อนเริ่มนับ (5 พ.ย. – 20 ธ.ค. เช้า):
+  green: 733 ไม้ กำไร +4.2 หน่วย · CLV ราคาดีสุด −1.18% (355 ไม้ z −3.6)
+  fade : 446 ไม้ กำไร −6.0% (ทุกช่วงติดลบ) · CLV ฝั่งที่สวนวัดย้อนหลังไม่ได้ (ฝั่งของระบบ −0.97%)"""
 import math
 import statistics as _st
 
 import football_quant_v58 as q
 
-GF_VER = 1
+GF_VER = 2
 GF_FROM = "2026-12-20 16:00"
+YF_FROM = "2026-12-20 18:00"
 GF_NEED, GF_CLV, GF_Z = 60, 0.010, 2.0
 ORDER = (("fade", "ระบบสวนต่อ"), ("mix", "ระบบมิกซ์"), ("final", "ตัดสินใจสุดท้าย"), ("main", "ระบบหลัก"))
+RULES = {"green": {"name": "🟩 กรอบเขียวไม่มี ⚠️ → ตาม", "from": GF_FROM, "ref": "ย้อนหลัง 355 ไม้ · CLV ราคาดีสุด −1.18% · z −3.6"},
+         "fade": {"name": "🟨 กรอบเหลือง ⚠️ ทุกระบบ → แทงสวน", "from": YF_FROM, "ref": "ย้อนหลัง 446 ไม้ · กำไร −6.0% (CLV วัดย้อนหลังไม่ได้)"}}
 
 
 def signal(r):
-    """-> {"color": "green"/"yellow"/"flat", "who", "m", "warn": [ระบบที่สวน]} หรือ None (กรอบไม่มีสี)"""
+    """-> {"color": "green"/"yellow"/"flat", "who", "m", "warn": [ระบบที่ ⚠️], "rels": [(ระบบ, ตลาด, ✅/⚠️/➖)]} หรือ None"""
     try:
         ms = q.sys_markets(r)
     except Exception:  # noqa
         return None
-    rel, who, m, warn = None, None, None, []
+    rels = []
     for k, nm in ORDER:
         mk = ms.get(k)
         if not mk:
@@ -36,48 +44,56 @@ def signal(r):
             v = None
         if v is None:
             continue
-        r_ = "flat" if abs(v) < q.CLV_LEAN_FLAT else "green" if v > 0 else "yellow"
-        if r_ == "yellow":
-            warn.append(nm)
-        if rel is None:
-            rel, who, m = r_, nm, mk
-    if rel is None:
+        rels.append((nm, mk, "flat" if abs(v) < q.CLV_LEAN_FLAT else "green" if v > 0 else "yellow"))
+    if not rels:
         return None
-    return {"color": rel, "who": who, "m": m, "warn": warn}
+    return {"color": rels[0][2], "who": rels[0][0], "m": rels[0][1], "warn": [x[0] for x in rels if x[2] == "yellow"], "rels": rels}
 
 
-def counted(r):
-    return str(r.get("created") or "") >= GF_FROM
+def rule_of(s):
+    """สัญญาณ -> ("green"/"fade", ตลาดที่แทง) หรือ (None, None)"""
+    if not s:
+        return None, None
+    if s["color"] == "green" and not s["warn"]:
+        return "green", s["m"]
+    if s["color"] == "yellow" and all(x[2] == "yellow" for x in s["rels"]):
+        return "fade", q._PAIR4[s["m"]]
+    return None, None
+
+
+def bet(r):
+    """-> (กฎ, ตลาด) ที่นับเข้าการทดสอบ หรือ (None, None)"""
+    rule, m = rule_of(signal(r))
+    if rule and str(r.get("created") or "") >= RULES[rule]["from"]:
+        return rule, m
+    return None, None
 
 
 def follow(r):
-    """ตลาดที่กฎนี้ตาม (นับเข้าการทดสอบ) หรือ None"""
-    if not counted(r):
-        return None
-    s = signal(r)
-    return s["m"] if s and s["color"] == "green" and not s["warn"] else None
+    """ตลาดที่กฎใดกฎหนึ่งแทง (นับแล้ว) หรือ None · ใช้ให้ apiodds คำนวณ CLV จากราคาปิด"""
+    return bet(r)[1]
 
 
 def clv_of(r, m):
     import gate as G
     v = G.clv_best(r, m)
     if v is None:
-        g = r.get("gf") or {}
-        if g.get("m") == m and g.get("clv_best") is not None:
+        g = (r.get("gf") or {}).get(m) or {}
+        if g.get("clv_best") is not None:
             v = float(g["clv_best"])
     return v
 
 
-def _calc(history):
+def _one(history, rule):
     bets = []
     for r in history:
         if r.get("status") not in ("pending", "settled"):
             continue
-        m = follow(r)
-        if not m:
+        ru, m = bet(r)
+        if ru != rule:
             continue
-        x = {"id": r.get("id"), "m": m, "clv": clv_of(r, m), "settled": r.get("status") == "settled", "p": None}
-        if x["settled"] and r.get("score"):
+        x = {"m": m, "clv": clv_of(r, m), "p": None}
+        if r.get("status") == "settled" and r.get("score"):
             try:
                 w, _ = q._mk_waters(r.get("features") or {}, m)
                 x["p"] = q.profit(q.settle_all(r, *r["score"])[m][1], w)
@@ -96,13 +112,14 @@ def _calc(history):
     if n < GF_NEED:
         verdict = f"รอข้อมูล: {n}/{GF_NEED} ไม้"
     else:
-        verdict = "ผ่าน: ตามกรอบเขียวไม่มี ⚠️ ได้ราคาดีกว่าราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ตามกรอบเขียวไม่มี ⚠️ ไม่ชนะราคาปิด"
+        verdict = "ผ่าน: ได้ราคาดีกว่าราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ไม่ชนะราคาปิด"
     return {"n": n, "mean": mean, "z": z, "crit": crit, "verdict": verdict, "bets": len(bets),
             "settled": len(pr), "profit": sum(pr), "w": sum(1 for p in pr if p > 0), "l": sum(1 for p in pr if p < 0)}
 
 
 def stats(history):
-    return q._hist_memo("greenflow_stats", history, lambda: _calc(history), GF_VER)
+    """-> {"green": ผล, "fade": ผล}"""
+    return q._hist_memo("greenflow_stats", history, lambda: {k: _one(history, k) for k in RULES}, GF_VER)
 
 
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

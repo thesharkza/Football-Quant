@@ -570,14 +570,14 @@ def apply(store, now=None):
         try:                                               # 🟩 กรอบเขียวไม่มี ⚠️ (greenflow): ไม้คนละตลาด/ฝั่งกับที่มีราคาปิด -> CLV ของตัวเอง
             import greenflow as GF
             gm = GF.follow(rec)
-            if gm and not bad and GF.clv_of(rec, gm) is None and not rec.get("gf"):
+            if gm and not bad and GF.clv_of(rec, gm) is None and gm not in (rec.get("gf") or {}):
                 v = q.alt_view(rec, gm)
                 c = close_for(v, snap)
                 if c and not q.clv_check(v, c["line"], c["w_mine"], c["w_other"], c["consensus"]):
                     cc = q.clv_compute(v, c["line"], c["w_mine"], c["w_other"])
                     if cc:
-                        rec["gf"] = {"m": gm, "clv": cc.get("clv"), "clv_best": cc.get("clv_best", cc.get("clv")),
-                                     "line": c["line"], "books": c["consensus"], "at": snap.get("at"), "src": "api"}
+                        rec.setdefault("gf", {})[gm] = {"clv": cc.get("clv"), "clv_best": cc.get("clv_best", cc.get("clv")),
+                                                        "line": c["line"], "books": c["consensus"], "at": snap.get("at"), "src": "api"}
         except Exception:  # noqa
             pass
         targets = [None]

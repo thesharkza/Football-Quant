@@ -19,7 +19,7 @@ GATE_FROM = "2026-12-19 00:00"
 GATE_NEED = 60
 GATE_CLV = 0.010
 GATE_Z = 2.0
-SKIP_SRC = ("AI วิเคราะห์", "กรอบเขียวไม่มี ⚠️")   # มีแถวของตัวเอง (เกณฑ์ askai / greenflow)
+SKIP_SRC = ("AI วิเคราะห์", "กรอบเขียวไม่มี ⚠️", "กรอบเหลือง ⚠️ ทุกระบบ (สวน)")   # มีแถวของตัวเอง (เกณฑ์ askai / greenflow)
 STATE = globals().get("STATE") or {}   # app ตั้งค่าทุกครั้งที่รันหน้า: {"passed": [...], "n_sys": int}
 
 
@@ -117,14 +117,15 @@ def table(history, state):
                      "ref": f'กำไร {F["profit"]:+.1f} หน่วย' + (f" · CLV {cf[0]} ไม้" if cf[0] else "")})
     except Exception:  # noqa
         pass
-    try:                                               # 🟩 กรอบเขียวไม่มี ⚠️ (greenflow.py · นับตั้งแต่ GF_FROM)
+    try:                                               # กรอบ 🧭 CLV อัตโนมัติ 2 กฎ (greenflow.py · นับตั้งแต่เวลาของแต่ละกฎ)
         import greenflow as GF
-        g = GF.stats(history)
-        rows.append({"name": "🟩 กรอบ CLV อัตโนมัติเขียวไม่มี ⚠️ → ตาม", "kind": "ระบบวิเคราะห์",
-                     "crit": f"≥{GF.GF_NEED} ไม้ · CLV ราคาดีสุด ≥ {GF.GF_CLV:+.1%} · z ≥ {GF.GF_Z:g}", "n": g["n"], "need": GF.GF_NEED,
-                     "mean": g["mean"], "z": g["z"], "status": _status(g["n"], g["mean"], g["z"]),
-                     "ref": "ย้อนหลัง 355 ไม้ · CLV ราคาดีสุด −1.18% · z −3.6"
-                            + (f' · ไปข้างหน้า กำไร {g["profit"]:+.1f} หน่วย ({g["settled"]} ไม้)' if g["settled"] else "")})
+        gs = GF.stats(history)
+        for k, ru in GF.RULES.items():
+            g = gs[k]
+            rows.append({"name": ru["name"], "kind": "ระบบวิเคราะห์",
+                         "crit": f"≥{GF.GF_NEED} ไม้ · CLV ราคาดีสุด ≥ {GF.GF_CLV:+.1%} · z ≥ {GF.GF_Z:g}", "n": g["n"], "need": GF.GF_NEED,
+                         "mean": g["mean"], "z": g["z"], "status": _status(g["n"], g["mean"], g["z"]),
+                         "ref": ru["ref"] + (f' · ไปข้างหน้า กำไร {g["profit"]:+.1f} หน่วย ({g["settled"]} ไม้)' if g["settled"] else "")})
     except Exception:  # noqa
         pass
     try:                                               # AI: เกณฑ์เดิมของ askai.py

@@ -23,13 +23,15 @@ On 19 Dec 2026 the owner asked to treat every system as paper bets until one pas
 - While nothing passes, `gate.paper_note()` puts a 🧻 paper-mode notice on every non-skip verdict box and at the top of the analysis tab. Once a system passes, the notice names it instead. `decide()` is unchanged, so forward counts continue.
 - New systems: they appear automatically if added to `verdict.SOURCES`; a test with its own counter needs a row in `gate.table()`.
 
-## Green CLV box without ⚠️ (greenflow.py)
+## CLV box rules (greenflow.py)
 
-On 20 Dec 2026 the owner noticed a pattern on the "🧭 CLV อัตโนมัติ" box and asked to count it forward: green box with no ⚠️ → follow.
-- `GF.signal` reads the box exactly like `app.flow_lean_view`: systems in order fade → mix → final → main; the first with a market and a measurable flow sets the colour (flow toward its side ≥ `CLV_LEAN_FLAT` = green). ⚠️ = any system in the box flowing against (main counts even when skipped). The bet = the colour-setting system's market.
-- Counted from `GF_FROM` 2026-12-20 16:00 (records analysed after the backtest). CLV at best price: `gate.clv_best` for that market, else `rec["gf"]`, which `apiodds.apply` computes from the API close (`alt_view` + `close_for` + `clv_compute`) without touching `clv`/`clv_alt`.
-- Pass after `GF_NEED` 60 bets with CLV: mean ≥ +1.0% and z ≥ 2. Reaching 60 without both = fail. Don't change these numbers. Back-data before counting (not used to judge): 355 bets with CLV, mean −1.18%, z −3.6.
-- Shown as a verdict source (`_src_green`, compare), a line in the CLV box, its own row in `gate.table()` (excluded from the generic verdict-source rows via `SKIP_SRC`) and a line in `askai._sec_systems`.
+On 20 Dec 2026 the owner noticed patterns on the "🧭 CLV อัตโนมัติ" box and asked to count two rules forward.
+- `GF.signal` reads the box exactly like `app.flow_lean_view`: systems in order fade → mix → final → main (main counts even when skipped). Each system with a market and measurable flow is ✅ (flow toward its side ≥ `CLV_LEAN_FLAT`), ⚠️ (against) or ➖ (flat); the first one sets the colour.
+- Rule "green" 🟩: green with no ⚠️ → bet the colour-setting system's market. Counted from `GF_FROM` 2026-12-20 16:00.
+- Rule "fade" 🟨: yellow and every measurable system is ⚠️ (no ✅, no ➖) → bet the other side of the colour-setting system's market. Counted from `YF_FROM` 2026-12-20 18:00.
+- CLV at best price: `gate.clv_best` for that market, else `rec["gf"][market]`, which `apiodds.apply` computes from the API close (`alt_view` + `close_for` + `clv_compute`) without touching `clv`/`clv_alt`.
+- Pass, per rule, after `GF_NEED` 60 bets with CLV: mean ≥ +1.0% and z ≥ 2. Reaching 60 without both = fail. Don't change these numbers. Back-data before counting (not used to judge): green 355 bets with CLV, mean −1.18%, z −3.6; fade 446 bets, −6.0% profit, every period negative.
+- Shown as verdict sources (`_src_green`, compare, two rows), a line in the CLV box, their own rows in `gate.table()` (excluded from generic verdict-source rows via `SKIP_SRC`) and lines in `askai._sec_systems`.
 
 ## Match-by-match learning (review.py)
 
