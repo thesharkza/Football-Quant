@@ -3,11 +3,12 @@
 ไม้ที่ระบบเลือก (เช่น "+1(ทีมเยือน)", "ต่ำ 3.5") · การไหลแฮนดิแคป · การไหลสูงต่ำ ·
 CLV Auto ของระบบสวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย (ฝั่ง + ตรงกัน/สวนทาง/แทบไม่ขยับ/ข้าม)
 แล้วนับผลลัพธ์ของกลุ่ม (คอลัมน์ Z) เทียบกับเรตของไม้ที่ระบบเลือก: เจ้าบ้านชนะ/ทีมเยือนชนะ/เสมอ(คืนทุน) หรือ สูง/ต่ำ/เท่าเส้น ไว้แสดงใต้ CLV อัตโนมัติของแต่ละคู่ · ไม่มีคู่ที่ตรงกัน = "ไม่มีข้อมูล"
+21 ธ.ค. 2026 เจ้าของสั่ง: การ์ด 📚 ค้นด้วย CLV Auto 4 ระบบอย่างเดียว (auto_sig) · 7 ช่องเดิมยังใช้ใน follow_curve
 ใช้ดูประกอบเท่านั้น: กลุ่มเล็กมาก (ส่วนใหญ่ไม่กี่คู่) ผลจึงแกว่งตามดวงได้มาก"""
 import collections as C
 import football_quant_v58 as q
 
-GROUP_VER = 13
+GROUP_VER = 14
 SYS = (("fade", "สวนต่อ"), ("mix", "มิกซ์"), ("main", "ระบบหลัก"), ("final", "ตัดสินใจสุดท้าย"))
 
 
@@ -18,6 +19,16 @@ def signature(rec, ms):
     if not pt or (not hd and not ou):
         return None
     return (pt, hd, ou) + tuple(auto)
+
+
+def auto_sig(rec, ms):
+    """-> tuple 4 ช่อง CLV Auto (สวนต่อ / มิกซ์ / หลัก / ตัดสินใจสุดท้าย) หรือ None · ใช้ค้น 📚 คู่ในอดีต
+    (21 ธ.ค. 2026 เจ้าของสั่ง: เทียบเฉพาะ CLV Auto 4 ระบบ ไม่รวมไม้/เรต และการไหลแฮนดิแคป/สูงต่ำ)
+    signature() 7 ช่องยังใช้ใน follow_curve (การทดสอบไปข้างหน้า ห้ามเปลี่ยน)"""
+    auto = tuple(q.auto_texts(rec, ms)[2])
+    if not any(a.endswith(("ตรงกัน", "สวนทาง", "แทบไม่ขยับ")) for a in auto):
+        return None
+    return auto
 
 
 def _outcome(rec, ms):
@@ -66,7 +77,7 @@ def _calc(history):
             continue
         try:
             ms = q.sys_markets(r, mm.get(r.get("id"), False))
-            sg = signature(r, ms)
+            sg = auto_sig(r, ms)
             if sg is None:
                 continue
             res, sysr = _outcome(r, ms)
@@ -78,7 +89,7 @@ def _calc(history):
 
 def lookup(st, rec, ms):
     """-> (signature, สรุปกลุ่ม | None) · ไม่นับคู่นี้เอง"""
-    sg = signature(rec, ms)
+    sg = auto_sig(rec, ms)
     if sg is None:
         return None, None
     its = [x for x in st.get(sg, []) if x[0] != rec.get("id") or rec.get("id") is None]
@@ -98,15 +109,18 @@ def lookup(st, rec, ms):
 
 def view_lines(info, sg=None):
     """ข้อความสำหรับการ์ด CLV อัตโนมัติ"""
-    head = "📚 คู่ในอดีตที่เหมือนกันทุกเงื่อนไข"
+    head = "📚 คู่ในอดีตที่ CLV Auto เหมือนกัน"
     if sg:
-        head += f" ({sg[0]} · แฮนดิแคป {sg[1] or '-'} · สูงต่ำ {sg[2] or '-'} · CLV Auto: สวนต่อ {sg[3]} / มิกซ์ {sg[4]} / หลัก {sg[5]} / ตัดสินใจ {sg[6]})"
+        head += f" (ระบบสวนต่อ {sg[0]} / ระบบมิกซ์ {sg[1]} / ระบบหลัก {sg[2]} / ระบบตัดสินใจสุดท้าย {sg[3]})"
     if not info:
         return [head + ": **ไม่มีข้อมูล**"]
     L = [head + f": **{info['n']} คู่**",
          "ผลลัพธ์ตามเรต: " + " · ".join(f"**{k} {v}**" for k, v in info["res"])]
+    if info.get("sys"):                                # ผลของไม้แต่ละระบบในกลุ่ม (ฝั่ง/ตลาดของระบบนั้นในแต่ละคู่)
+        L.append("ไม้ของแต่ละระบบในกลุ่ม: " + " · ".join(
+            f"{nm} {v['w']}-{v['d']}-{v['l']} ({v['profit']:+.1f} หน่วย)" for nm, v in info["sys"].items()))
     if info.get("scores"):
-        L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(k for k, _ in info["scores"]))
+        L.append("สกอร์ที่เคยเกิด (เจ้าบ้าน-เยือน): " + " · ".join(k for k, _ in info["scores"][:12]))
     return L
 
 
