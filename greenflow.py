@@ -14,19 +14,27 @@
 · ผ่าน (แยกต่อกฎ) = ครบ GF_NEED ไม้ · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 · ครบแล้วไม่ถึง = ไม่ผ่าน · ผลแพ้ชนะดูประกอบเท่านั้น
 · ย้อนหลังก่อนเริ่มนับ (5 พ.ย. – 20 ธ.ค. เช้า):
   green: 733 ไม้ กำไร +4.2 หน่วย · CLV ราคาดีสุด −1.18% (355 ไม้ z −3.6)
-  fade : 440 ไม้ กำไร −5.8% (ทุกช่วงติดลบ) · CLV ฝั่งที่สวนวัดย้อนหลังไม่ได้ (ฝั่งของระบบ −0.97%)"""
+  fade : 440 ไม้ กำไร −5.8% (ทุกช่วงติดลบ) · CLV ฝั่งที่สวนวัดย้อนหลังไม่ได้ (ฝั่งของระบบ −0.97%)
+· "one"   🟨 เหลือง ✅ 1 ระบบ ที่เหลือ ⚠️ 2–3 ระบบ (ไม่มี ➖) และทุก ⚠️ เลือกฝั่งตรงข้ามของ ✅ ในตลาดเดียวกัน → ตามระบบที่ ✅
+  (ผู้ใช้สั่ง 20 ธ.ค. 2026 21:10 · ไม้คนละตลาด = ข้าม · นับตั้งแต่ OF_FROM)
+· "warn1" 🟩 เขียว ⚠️ 1 ระบบ ที่เหลือ ✅ 2–3 ระบบ (ไม่มี ➖) และทุก ✅ เลือกฝั่งตรงข้ามของ ⚠️ ในตลาดเดียวกัน → ตามระบบที่ ⚠️
+  (ผู้ใช้สั่ง 20 ธ.ค. 2026 · กลับด้านของ "one" · ไม้คนละตลาด = ข้าม · นับตั้งแต่ WF_FROM)"""
 import math
 import statistics as _st
 
 import football_quant_v58 as q
 
-GF_VER = 4
+GF_VER = 6
 GF_FROM = "2026-12-20 17:30"            # รุ่น 1 เริ่ม 16:00 · รุ่น 2 (ไม้ต้องเหมือนกัน) นับใหม่
 YF_FROM = "2026-12-20 18:00"
+OF_FROM = "2026-12-20 21:30"            # กฎ "one" (✅ 1 เสียง)
+WF_FROM = "2026-12-20 21:30"         # กฎ "warn1" (⚠️ 1 เสียง)
 GF_NEED, GF_CLV, GF_Z = 60, 0.010, 2.0
 ORDER = (("fade", "ระบบสวนต่อ"), ("mix", "ระบบมิกซ์"), ("final", "ตัดสินใจสุดท้าย"), ("main", "ระบบหลัก"))
 RULES = {"green": {"name": "🟩 กรอบเขียวไม่มี ⚠️ ไม้เหมือนกัน → ตาม", "from": GF_FROM, "ref": "ย้อนหลัง 355 ไม้ · CLV ราคาดีสุด −1.18% · z −3.6"},
-         "fade": {"name": "🟨 กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน → แทงสวน", "from": YF_FROM, "ref": "ย้อนหลัง 440 ไม้ · กำไร −5.8% (CLV วัดย้อนหลังไม่ได้)"}}
+         "fade": {"name": "🟨 กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน → แทงสวน", "from": YF_FROM, "ref": "ย้อนหลัง 440 ไม้ · กำไร −5.8% (CLV วัดย้อนหลังไม่ได้)"},
+         "warn1": {"name": "🟩 กรอบเขียว ⚠️ 1 เสียง ✅ ที่เหลือ → ตาม ⚠️", "from": WF_FROM, "ref": "ย้อนหลัง 112 ไม้ · กำไร −15.0 หน่วย (−13.4%) · CLV ราคาดีสุด −0.82% (105 ไม้ z −1.8)"},
+         "one": {"name": "🟨 กรอบเหลือง ✅ 1 เสียง ⚠️ ที่เหลือ → ตาม ✅", "from": OF_FROM, "ref": "ย้อนหลัง 212 ไม้ · กำไร −20.6 หน่วย (−9.7%) · CLV ราคาดีสุด −2.09% (200 ไม้ z −4.6)"}}
 
 
 def signal(r):
@@ -53,13 +61,21 @@ def signal(r):
 
 
 def rule_of(s):
-    """สัญญาณ -> ("green"/"fade", ตลาดที่แทง) หรือ (None, None)"""
+    """สัญญาณ -> ("green"/"fade"/"one"/"warn1", ตลาดที่แทง) หรือ (None, None)"""
     if not s:
         return None, None
     if s["color"] == "green" and not s["warn"] and len({x[1] for x in s["rels"]}) == 1:
         return "green", s["m"]
     if s["color"] == "yellow" and all(x[2] == "yellow" for x in s["rels"]) and len({x[1] for x in s["rels"]}) == 1:
         return "fade", q._PAIR4[s["m"]]
+    g = [x for x in s["rels"] if x[2] == "green"]
+    y = [x for x in s["rels"] if x[2] == "yellow"]
+    if (s["color"] == "yellow" and len(g) == 1 and len(y) >= 2 and len(g) + len(y) == len(s["rels"])
+            and all(x[1] == q._PAIR4.get(g[0][1]) for x in y)):
+        return "one", g[0][1]
+    if (s["color"] == "green" and len(y) == 1 and len(g) >= 2 and len(g) + len(y) == len(s["rels"])
+            and all(x[1] == q._PAIR4.get(y[0][1]) for x in g)):
+        return "warn1", y[0][1]
     return None, None
 
 
@@ -120,7 +136,7 @@ def _one(history, rule):
 
 
 def stats(history):
-    """-> {"green": ผล, "fade": ผล}"""
+    """-> {กฎ: ผล} ทุกกฎใน RULES"""
     return q._hist_memo("greenflow_stats", history, lambda: {k: _one(history, k) for k in RULES}, GF_VER)
 
 
