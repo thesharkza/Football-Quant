@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "apiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -636,6 +636,23 @@ def flow_lean_view(rec, mix_m=None):
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
+    try:                                               # กรอบ 🧭 2 กฎ นับไปข้างหน้า (greenflow · 20 ธ.ค. 2026)
+        import greenflow as _GF
+        _vals = [v_ for v_ in rels.values() if v_]
+        _rule = None
+        if rel == "ตรง" and "สวน" not in _vals:
+            _rule = "green"
+        elif rel == "สวน" and _vals and all(v_ == "สวน" for v_ in _vals):
+            _rule = "fade"
+        if _rule:
+            _first = next(k_ for k_ in ("ระบบสวนต่อ", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบหลัก") if rels.get(k_))
+            _gm = dict(rows)[_first]
+            _gm = _gm if _rule == "green" else q._PAIR4[_gm]
+            _g = _GF.stats(page_store().history)[_rule]
+            lines += ["", f"{_GF.RULES[_rule]['name']} **{q._mk_name(f, _gm)}** · ไม้ทดสอบ (ไม้กระดาษ) · นับแล้ว {_g['n']}/{_GF.GF_NEED} ไม้"
+                      + (f" CLV {_g['mean']:+.2%}" if _g["mean"] is not None else "") + f" · {_GF.RULES[_rule]['ref']} (ยังไม่มีหลักฐานว่าได้เปรียบ)"]
+    except Exception:  # noqa
+        pass
     _bar = ""
     try:                                               # รูปแบบ CLV อัตโนมัติเดียวกันทุกเงื่อนไขในอดีต -> ผลลัพธ์
         import clvgroup as _CG
