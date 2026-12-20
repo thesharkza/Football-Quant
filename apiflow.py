@@ -345,6 +345,42 @@ def skip_counts(fl, since=None):
     return out
 
 
+def all_flags(state, fl=None):
+    """ไม้ ⑦ ทั้งหมดที่ยังมีอยู่: ที่เก็บในชีต (state["api_flow"]) + ในเครื่อง (ยังไม่เตะ/รอราคาปิด/ไม่นับ) · ไม่ซ้ำคู่+ตลาด · ใหม่ก่อน"""
+    out = {(f.get("mid"), f.get("kind")): f for f in (fl or {}).get("flags", {}).values()}
+    for f in (state or {}).get("api_flow") or []:
+        out[(f.get("mid"), f.get("kind"))] = f             # ที่เก็บในชีตมีผลจริงล่าสุด
+    return sorted(out.values(), key=lambda f: f.get("at", ""), reverse=True)
+
+
+RES_TH = {1: "ได้เต็ม", 0.5: "ได้ครึ่ง", 0: "เสมอ", -0.5: "เสียครึ่ง", -1: "เสียเต็ม"}
+
+
+def export_row(f):
+    """หนึ่งแถวสำหรับดาวน์โหลด CSV (มีผลได้เสียและกำไร · สกอร์แยกช่อง)"""
+    import apiresult as AR
+    op = f.get("open") or [None, None, None]
+    cl = f.get("close") or {}
+    r = f.get("res")
+    hs = as_ = res = pf = ""
+    if isinstance(r, list):
+        hs, as_ = r
+        b = AR.bet(f, line_flow(f))
+        if b:
+            hv, p = b
+            res, pf = RES_TH.get(sum(hv) / len(hv), ""), round(p, 3)
+    elif r in ("void", "none"):
+        res = "ยกเลิก/เลื่อน" if r == "void" else "ไม่มีผล"
+    L = f["line"] if f["kind"] == "ou" or f["side"] == "a" else -f["line"]
+    return {"นับเข้าการทดสอบ": "ใช่" if counted(f) else "ไม่", "รุ่นกฎ": f.get("rv") or 1, "ตัดสินเมื่อ": f.get("at"), "เตะ": f.get("ko"),
+            "นาทีก่อนเตะ": f.get("lead"), "คู่": f.get("name"), "ลีก": f.get("league"), "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
+            "ฝั่งที่แทง": SIDE_TH.get((f["kind"], f["side"]), f["side"]), "เรตที่แทง": L, "กฎ": RULE_TH.get(f.get("rule"), f.get("rule")),
+            "เรตเปิด": op[0], "น้ำเปิด a": op[1], "น้ำเปิด b": op[2], "น้ำฝั่งหลักตอนเปิด": f.get("w_open"), "น้ำฝั่งหลักตอนตัดสิน": f.get("w_now"),
+            "ราคาที่แทง(ดีสุด)": f.get("w"), "เจ้า": f.get("book"), "จำนวนเจ้า": f.get("n"), "เรตปิด": cl.get("line"), "CLV": cl.get("clv"),
+            "ทิศเรตปิด": {"for": "ขยับเข้าทางเรา", "against": "ขยับหนีเรา"}.get(cl.get("dir"), ""),
+            "สกอร์ เหย้า": hs, "สกอร์ เยือน": as_, "ผล": res, "กำไร (หน่วย)": pf}
+
+
 def line_flow(f):
     return f["kind"], f["line"]
 

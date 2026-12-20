@@ -868,7 +868,7 @@ def api_compare_section(store_):
                                         "ผลจริง": AR.cell(f, AR.line_scan)}
                                        for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
-    api_flow_section(r_fl)
+    api_flow_section(r_fl, store_.state)
     api_sharp_section(r_sh)
 
 
@@ -1016,10 +1016,9 @@ def api_sharp_section(r_sh):
             st.caption("ยังไม่มีไม้ (ต้องมีการดึงราคาอย่างน้อย 2 รอบก่อน)")
 
 
-def api_flow_section(r_fl):
+def api_flow_section(r_fl, state=None):
     import apiflow as FL
     import apiresult as AR
-    import pandas as pd
     with st.expander(f"⑦ ทฤษฎีราคาไหล · {r_fl['verdict']}"):
         st.caption(f"ทฤษฎีของคุณ (19 ธ.ค. 2026) ทดสอบทุกคู่ใน API ตั้งแต่ {FL.FL_FROM[:10]} · ตัดสินที่รอบดึงราคา {FL.FL_DEC[0]}–{FL.FL_DEC[1]} นาทีก่อนเตะ "
                    f"· สูง/ต่ำ (กฎรุ่น 2 ของคุณ · นับใหม่ตั้งแต่ 19 ธ.ค.): ฝั่งหลัก = สูง · ไหลขึ้น + น้ำสูงเปลี่ยนจากเปิด → น้ำ < {FL.FL_OU_WMAX:.2f} แทงสูง · ≥ {FL.FL_OU_WMAX:.2f} แทงต่ำ "
@@ -1037,10 +1036,44 @@ def api_flow_section(r_fl):
             if fo or ag:
                 st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
             st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], FL.line_flow)))
-        rows = r_fl["hdp"]["rows"] + r_fl["ou"]["rows"]
-        if rows:
-            rows = sorted(rows, key=lambda f: f.get("at", ""), reverse=True)[:60]
-            st.dataframe(pd.DataFrame([_fl_row(f) for f in rows]), hide_index=True, use_container_width=True)
+        api_flow_all(state)
+
+
+def api_flow_all(state):
+    """📋 ไม้ ⑦ ทั้งหมด (ที่เก็บในชีต + ในเครื่อง) · กรองได้ · ผลได้เสีย · ดาวน์โหลด CSV (19 ธ.ค. 2026 ผู้ใช้ขอ: ดูง่ายแบบในโปรแกรม)"""
+    import apiflow as FL
+    import apiodds as AO
+    import apiresult as AR
+    import pandas as pd
+    try:
+        fl = AO.load(DATA_DIR).get("flow") or {}
+    except Exception:  # noqa
+        fl = {}
+    allf = FL.all_flags(state or {}, fl)
+    st.markdown(f"**📋 ไม้ทั้งหมด** · {len(allf)} ไม้ (ที่เก็บในชีต + ที่ยังไม่เตะ)")
+    if not allf:
+        st.caption("ยังไม่มีไม้")
+        return
+    c1, c2, c3 = st.columns(3)
+    mk = c1.selectbox("ตลาด", ["ทั้งหมด", "แฮนดิแคป", "สูง/ต่ำ"], key="fl_all_mk")
+    days = sorted({f.get("ko", "")[:10] for f in allf}, reverse=True)
+    dy = c2.selectbox("วันที่เตะ", ["ทุกวัน"] + days, key="fl_all_day")
+    only = c3.checkbox("เฉพาะที่นับเข้าการทดสอบ", value=True, key="fl_all_cnt")
+    rows = [f for f in allf if (mk == "ทั้งหมด" or (f["kind"] == "hdp") == (mk == "แฮนดิแคป"))
+            and (dy == "ทุกวัน" or f.get("ko", "").startswith(dy)) and (not only or FL.counted(f))]
+    rl = sorted({f.get("rule") for f in rows if f.get("rule")})
+    if len(rl) > 1:
+        pick = st.multiselect("กฎ", [FL.RULE_TH.get(r, r) for r in rl], key="fl_all_rule")
+        if pick:
+            rows = [f for f in rows if FL.RULE_TH.get(f.get("rule"), f.get("rule")) in pick]
+    done = [f for f in rows if f.get("res") is not None]
+    clv = [f["close"]["clv"] for f in rows if (f.get("close") or {}).get("clv") is not None]
+    st.caption(f"{len(rows)} ไม้ · ผลจริง: " + AR.text(AR.summary(done, FL.line_flow))
+               + (f" · CLV เฉลี่ย {sum(clv) / len(clv):+.2%} ({len(clv)} ไม้ที่ราคาปิดเรตเดิม)" if clv else ""))
+    if rows:
+        st.dataframe(pd.DataFrame([_fl_row(f) for f in rows]), hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
+        st.download_button("⬇️ ดาวน์โหลด CSV (มีผลได้เสียและกำไร)", pd.DataFrame([FL.export_row(f) for f in rows]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"flow7_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl")
 
 
 def api_move_par_section(store_, r_mv, r_par):
