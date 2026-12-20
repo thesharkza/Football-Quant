@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 16                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 17                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -499,6 +499,12 @@ def apply(store, now=None):
     3) ราคาหลุดที่เตะแล้ว -> store.state["api_scan"] (ซิงก์ขึ้นชีต)"""
     import football_quant_v58 as q
     now = now or _now()
+    reset = False
+    try:                                                   # ⑦ ล้างข้อมูลเดิมใน state ครั้งเดียว (ในเครื่องล้างใน FL.update)
+        import apiflow as FL
+        reset = FL.reset_state(store.state)
+    except Exception:  # noqa
+        pass
     with _LOCK:
         db = load(store.dir)
         try:                                               # ไม้ ④⑤ ที่หายจากไฟล์ (รีบูต) -> เติมกลับจาก state
@@ -510,7 +516,7 @@ def apply(store, now=None):
         except Exception:  # noqa
             pass
     recs = {r["id"]: r for r in store.history}
-    done, dirty = 0, False
+    done, dirty = 0, reset
     for rid, e in db["odds"].items():
         m, rec = db["map"].get(rid), recs.get(rid)
         if not rec or not m:

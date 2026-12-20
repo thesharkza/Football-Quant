@@ -950,6 +950,7 @@ def api_flow_now():
         fl = AO.load(DATA_DIR).get("flow") or {}
     except Exception:  # noqa
         fl = {}
+    if not FL.fresh(fl): fl = {}                      # ยังไม่ล้างข้อมูลรุ่นเก่า (รอเธรดรอบถัดไป)
     fs = sorted((fl.get("flags") or {}).values(), key=lambda f: f.get("at", ""), reverse=True)
     st.markdown("**🌊 ทฤษฎีราคาไหล (⑦)** · ดูราคาเปิดเป็นหลัก ตัดสินราว 1 ชม. ก่อนเตะ: ไหลขึ้น → ดูน้ำเทียบเปิดและเส้น 0.90 · "
                 "ไหลลงเรื่อย ๆ → อีกฝั่ง · ไหลลงแล้วหยุด/เด้งกลับ → ข้าม · "

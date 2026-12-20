@@ -51,6 +51,7 @@ FL_HDP_RV = 3                     # รุ่นกฎแฮนดิแคป�
 FL_HDP_WMAX = 0.90                # แฮนดิแคปรุ่น 2: น้ำทีมต่อสูงสุดที่ยังแทงทีมต่อได้ (เมื่อไม่ต่ำกว่าตอนเปิด)
 FL_OU_RV = 3                      # รุ่นกฎสูง/ต่ำที่นับ (ไม้สูง/ต่ำที่ไม่มี rv ตรงนี้ไม่นับ) · 3 = 20 ธ.ค. 2026
 FL_OU_WMAX = 0.90                 # สูง/ต่ำรุ่น 2: น้ำฝั่งหลักต่ำกว่านี้ -> ฝั่งหลัก · ถึงนี้ขึ้นไป -> สวน
+FL_RESET = "2026-12-20 v3"         # ล้างข้อมูล ⑦ เดิมทั้งหมดครั้งเดียว (ผู้ใช้สั่ง 20 ธ.ค. 2026 · เริ่มเก็บใหม่หมดกับกฎรุ่น 3) · เปลี่ยนค่า = ล้างอีกครั้ง
 FL_MIN_BOOKS = 6                  # รุ่น 3: เจ้าในค่ากลางตอนตัดสินน้อยกว่านี้ = ราคาเคลื่อนไหวน้อย -> ข้าม
 FL_CLOSE_FETCH = 12               # นาทีก่อนเตะ: ไม้ที่นับยังไม่มีรอบดึงช่วงปิด -> ดึงเพิ่ม 1 ครั้ง (apiodds · หยุดที่ SCAN_BUDGET)
 RULE_TH = {"up_low": "ไหลขึ้น + น้ำต่ำกว่าเปิด → ฝั่งหลัก", "up_high": "ไหลขึ้น + น้ำสูงกว่าเปิด → สวน",
@@ -219,6 +220,11 @@ def update(fl, snaps, sched, now):
     """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fl (dict ใน api_odds.json) {"path", "flags", "skips", "day"}"""
     import apimove as MV
     import livescore as LS
+    if fl.get("reset") != FL_RESET:                    # ล้างข้อมูลในเครื่องครั้งเดียว: ไม้รุ่นเก่า เส้นทาง คู่ที่ข้าม ตัวนับรายวัน
+        old = fl.get("flags") or {}                    # ไม้รุ่นปัจจุบันเก็บไว้ (เช่น ที่เติมกลับจาก state หลังรีบูต)
+        fl.clear()
+        fl["flags"] = {k: f for k, f in old.items() if counted(f)}
+        fl["reset"] = FL_RESET
     path, flags = fl.setdefault("path", {}), fl.setdefault("flags", {})
     skips, day = fl.setdefault("skips", {}), fl.setdefault("day", {})
     t = _t(now)
@@ -311,6 +317,24 @@ def update(fl, snaps, sched, now):
     return fl
 
 
+def fresh(fl):
+    """ข้อมูลในเครื่องล้างแล้วหรือยัง (ยังไม่ล้าง = ไม่ใช้ เพื่อไม่ให้ข้อมูลเก่ากลับมา)"""
+    return (fl or {}).get("reset") == FL_RESET
+
+
+def reset_state(state):
+    """ล้าง ⑦ ใน state (ซิงก์ชีต) ครั้งเดียว -> True ถ้าล้างรอบนี้"""
+    if state.get("api_flow_reset") == FL_RESET:
+        return False
+    for k in ("api_flow", "api_flow_skip"):
+        state.pop(k, None)
+    op = state.get("api_open") or {}
+    op.pop("flow", None)
+    op.pop("flow_day", None)
+    state["api_flow_reset"] = FL_RESET
+    return True
+
+
 def counted(f):
     return f.get("at", "") >= FL_FROM and f.get("rv") == (FL_HDP_RV if f.get("kind") == "hdp" else FL_OU_RV)
 
@@ -332,6 +356,8 @@ def watch_kos(fl, now):
 def keep(state, fl):
     """ไม้ที่นับและเตะแล้ว -> state["api_flow"] (รวมไม้ที่ไม่มีราคาปิด · noclose · 20 ธ.ค. 2026 ผู้ใช้ขอ: เดิมทิ้งเงียบ ๆ)
     ผลจริงที่มาทีหลังก็อัปเดต · สรุปคู่ที่ข้ามรายวัน -> state["api_flow_skip"] -> True ถ้ามีของใหม่"""
+    if not fresh(fl):
+        return False
     kept = state.setdefault("api_flow", [])
     have = {(x.get("mid"), x.get("kind")): x for x in kept}
     new = False
@@ -421,7 +447,7 @@ def skip_counts(fl, since=None):
 
 def all_flags(state, fl=None):
     """ไม้ ⑦ ทั้งหมดที่ยังมีอยู่: ที่เก็บในชีต (state["api_flow"]) + ในเครื่อง (ยังไม่เตะ/รอราคาปิด/ไม่นับ) · ไม่ซ้ำคู่+ตลาด · ใหม่ก่อน"""
-    out = {(f.get("mid"), f.get("kind")): f for f in (fl or {}).get("flags", {}).values()}
+    out = {(f.get("mid"), f.get("kind")): f for f in ((fl or {}).get("flags", {}).values() if fresh(fl) else [])}
     for f in (state or {}).get("api_flow") or []:
         out[(f.get("mid"), f.get("kind"))] = f             # ที่เก็บในชีตมีผลจริงล่าสุด
     return sorted(out.values(), key=lambda f: f.get("at", ""), reverse=True)
