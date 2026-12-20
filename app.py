@@ -640,7 +640,7 @@ def flow_lean_view(rec, mix_m=None):
         import greenflow as _GF
         _vals = [v_ for v_ in rels.values() if v_]
         _rule = None
-        if rel == "ตรง" and "สวน" not in _vals:
+        if rel == "ตรง" and "สวน" not in _vals and len({m_ for nm_, m_ in rows if m_ and rels.get(nm_)}) == 1:
             _rule = "green"
         elif rel == "สวน" and _vals and all(v_ == "สวน" for v_ in _vals):
             _rule = "fade"

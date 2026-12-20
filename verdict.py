@@ -241,7 +241,7 @@ def _src_green(rec, ctx):
     return out
 
 
-GF_NAME = "กรอบเขียวไม่มี ⚠️"
+GF_NAME = "กรอบเขียวไม่มี ⚠️ ไม้เหมือนกัน"
 YF_NAME = "กรอบเหลือง ⚠️ ทุกระบบ (สวน)"
 SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai, _src_green)
 
