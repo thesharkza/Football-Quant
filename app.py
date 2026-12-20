@@ -1534,6 +1534,11 @@ def api_auto_panel():
         n_ = {k: sum(1 for x in qq if x.get("st") == k) for k in _AA_ST}
         st.markdown("**คิว** · " + " · ".join(f"{_AA_ST[k]} {v}" for k, v in n_.items() if v))
         st.markdown(html_table(["เตะ", "คู่", "ลีก", "สถานะ"], rows), unsafe_allow_html=True)
+        n_dn = sum(1 for x in qq if x.get("st") in ("done", "late"))
+        if n_dn and st.button(f"🧹 ล้างคู่ที่เสร็จ/ไม่ทันออกจากรายการ ({n_dn})", key="aa_clr",
+                              help="ไม้ที่วิเคราะห์แล้วยังอยู่ในแท็บบันทึกผลตามเดิม · ยังนับเพดานคู่ต่อวัน และติ๊กคู่เดิมซ้ำไม่ได้"):
+            AA.clear_done(DATA_DIR)
+            st.rerun()
         rm = [x for x in act if x.get("st") in ("wait", "err")]
         if rm:
             c1, c2 = st.columns([3, 1])

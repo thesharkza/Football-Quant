@@ -112,12 +112,12 @@ def add(data_dir, items, now=None):
     with _LOCK:
         d = load(data_dir)
         per = {}
-        for it in d["q"].values():
+        for it in list(d["q"].values()) + list((d.get("gone") or {}).values()):   # ที่ล้างออกแล้วยังนับเพดานวัน
             if it.get("st") != "cancel" and _pt(it.get("ko")):
                 per[day_of(_pt(it["ko"]))] = per.get(day_of(_pt(it["ko"])), 0) + 1
         for it in items:
             ko = _pt(it.get("ko"))
-            if not ko or it["mid"] in d["q"]:
+            if not ko or it["mid"] in d["q"] or it["mid"] in (d.get("gone") or {}):
                 continue
             dy = day_of(ko)
             if per.get(dy, 0) >= AA_DAY_MAX:
@@ -139,6 +139,20 @@ def remove(data_dir, mid):
             save(data_dir, d)
             return True
     return False
+
+
+def clear_done(data_dir):
+    """ล้างคู่ที่เสร็จ/ไม่ทันออกจากรายการ (ไม้ยังอยู่ในแท็บบันทึกผล) -> จำนวนที่ล้าง
+    จำ mid + เวลาเตะไว้ใน d["gone"] (ถึง AA_KEEP วัน) กันติ๊กซ้ำ และยังนับเพดานคู่ต่อวัน"""
+    with _LOCK:
+        d = load(data_dir)
+        ks = [k for k, v in d["q"].items() if v.get("st") in ("done", "late")]
+        g = d.setdefault("gone", {})
+        for k in ks:
+            g[k] = {"ko": d["q"].pop(k).get("ko")}
+        if ks:
+            save(data_dir, d)
+        return len(ks)
 
 
 def day_count(d, dy):
@@ -428,9 +442,13 @@ def step(data_dir, key, opts, now=None):
         d = load(data_dir)
         lim = _fmt(now - timedelta(days=AA_KEEP))
         old = [k for k, v in d["q"].items() if (v.get("ko") or "") < lim]
-        if old:
+        g = d.get("gone") or {}
+        og = [k for k, v in g.items() if (v.get("ko") or "") < lim]
+        if old or og:
             for k in old:
                 d["q"].pop(k)
+            for k in og:
+                g.pop(k)
             save(data_dir, d)
     return done
 
