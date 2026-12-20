@@ -636,7 +636,7 @@ def flow_lean_view(rec, mix_m=None):
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
-    try:                                               # กรอบ 🧭 3 กฎ นับไปข้างหน้า (greenflow · 20 ธ.ค. 2026)
+    try:                                               # กรอบ 🧭 4 กฎ นับไปข้างหน้า (greenflow · 20 ธ.ค. 2026)
         import greenflow as _GF
         _rule, _gm = _GF.rule_of(_GF.signal(rec))      # กฎเดียวกับที่นับ (อ่านกรอบนี้แบบเดียวกัน)
         if _rule:
