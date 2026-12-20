@@ -154,6 +154,11 @@ def table(history, state):
             api.append((f"⑧ เจ้าคมนำตลาด · {SH.SH_BOOKS[b]} (API)", SH.SH_NEED, r[b]))
     except Exception:  # noqa
         pass
+    try:
+        import apivalue as VL
+        api.append(("⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle (API)", VL.VAL_NEED, VL.stats(state.get("api_value") or [])))
+    except Exception:  # noqa
+        pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
