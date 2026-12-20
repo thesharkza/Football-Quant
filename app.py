@@ -698,6 +698,11 @@ def _ls_key():
     return keys[0] if keys else None
 
 
+def _by_ko(fs, recent=False):
+    """เรียงตามเวลาเตะ (เจ้าของขอ 20 ธ.ค. 2026): ตารางคู่ที่ยังไม่เตะ -> ใกล้เตะก่อน · ตารางที่มีคู่เตะแล้ว (recent=True) -> เตะล่าสุดก่อน"""
+    return sorted(fs, key=lambda f: (f.get("ko") or ""), reverse=recent)
+
+
 def quota_line():
     """จำนวนครั้งที่เรียก API วันนี้ แยกตามประเภท + แจ้งเมื่อ API บอกว่าโควตาหมด"""
     try:
@@ -826,7 +831,7 @@ def api_compare_section(store_):
             "เรตรอบก่อน": ("—" if f.get("prev_line") is None else
                            _hdp_txt(f["prev_line"] if f["side"] == "a" else -f["prev_line"]) if f["kind"] == "hdp" else f"{f['prev_line']:g}"),
             "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
-            "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
+            "เจอเมื่อ": f["at"][11:]} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
     import apiresult as AR
@@ -844,7 +849,7 @@ def api_compare_section(store_):
     except Exception:  # noqa
         mvd = {}
     now_t = q.now_th("%Y-%m-%d %H:%M")
-    mo = [f for f in MV.open_rows(mvd, None) if f.get("ko", "") > now_t][:25]
+    mo = _by_ko([f for f in MV.open_rows(mvd, None) if f.get("ko", "") > now_t])[:25]
     st.markdown(f"**📈 ราคาขยับแรงตอนนี้** · ค่ากลางทั้งตลาดเปลี่ยนระหว่างรอบที่ดึงราคา: เรตเปลี่ยน ≥ 0.25 หรือเรตเดิมแต่โอกาสเปลี่ยน ≥ {MV.MV_P:.0%} "
                 f"(≥ {MV.MV_MIN_BOOKS} เจ้า) · ไม่ใช้โควตาเพิ่ม · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง")
     if mo:
@@ -902,7 +907,7 @@ def api_compare_section(store_):
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
                                                 ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
                                         "ผลจริง": AR.cell(f, AR.line_scan)}
-                                       for f in r_scan["rows"][::-1]]), hide_index=True, use_container_width=True)
+                                       for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
     api_sharp_section(r_sh)
@@ -988,7 +993,7 @@ def api_flow_now():
     except Exception:  # noqa
         fl = {}
     if not FL.fresh(fl): fl = {}                      # ยังไม่ล้างข้อมูลรุ่นเก่า (รอเธรดรอบถัดไป)
-    fs = sorted((fl.get("flags") or {}).values(), key=lambda f: f.get("at", ""), reverse=True)
+    fs = _by_ko((fl.get("flags") or {}).values(), True)
     st.markdown("**🌊 ทฤษฎีราคาไหล (⑦)** · ดูราคาเปิดเป็นหลัก ตัดสินราว 1 ชม. ก่อนเตะ: ไหลขึ้น → ดูน้ำเทียบเปิดและเส้น 0.90 · "
                 "ไหลลงเรื่อย ๆ → อีกฝั่ง · ไหลลงแล้วหยุด/เด้งกลับ → ข้าม · "
                 + (f"เก็บ {FL.FL_DAY_MAX} ไม้/ตลาด/วัน" if FL.FL_DAY_MAX else "เก็บทุกไม้ ไม่จำกัดต่อวัน") + " · ไม่ใช่คำสั่งแทง")
@@ -1052,7 +1057,7 @@ def api_sharp_section(r_sh):
             cur = []
         if cur:
             st.caption("ไม้ล่าสุด (รวมที่ยังไม่เตะ · ไม่ใช่คำสั่งแทง)")
-            st.dataframe(pd.DataFrame([_sh_row(f) for f in cur]), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame([_sh_row(f) for f in _by_ko(cur, True)]), hide_index=True, use_container_width=True)
         else:
             st.caption("ยังไม่มีไม้ (ต้องมีการดึงราคาอย่างน้อย 2 รอบก่อน)")
 
@@ -1096,7 +1101,7 @@ def value_panel(store_):
         vl = {}
     cur = VL.open_rows(vl, AO._now())
     if cur:
-        st.dataframe(pd.DataFrame([_vl_row(f) for f in cur]), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame([_vl_row(f) for f in _by_ko(cur)]), hide_index=True, use_container_width=True)
     else:
         st.caption("ตอนนี้ยังไม่มีคู่ที่ราคาดีกว่าเกณฑ์ (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 50 นาที เมื่อแอปตื่นอยู่)")
     done = sorted(r["rows"], key=lambda f: f.get("ko", ""), reverse=True)[:15]
@@ -1184,6 +1189,7 @@ def api_flow_all(state):
     st.caption(f"{len(rows)} ไม้ · ผลจริง: " + AR.text(AR.summary(done, FL.line_flow))
                + (f" · CLV เฉลี่ย {sum(clv) / len(clv):+.2%} ({len(clv)} ไม้ที่ราคาปิดเรตเดิม)" if clv else ""))
     if rows:
+        rows = _by_ko(rows, True)
         view = pd.DataFrame([_fl_row(f) for f in rows])
         st.dataframe(view, hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
         d1, d2 = st.columns(2)
@@ -1224,7 +1230,7 @@ def api_move_par_section(store_, r_mv, r_par):
         if of or oa:
             st.caption(f"คู่ของเรา: ตลาดขยับแรงเข้าข้างไม้ระบบ {of} · สวน {oa}")
         if r_mv["rows"]:
-            st.dataframe(pd.DataFrame([_mv_row(f) for f in r_mv["rows"][::-1][:60]]), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame([_mv_row(f) for f in _by_ko(r_mv["rows"], True)[:60]]), hide_index=True, use_container_width=True)
     with st.expander(f"⑥ วิเคราะห์คู่ขนานด้วยราคา API · {_par_verdict(r_par)}"):
         st.caption(f"ทุกคู่ที่วิเคราะห์ตั้งแต่ {PA.PAR_FROM[:10]} และมีราคา API ตอนวิเคราะห์: ระบบวิเคราะห์ซ้ำทั้งชุดด้วยราคา API (ทุกเจ้า เปิด/ปัจจุบัน) "
                    "โดยใช้ข้อมูลอื่นของการ์ดเดิม แล้วเก็บแยกเป็นชุดข้อมูลใหม่ · การ์ดและไม้เดิมไม่เปลี่ยน · วัดทั้งสองแบบกับราคาปิด API ชุดเดียวกัน")
@@ -1627,7 +1633,7 @@ def api_auto_panel():
                + (f" ({AA.STATUS['err']})" if AA.STATUS.get("err") else ""))
     if qq:
         rows = []
-        for x in qq[-80:]:
+        for x in _by_ko(qq[-80:]):
             ko = AA._pt(x.get("ko"))
             stt = _AA_ST.get(x.get("st"), x.get("st") or "")
             if x.get("st") == "wait" and ko:
@@ -1678,6 +1684,7 @@ def api_auto_panel():
                                                        " · ยังไม่มีราคาชุดล่าสุดในหน่วยความจำ (ไม่กรองจำนวนเจ้า)"))
         if not view:
             return
+        view = _by_ko(view)
         import pandas as pd
         df = pd.DataFrame([{"เลือก": False, "เตะ": x["ko"][5:16], "ลีก": x["lg"], "เจ้าบ้าน": x["home"], "ทีมเยือน": x["away"],
                             "อันดับ": f'{x.get("hr") or "-"}/{x.get("ar") or "-"}', "เจ้า": x.get("nb"), "_mid": x["mid"]} for x in view[:400]]).set_index("_mid")
