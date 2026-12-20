@@ -11,8 +11,13 @@ import math
 import statistics as _st
 from datetime import timedelta
 
-AS_FROM = "2026-12-19 00:00"
-AS_EV = 0.03                    # ได้เปรียบขั้นต่ำเทียบราคายุติธรรม
+AS_FROM = "2026-12-19 00:00"     # ไม้กฎรุ่น 1 (ไม่นับแล้ว)
+AS_EV = 0.04                    # ได้เปรียบขั้นต่ำเทียบราคายุติธรรม (รุ่น 1 = 0.03)
+# กฎรุ่น 2 (20 ธ.ค. 2026 ผู้ใช้สั่ง): ได้เปรียบ ≥ +4% และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25
+# เทียบรอบดึงราคาก่อนหน้า (≤ AS_MOVE_GAP นาที · ค่ากลางจาก apimove.prev) · นับใหม่จาก AS_FROM2 · เกณฑ์ผ่านเดิม
+AS_RV = 2
+AS_FROM2 = "2026-12-20 00:00"
+AS_MOVE_GAP = 180
 AS_MIN_BOOKS = 4                # เจ้าที่เรตเดียวกันอย่างน้อยเท่านี้ (ไม่นับเจ้าที่หลุด)
 AS_MAX = 8                      # ติดตามไม่เกินกี่คู่ต่อวัน (คู่ละราว 3 ครั้งตอนปิด)
 AS_MIN_LEAD, AS_MAX_LEAD = 20, 12 * 60   # นาทีก่อนเตะ
@@ -37,10 +42,36 @@ def _mode_line(rows):
     return max(by, key=lambda k: len(by[k])) if by else None
 
 
-def find(snaps, sched, now):
-    """snaps = apiodds.parse(ทุกคู่) · sched = {matchId(str): คู่ในตารางแข่ง} -> [ราคาหลุด] เรียงจากได้เปรียบมากสุด"""
+def move_for(kind, side, prev_line, line):
+    """เรตเปลี่ยนจาก prev_line เป็น line เข้าข้างฝั่งที่แทงไหม (แฮนดิแคปเจ้าบ้าน: เรตลดลง · เยือน: เพิ่มขึ้น · สูง: เส้นขึ้น · ต่ำ: เส้นลง)"""
+    if prev_line is None or abs(line - prev_line) < 0.25 - 1e-9:
+        return "flat" if prev_line is not None else "none"
+    up = line > prev_line
+    return "for" if (kind, side, up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
+
+
+def _prev_lines(prev, now):
+    """apimove.prev -> {(mid, kind): เรตรอบก่อน} เฉพาะรอบก่อนที่ไม่เก่ากว่า AS_MOVE_GAP นาที"""
+    from datetime import datetime
+    out = {}
+    for mid, v in (prev or {}).items():
+        try:
+            gap = (now - datetime.strptime(v.get("at", ""), "%Y-%m-%d %H:%M")).total_seconds() / 60
+        except Exception:  # noqa
+            continue
+        if 0 < gap <= AS_MOVE_GAP:
+            for kind in ("hdp", "ou"):
+                if v.get(kind):
+                    out[(str(mid), kind)] = (v[kind][0], v["at"])
+    return out
+
+
+def find(snaps, sched, now, prev=None):
+    """snaps = apiodds.parse(ทุกคู่) · sched = {matchId(str): คู่ในตารางแข่ง} · prev = apimove.prev (ค่ากลางรอบก่อน)
+    -> [ราคาหลุดที่ได้เปรียบ ≥ AS_EV และเรตเปลี่ยนเข้าข้าง] เรียงจากได้เปรียบมากสุด"""
     import livescore as LS
     out = []
+    pl = _prev_lines(prev, now)
     for mid, s in snaps.items():
         m = sched.get(mid)
         ko = LS.kick(m) if m else None
@@ -54,6 +85,7 @@ def find(snaps, sched, now):
             L = _mode_line(rows)
             if L is None:
                 continue
+            pv, pat = pl.get((mid, kind), (None, None))
             for r in rows:
                 if abs(r[4] - L) > 1e-9 or 1 / (1 + r[5]) + 1 / (1 + r[6]) < 1.0:
                     continue                           # คนละเรต / ค่าต๋งติดลบ (ราคาค้างหรือผิด)
@@ -64,8 +96,8 @@ def find(snaps, sched, now):
                 pa = fr[0]
                 for side, w, p in (("a", r[5], pa), ("b", r[6], 1 - pa)):
                     ev = (1 + w) * p - 1
-                    if ev >= AS_EV:
-                        out.append({"mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
+                    if ev >= AS_EV and move_for(kind, side, pv, L) == "for":
+                        out.append({"rv": AS_RV, "prev_line": pv, "prev_at": pat, "mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
                                     "ev": round(ev, 4), "p": round(p, 4), "n": fr[3], "at": now.strftime("%Y-%m-%d %H:%M"),
                                     "ko": ko.strftime("%Y-%m-%d %H:%M"), "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                                     "league": m.get("leagueShortName") or m.get("leagueName") or ""})
@@ -73,13 +105,13 @@ def find(snaps, sched, now):
     return out
 
 
-def update(scan, snaps, sched, now):
+def update(scan, snaps, sched, now, prev=None):
     """เพิ่มราคาหลุดใหม่ (ไม่เกิน AS_MAX/วัน · คู่ละ 1 ไม้) และอัปเดตราคาปิดของที่ติดตามอยู่ -> scan (dict ใน api_odds.json)"""
     flags = scan.setdefault("flags", {})
     day = now.strftime("%Y-%m-%d")
     per_day = scan.setdefault("day", {})
     seen = {f["mid"] for f in flags.values()}
-    for x in find(snaps, sched, now):
+    for x in find(snaps, sched, now, prev):
         if per_day.get(day, 0) >= AS_MAX:
             break
         if x["mid"] in seen:
@@ -118,9 +150,13 @@ def watch_kos(scan, now):
     return [f["ko"] for f in (scan.get("flags") or {}).values() if f.get("ko", "") > t]
 
 
+def counted(f):
+    return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM2
+
+
 def stats(done):
-    """done = ไม้ที่เตะแล้ว (store.state["api_scan"]) -> สรุปตามเกณฑ์"""
-    done = [f for f in done if f.get("at", "") >= AS_FROM and f.get("close")]
+    """done = ไม้ที่เตะแล้ว (store.state["api_scan"]) -> สรุปตามเกณฑ์ (เฉพาะกฎรุ่นปัจจุบัน)"""
+    done = [f for f in done if counted(f) and f.get("close")]
     same = [f["close"]["clv"] for f in done if "clv" in f["close"]]
     moved = [f["close"]["dir"] for f in done if "dir" in f["close"]]
     n = len(same)

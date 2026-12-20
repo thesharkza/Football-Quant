@@ -749,7 +749,7 @@ def api_scan_open():
     import apiodds as AO
     import apiscan as SC
     t = AO._fmt(AO._now())
-    fl = [f for f in ((AO.load(DATA_DIR).get("scan") or {}).get("flags") or {}).values() if f.get("ko", "") > t]
+    fl = [f for f in ((AO.load(DATA_DIR).get("scan") or {}).get("flags") or {}).values() if f.get("ko", "") > t and f.get("rv") == SC.AS_RV]   # กฎรุ่นปัจจุบันเท่านั้น
     return sorted(fl, key=lambda f: f["ko"]), SC
 
 
@@ -785,12 +785,15 @@ def api_compare_section(store_):
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
     st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคากลางของเจ้าอื่นจนได้เปรียบ ≥ "
-                f"{SC.AS_EV:.0%} (ติดตามไม่เกิน {SC.AS_MAX} คู่/วัน) · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง ส่งรูปเข้าวิเคราะห์ตามปกติ")
+                f"{SC.AS_EV:.0%} **และเรตตลาดเพิ่งเปลี่ยนเข้าข้างฝั่งนั้น** (เทียบรอบดึงราคาก่อน ≤ {SC.AS_MOVE_GAP // 60} ชม.) "
+                f"· ติดตามไม่เกิน {SC.AS_MAX} คู่/วัน · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง")
     if fl:
         st.dataframe(pd.DataFrame([{
             "เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
             "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
             "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
+            "เรตรอบก่อน": ("—" if f.get("prev_line") is None else
+                           _hdp_txt(f["prev_line"] if f["side"] == "a" else -f["prev_line"]) if f["kind"] == "hdp" else f"{f['prev_line']:g}"),
             "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
             "เจอเมื่อ": f["at"][11:]} for f in fl]), hide_index=True, use_container_width=True)
     else:
@@ -852,7 +855,9 @@ def api_compare_section(store_):
         if r_fh["rows"]:
             st.dataframe(pd.DataFrame(r_fh["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
     with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
-        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM[:10]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
+        st.caption(f"กฎรุ่น {SC.AS_RV} (20 ธ.ค. 2026): ได้เปรียบตอนเจอ ≥ {SC.AS_EV:.0%} และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25 "
+                   f"เทียบรอบดึงราคาก่อน · ไม้กฎรุ่น 1 (≥ 3% ไม่ดูเรต) ไม่นับแล้ว")
+        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM2[:10]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
                    f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
         st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
         fo, ag = r_scan["moved"]
