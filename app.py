@@ -1071,9 +1071,13 @@ def api_flow_all(state):
     st.caption(f"{len(rows)} ไม้ · ผลจริง: " + AR.text(AR.summary(done, FL.line_flow))
                + (f" · CLV เฉลี่ย {sum(clv) / len(clv):+.2%} ({len(clv)} ไม้ที่ราคาปิดเรตเดิม)" if clv else ""))
     if rows:
-        st.dataframe(pd.DataFrame([_fl_row(f) for f in rows]), hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
-        st.download_button("⬇️ ดาวน์โหลด CSV (มีผลได้เสียและกำไร)", pd.DataFrame([FL.export_row(f) for f in rows]).to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"flow7_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl")
+        view = pd.DataFrame([_fl_row(f) for f in rows])
+        st.dataframe(view, hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
+        d1, d2 = st.columns(2)
+        d1.download_button("⬇️ ดาวน์โหลด CSV (แบบในตารางนี้)", view.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"flow7_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl", use_container_width=True)
+        d2.download_button("⬇️ CSV ละเอียด (ตัวเลขแยกช่อง ไว้คำนวณ)", pd.DataFrame([FL.export_row(f) for f in rows]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"flow7_raw_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl_raw", use_container_width=True)
     sk = (state or {}).get("api_flow_skip") or {}
     if sk:
         st.caption("คู่ที่ตัดสินแล้วรายวัน (แทง + ข้ามแยกเหตุ · นับเฉพาะคู่ที่มีรอบดึงราคาช่วง 30–90 นาทีก่อนเตะ ตอนเซิร์ฟเวอร์ทำงาน)")
