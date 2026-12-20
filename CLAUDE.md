@@ -80,6 +80,10 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - Up + water ≥ 0.01 higher than open → under only if water ≥ `FL_OU_WMAX` 0.90; below 0.90 → over (`up_high` / `up_high90`).
       - Up + water ≥ 0.01 lower than open → over only if water < 0.90; 0.90 or more → under (`up_low` / `up_low90`).
       - Exactly 0.90 counts as "under" (owner's choice). Water within 0.01 of open → skip. Down and flat rules unchanged.
+    - Rule v3 for both markets (`FL_HDP_RV` = `FL_OU_RV` = 3, set by the owner on 20 Dec 2026; both counts restart, v2 flags are not counted):
+      - Fewer than `FL_MIN_BOOKS` 6 books in the market's consensus at decision → skip (`fewbooks`, "price moves little").
+      - A bet from the v2 rules needs the other market to confirm by line only (consensus line now vs that market's opening line, `cross_check`): HDP up (giver deeper) → O/U line higher; HDP down → O/U line lower; O/U up → HDP giver deeper; O/U down → HDP moves toward the receiver.
+      - Other market flat (`cross_flat`), moving the other way (`cross_against`) or missing (`cross_none`) → skip. Flags store `x_open`/`x_now`, shown as "อีกตลาด".
     - Down → bet the other side only if the line never bounced and is still moving down vs a reference snapshot about 3 h earlier (2–4 h). Bounced, stalled or no reference → skip. Line unchanged → no bet.
     - Bet at the best price on the consensus line. No daily cap: `FL_DAY_MAX` = None (owner asked 19 Dec 2026; it was 30 per market per day, and the earlier days never reached it). Each flag is about 0.4 KB in synced state, so watch the state size.
     - For counted flags without a close, the background thread makes one extra fetch ≤ 12 min before kickoff (only below `SCAN_BUDGET`). A simulated day added about 11 calls.

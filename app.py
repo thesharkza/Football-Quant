@@ -922,7 +922,10 @@ def _fl_row(f):
     if f.get("w_open") is not None and f.get("w_now") is not None:
         wv = f'{f["w_open"]:.2f} → {f["w_now"]:.2f}'
     return {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
-            "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv, "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")) + ("" if FL.counted(f) or f.get("at", "") < FL.FL_FROM else " (กฎแฮนดิแคปรุ่นเก่า ไม่นับ)"),
+            "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv,
+            "อีกตลาด เปิด→ตอนนี้": ("" if f.get("x_open") is None else
+                                   (f'สูง/ต่ำ {f["x_open"]:g} → {f["x_now"]:g}' if f["kind"] == "hdp" else f'แฮนดิแคป {_hdp_txt(f["x_open"])} → {_hdp_txt(f["x_now"])}')),
+            "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")) + ("" if FL.counted(f) or f.get("at", "") < FL.FL_FROM else f" (กฎรุ่น {f.get('rv') or 1} ไม่นับ)"),
             "แทง": bet, "ราคา": f'{f["w"]:.2f} {AO.book_label(f["book"])}' if f.get("w") is not None else "-",
             "ราคาปิด": (("ไม่มีราคาปิด" if f.get("noclose") else "") if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
                                          ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else ""))),
@@ -1024,7 +1027,9 @@ def api_flow_section(r_fl, state=None):
                    f"· สูง/ต่ำ (กฎรุ่น 2 ของคุณ · นับใหม่ตั้งแต่ 19 ธ.ค.): ฝั่งหลัก = สูง · ไหลขึ้น + น้ำสูงเปลี่ยนจากเปิด → น้ำ < {FL.FL_OU_WMAX:.2f} แทงสูง · ≥ {FL.FL_OU_WMAX:.2f} แทงต่ำ "
                    f"· แฮนดิแคป (กฎรุ่น 2 ของคุณ): ต่อมากขึ้น + น้ำทีมต่อต่ำกว่าเปิด หรือไม่เกิน {FL.FL_HDP_WMAX:.2f} → ทีมต่อ · ต่อน้อยลงเรื่อย ๆ → ทีมรอง · ไหลลงเรื่อย ๆ = ไม่เคยเด้งกลับ "
                    f"และยังไหลต่อเทียบราว 3 ชม. ก่อน · แทงที่ราคาดีที่สุดในเรตนั้น วัดกับราคายุติธรรมตอนปิด (≤ {FL.FL_CLOSE_MAX} นาทีก่อนเตะ) "
-                   f"· ตัดสินแยกแต่ละตลาดเมื่อครบ {FL.FL_NEED} ไม้ที่ราคาปิดเรตเดิม")
+                   f"· ตัดสินแยกแต่ละตลาดเมื่อครบ {FL.FL_NEED} ไม้ที่ราคาปิดเรตเดิม "
+                   f"· **กฎรุ่น {FL.FL_HDP_RV} (20 ธ.ค. · นับใหม่ทั้งสองตลาด):** เจ้าน้อยกว่า {FL.FL_MIN_BOOKS} → ข้าม · ต้องมีอีกตลาดยืนยันด้วยเรต: "
+                   f"แฮนดิแคปไหลขึ้น/ลง ↔ เส้นสูง/ต่ำสูงขึ้น/ต่ำลง · สูง/ต่ำไหลขึ้น ↔ ทีมต่อต่อมากขึ้น · สูง/ต่ำไหลลง ↔ แฮนดิแคปไหลไปทางทีมรอง · อีกตลาดนิ่งหรือสวน → ข้าม")
         f_ = lambda x: "—" if x is None else f"{x:+.2%}"
         for kind, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ")):
             r = r_fl[kind]
