@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 19                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 20                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -567,6 +567,19 @@ def apply(store, now=None):
         except Exception:  # noqa
             pass
         mins = int((ko - (_parse_t(snap.get("at")) or ko)).total_seconds() // 60)
+        try:                                               # 🟩 กรอบเขียวไม่มี ⚠️ (greenflow): ไม้คนละตลาด/ฝั่งกับที่มีราคาปิด -> CLV ของตัวเอง
+            import greenflow as GF
+            gm = GF.follow(rec)
+            if gm and not bad and GF.clv_of(rec, gm) is None and not rec.get("gf"):
+                v = q.alt_view(rec, gm)
+                c = close_for(v, snap)
+                if c and not q.clv_check(v, c["line"], c["w_mine"], c["w_other"], c["consensus"]):
+                    cc = q.clv_compute(v, c["line"], c["w_mine"], c["w_other"])
+                    if cc:
+                        rec["gf"] = {"m": gm, "clv": cc.get("clv"), "clv_best": cc.get("clv_best", cc.get("clv")),
+                                     "line": c["line"], "books": c["consensus"], "at": snap.get("at"), "src": "api"}
+        except Exception:  # noqa
+            pass
         targets = [None]
         try:
             import verdict as _V

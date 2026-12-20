@@ -23,6 +23,14 @@ On 19 Dec 2026 the owner asked to treat every system as paper bets until one pas
 - While nothing passes, `gate.paper_note()` puts a 🧻 paper-mode notice on every non-skip verdict box and at the top of the analysis tab. Once a system passes, the notice names it instead. `decide()` is unchanged, so forward counts continue.
 - New systems: they appear automatically if added to `verdict.SOURCES`; a test with its own counter needs a row in `gate.table()`.
 
+## Green CLV box without ⚠️ (greenflow.py)
+
+On 20 Dec 2026 the owner noticed a pattern on the "🧭 CLV อัตโนมัติ" box and asked to count it forward: green box with no ⚠️ → follow.
+- `GF.signal` reads the box exactly like `app.flow_lean_view`: systems in order fade → mix → final → main; the first with a market and a measurable flow sets the colour (flow toward its side ≥ `CLV_LEAN_FLAT` = green). ⚠️ = any system in the box flowing against (main counts even when skipped). The bet = the colour-setting system's market.
+- Counted from `GF_FROM` 2026-12-20 16:00 (records analysed after the backtest). CLV at best price: `gate.clv_best` for that market, else `rec["gf"]`, which `apiodds.apply` computes from the API close (`alt_view` + `close_for` + `clv_compute`) without touching `clv`/`clv_alt`.
+- Pass after `GF_NEED` 60 bets with CLV: mean ≥ +1.0% and z ≥ 2. Reaching 60 without both = fail. Don't change these numbers. Back-data before counting (not used to judge): 355 bets with CLV, mean −1.18%, z −3.6.
+- Shown as a verdict source (`_src_green`, compare), a line in the CLV box, its own row in `gate.table()` (excluded from the generic verdict-source rows via `SKIP_SRC`) and a line in `askai._sec_systems`.
+
 ## Match-by-match learning (review.py)
 
 After each settled match, `review.review()` separates decision quality from luck. Decision quality comes from the closing price (CLV) of the summary's bet; luck is the result against the line. `_review_chapter` shows the counts, and the settle page shows the review card. The score-vs-market residual (`score_ind`) is a verdict indicator. Systems added later show up in the review automatically, because it reads `verdict.decide()` sources.

@@ -223,7 +223,20 @@ def _src_ai(rec, ctx):
             "note": note + " · ดูเทียบ (เริ่มนับ 17 ธ.ค. 2026)"}
 
 
-SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai)
+def _src_green(rec, ctx):
+    """🟩 กรอบ CLV อัตโนมัติเขียวไม่มี ⚠️ -> ตาม (greenflow.py · 20 ธ.ค. 2026 ผู้ใช้สั่ง) · ดูเทียบ · มีเกณฑ์/แถวของตัวเองใน gate"""
+    import greenflow as GF
+    s = GF.signal(rec)
+    if not s:
+        return {"name": GF_NAME, "role": "compare", "m": None, "note": "กรอบ CLV อัตโนมัติไม่มีสี (ไม่มีราคาเปิด)"}
+    ok = s["color"] == "green" and not s["warn"]
+    why = {"green": "เขียว", "yellow": "เหลือง", "flat": "ราคาไม่ขยับ"}[s["color"]] + (f" มี ⚠️ ({', '.join(s['warn'])})" if s["warn"] else "")
+    return {"name": GF_NAME, "role": "compare", "m": s["m"] if ok else None,
+            "note": (f"ตาม{s['who']} · " if ok else "ข้าม · ") + why + f" · นับตั้งแต่ {GF.GF_FROM[:10]}"}
+
+
+GF_NAME = "กรอบเขียวไม่มี ⚠️"
+SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai, _src_green)
 
 
 # ----------------------------------------------------------------------------- ตรวจข้อมูล

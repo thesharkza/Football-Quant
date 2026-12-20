@@ -293,6 +293,13 @@ def _sec_systems(history, state=None):
             for b in SH.SH_BOOKS) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # 🟩 กรอบ CLV อัตโนมัติเขียวไม่มี ⚠️ -> ตาม
+        import greenflow as GF
+        g = GF.stats(history)
+        out.append(f'กรอบ CLV อัตโนมัติเขียวไม่มี ⚠️ → ตาม: {g["n"]}/{GF.GF_NEED} ไม้'
+                   + (f' CLV {g["mean"] * 100:+.2f}%' if g["mean"] is not None else "") + " · ย้อนหลัง CLV ราคาดีสุด −1.18% · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     try:                                                   # ⑨ ราคา Sbobet ดีกว่าราคายุติธรรมของ Pinnacle
         import apivalue as VL
         r = VL.stats((state or {}).get("api_value") or [])
