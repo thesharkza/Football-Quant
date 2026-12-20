@@ -27,7 +27,7 @@ On 19 Dec 2026 the owner asked to treat every system as paper bets until one pas
 
 On 20 Dec 2026 the owner noticed patterns on the "🧭 CLV อัตโนมัติ" box and asked to count two rules forward.
 - `GF.signal` reads the box exactly like `app.flow_lean_view`: systems in order fade → mix → final → main (main counts even when skipped). Each system with a market and measurable flow is ✅ (flow toward its side ≥ `CLV_LEAN_FLAT`), ⚠️ (against) or ➖ (flat); the first one sets the colour.
-- Rule "green" 🟩: green with no ⚠️ → bet the colour-setting system's market. Counted from `GF_FROM` 2026-12-20 16:00.
+- Rule "green" 🟩: green, no ⚠️, and every measurable system picks the same market/side → bet it. Owner added the same-pick condition at 16:45 on 20 Dec 2026 (e.g. mix on the HDP favourite but main on under = skip), so the count restarted from `GF_FROM` 2026-12-20 17:30 (`GF_VER` 3).
 - Rule "fade" 🟨: yellow and every measurable system is ⚠️ (no ✅, no ➖) → bet the other side of the colour-setting system's market. Counted from `YF_FROM` 2026-12-20 18:00.
 - CLV at best price: `gate.clv_best` for that market, else `rec["gf"][market]`, which `apiodds.apply` computes from the API close (`alt_view` + `close_for` + `clv_compute`) without touching `clv`/`clv_alt`.
 - Pass, per rule, after `GF_NEED` 60 bets with CLV: mean ≥ +1.0% and z ≥ 2. Reaching 60 without both = fail. Don't change these numbers. Back-data before counting (not used to judge): green 355 bets with CLV, mean −1.18%, z −3.6; fade 446 bets, −6.0% profit, every period negative.
