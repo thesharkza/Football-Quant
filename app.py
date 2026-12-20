@@ -924,7 +924,7 @@ def _fl_row(f):
     return {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
             "เปิด": o_txt, "ตอนตัดสิน": n_txt, "น้ำฝั่งหลัก เปิด→ตอนนี้": wv, "กฎ": FL.RULE_TH.get(f.get("rule"), f.get("rule")) + ("" if FL.counted(f) or f.get("at", "") < FL.FL_FROM else " (กฎแฮนดิแคปรุ่นเก่า ไม่นับ)"),
             "แทง": bet, "ราคา": f'{f["w"]:.2f} {AO.book_label(f["book"])}' if f.get("w") is not None else "-",
-            "ราคาปิด": ("" if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
+            "ราคาปิด": (("ไม่มีราคาปิด" if f.get("noclose") else "") if not cl else (f"CLV {cl['clv']:+.1%}" if cl.get("clv") is not None else
                                          ("ขยับต่อ" if cl.get("dir") == "for" else "ย้อนกลับ" if cl.get("dir") else ""))),
             "ผลจริง": _fl_res(f)}
 
@@ -1071,9 +1071,24 @@ def api_flow_all(state):
     st.caption(f"{len(rows)} ไม้ · ผลจริง: " + AR.text(AR.summary(done, FL.line_flow))
                + (f" · CLV เฉลี่ย {sum(clv) / len(clv):+.2%} ({len(clv)} ไม้ที่ราคาปิดเรตเดิม)" if clv else ""))
     if rows:
-        st.dataframe(pd.DataFrame([_fl_row(f) for f in rows]), hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
-        st.download_button("⬇️ ดาวน์โหลด CSV (มีผลได้เสียและกำไร)", pd.DataFrame([FL.export_row(f) for f in rows]).to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"flow7_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl")
+        view = pd.DataFrame([_fl_row(f) for f in rows])
+        st.dataframe(view, hide_index=True, use_container_width=True, height=min(38 * len(rows) + 40, 600))
+        d1, d2 = st.columns(2)
+        d1.download_button("⬇️ ดาวน์โหลด CSV (แบบในตารางนี้)", view.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"flow7_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl", use_container_width=True)
+        d2.download_button("⬇️ CSV ละเอียด (ตัวเลขแยกช่อง ไว้คำนวณ)", pd.DataFrame([FL.export_row(f) for f in rows]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"flow7_raw_{q.now_th('%Y%m%d_%H%M')}.csv", mime="text/csv", key="fl_all_dl_raw", use_container_width=True)
+    sk = (state or {}).get("api_flow_skip") or {}
+    if sk:
+        st.caption("คู่ที่ตัดสินแล้วรายวัน (แทง + ข้ามแยกเหตุ · นับเฉพาะคู่ที่มีรอบดึงราคาช่วง 30–90 นาทีก่อนเตะ ตอนเซิร์ฟเวอร์ทำงาน)")
+        out = []
+        for d in sorted(sk, reverse=True):
+            for kind, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ")):
+                c = sk[d].get(kind) or {}
+                if c:
+                    out.append({"วันที่เตะ": d, "ตลาด": nm, "แทง": c.get("bet", 0), "ข้าม": sum(v for k, v in c.items() if k != "bet"),
+                                "เหตุที่ข้าม": " · ".join(f"{FL.SKIP_TH.get(k, k)} {v}" for k, v in sorted(c.items(), key=lambda x: -x[1]) if k != "bet")})
+        st.dataframe(pd.DataFrame(out), hide_index=True, use_container_width=True)
 
 
 def api_move_par_section(store_, r_mv, r_par):
