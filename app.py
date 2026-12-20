@@ -642,7 +642,8 @@ def flow_lean_view(rec, mix_m=None):
         _rule = None
         if rel == "ตรง" and "สวน" not in _vals and len({m_ for nm_, m_ in rows if m_ and rels.get(nm_)}) == 1:
             _rule = "green"
-        elif rel == "สวน" and _vals and all(v_ == "สวน" for v_ in _vals):
+        elif (rel == "สวน" and _vals and all(v_ == "สวน" for v_ in _vals)
+              and len({m_ for nm_, m_ in rows if m_ and rels.get(nm_)}) == 1):
             _rule = "fade"
         if _rule:
             _first = next(k_ for k_ in ("ระบบสวนต่อ", "ระบบมิกซ์", "ตัดสินใจสุดท้าย", "ระบบหลัก") if rels.get(k_))
