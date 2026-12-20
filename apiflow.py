@@ -284,20 +284,48 @@ def watch_kos(fl, now):
 
 
 def keep(state, fl):
-    """ไม้ที่เตะแล้วและมีราคาปิด -> state["api_flow"] · ผลจริงที่มาทีหลังก็อัปเดต -> True ถ้ามีของใหม่"""
+    """ไม้ที่นับและเตะแล้ว -> state["api_flow"] (รวมไม้ที่ไม่มีราคาปิด · noclose · 20 ธ.ค. 2026 ผู้ใช้ขอ: เดิมทิ้งเงียบ ๆ)
+    ผลจริงที่มาทีหลังก็อัปเดต · สรุปคู่ที่ข้ามรายวัน -> state["api_flow_skip"] -> True ถ้ามีของใหม่"""
     kept = state.setdefault("api_flow", [])
     have = {(x.get("mid"), x.get("kind")): x for x in kept}
     new = False
     for f in (fl.get("flags") or {}).values():
         k2 = (f["mid"], f["kind"])
-        if f.get("close_final") and f.get("close") and counted(f) and k2 not in have:
+        if f.get("close_final") and counted(f) and k2 not in have:
             kept.append({k: f.get(k) for k in ("mid", "kind", "side", "rule", "line", "w", "book", "n", "open", "p", "at", "ko",
-                                               "lead", "name", "league", "w_open", "w_now", "close", "res", "rv")})
+                                               "lead", "name", "league", "w_open", "w_now", "close", "res", "rv")}
+                        | ({"noclose": True} if not f.get("close") else {}))
             new = True
         elif k2 in have and f.get("res") is not None and have[k2].get("res") is None:
             have[k2]["res"] = f["res"]
             new = True
+    if _skip_days(state, fl):
+        new = True
     return new
+
+
+def _skip_days(state, fl):
+    """วันที่จบแล้ว (เตะก่อนวันนี้): จำนวนไม้ที่แทง + คู่ที่ข้ามแยกเหตุ ต่อตลาด -> state["api_flow_skip"][วัน] (เขียนครั้งเดียวต่อวัน
+    · นับเฉพาะตอนเซิร์ฟเวอร์ทำงาน และมีรอบดึงราคาในช่วงตัดสิน · ไม่ใช้โควตา)"""
+    import football_quant_v58 as q
+    today = q.now_th("%Y-%m-%d")
+    sk = state.setdefault("api_flow_skip", {})
+    days = {}
+    for k, v in (fl.get("skips") or {}).items():
+        d, kind = v.get("ko", "")[:10], k.rsplit("|", 1)[-1]
+        if d and d < today and d not in sk:
+            c = days.setdefault(d, {}).setdefault(kind, {})
+            c[v.get("why", "?")] = c.get(v.get("why", "?"), 0) + 1
+    for f in (fl.get("flags") or {}).values():
+        d = f.get("ko", "")[:10]
+        if d and d < today and d not in sk and counted(f):
+            c = days.setdefault(d, {}).setdefault(f["kind"], {})
+            c["bet"] = c.get("bet", 0) + 1
+    for d, c in days.items():
+        sk[d] = c
+    for d in sorted(sk)[:-60]:
+        sk.pop(d, None)
+    return bool(days)
 
 
 def _calc(xs):
