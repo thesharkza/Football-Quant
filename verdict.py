@@ -248,6 +248,8 @@ def _src_green(rec, ctx):
             note = "ระบบหลัก ✅ ราคาไหลเข้า → ตาม" if k == "mfol" else "ระบบหลัก ⚠️ ราคาไหลสวน → แทงอีกฝั่ง"
         else:
             note = "ข้าม · " + ("ระบบหลักไม่มีข้อมูลราคาเปิด" if not x else {"green": "ระบบหลัก ✅", "yellow": "ระบบหลัก ⚠️", "flat": "ระบบหลัก ➖ ราคาไม่ขยับ"}[x[2]])
+            if x and x[2] != "flat" and not mr:
+                note += " · มีระบบเลือกคนละตลาด (แฮนดิแคป/สูงต่ำ)"
         out.append({"name": nm, "role": "compare", "m": mm if mr == k else None,
                     "note": note + f" · นับตั้งแต่ {GF.RULES[k]['from'][:16]}"})
     return out
