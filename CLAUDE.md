@@ -23,6 +23,14 @@ On 19 Dec 2026 the owner asked to treat every system as paper bets until one pas
 - While nothing passes, `gate.paper_note()` puts a 🧻 paper-mode notice on every non-skip verdict box and at the top of the analysis tab. Once a system passes, the notice names it instead. `decide()` is unchanged, so forward counts continue.
 - New systems: they appear automatically if added to `verdict.SOURCES`; a test with its own counter needs a row in `gate.table()`.
 
+## Stats count only API records (21 Dec 2026)
+
+The owner asked to clear old history and start counting again from the API-price era, counting only records analysed from the API (`rec["src"] == "api"`). Nothing is deleted.
+- `q.stat_history(history, state)` returns a `ScopedHist` (API records only, `.full` = everything); `app.stat_hist(store)` wraps it. The toggle "ดูสถิติรวมประวัติเก่าด้วย" at the top of the 🏁 section sets `state["hist_all"]` to count everything again.
+- Used for counts and displays only: stats story, 🏁 gate table and `gate.refresh` (paper mode), card counters (greenflow, 📚 clvgroup, verdict stats, AI stats, CLV close lookups, `clv_lean_track`), risk status, FH stats, lab/price-state stories, and the settled list in the history tab.
+- Not used for system inputs (blend/fade/side-live/score bias, routing stats such as `dp_st`), the image-vs-API tests ①②⑥, or anything that saves. Walk-forward helpers (`blend.walk`, `blend.mix_map`, `q.combo_walk`, `mix2._walk_map`) call `q.full_of` so each system's picks stay the same as with the full history; `blend.walk` then shows only the filtered ids.
+- New stats code should take `stat_hist(store)`; new walk-forward code should call `q.full_of(history)` first.
+
 ## CLV box rules (greenflow.py)
 
 On 20 Dec 2026 the owner noticed patterns on the "🧭 CLV อัตโนมัติ" box and asked to count four rules forward.

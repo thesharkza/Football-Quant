@@ -577,7 +577,7 @@ def add_fade(res, history):
         import dpick as _DP
         res["dp_st"] = _DP.stats(history)                # ระบบสวนต่อไม่ผ่าน -> หัวการ์ดใช้ไม้ต่อไม้ V2
         import verdict as _V
-        res["verd_st"] = _V.stats(history)               # ผลจริงของบทสรุปไม้เดียว (หัวการ์ด)
+        res["verd_st"] = _V.stats(stat_hist(page_store()))               # ผลจริงของบทสรุปไม้เดียว (หัวการ์ด)
         import review as _RV
         res["score_bias"] = _RV.bias_map(history)        # สกอร์จริงเทียบที่ตลาดคาด แยกกลุ่ม (ตัวชี้วัดในบทสรุป)
     except Exception:  # noqa
@@ -642,7 +642,7 @@ def flow_lean_view(rec, mix_m=None):
         for _rule, _gm in (_GF.rule_of(_s), _GF.main_rule(_s)):
             if not _rule:
                 continue
-            _g = _GF.stats(page_store().history)[_rule]
+            _g = _GF.stats(stat_hist(page_store()))[_rule]
             lines += ["", f"{_GF.RULES[_rule]['name']} **{q._mk_name(f, _gm)}** · ไม้ทดสอบ (ไม้กระดาษ) · นับแล้ว {_g['n']}/{_GF.GF_NEED} ไม้"
                       + (f" CLV {_g['mean']:+.2%}" if _g["mean"] is not None else "") + f" · {_GF.RULES[_rule]['ref']} (ยังไม่มีหลักฐานว่าได้เปรียบ)"]
     except Exception:  # noqa
@@ -652,7 +652,7 @@ def flow_lean_view(rec, mix_m=None):
         import clvgroup as _CG
         _ms = {k_: (m_ if m_ in q._PAIR4 else None) for k_, m_ in
                (("fade", fd_m), ("mix", mix_m), ("main", pk.get("market")), ("final", (fv or {}).get("market")))}
-        _sg, _info = _CG.lookup(_CG.stats(page_store().history), rec, _ms)
+        _sg, _info = _CG.lookup(_CG.stats(stat_hist(page_store())), rec, _ms)
         if _sg is not None:
             lines += [""] + _CG.view_lines(_info, _sg)
             if _info:
@@ -672,6 +672,12 @@ def flow_lean_view(rec, mix_m=None):
     st.caption("คิดแบบเดียวกับ CLV: ถ้าแทงที่ราคาเปิด แล้วราคาปัจจุบัน (ตัดค่าต๋ง) คือราคายุติธรรม ได้เปรียบ/เสียเปรียบกี่ % "
                "(ราคาไม่ขยับ = 0) · ระบบหลักใช้การไหลของราคาเป็นส่วนหนึ่งของคะแนนอยู่แล้ว จึง “ตรงกัน” บ่อยกว่าธรรมชาติ · "
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
+
+
+def stat_hist(store_):
+    """ประวัติสำหรับนับสถิติ (21 ธ.ค. 2026 เจ้าของสั่ง: นับใหม่เฉพาะคู่ที่วิเคราะห์จาก API · ข้อมูลเก่าไม่ได้ลบ)
+    ตัวเลือก "ดูประวัติเก่าด้วย" ในตั้งค่าขั้นสูง (state["hist_all"]) -> ทั้งหมด"""
+    return q.stat_history(store_.history, store_.state)
 
 
 def legacy_on():
@@ -1413,7 +1419,7 @@ def ai_panel(store_, rec, key):
             except Exception:  # noqa
                 pass
         try:
-            s_ = _A.stats(store_.history)
+            s_ = _A.stats(stat_hist(store_))
             o = s_["own"]
             st.caption(f"ผลไปข้างหน้าของ AI (เริ่ม 17 ธ.ค. 2026 · เกณฑ์ {_A.AI_NEED} ไม้ กำไรบวก CLV บวก): "
                        + (f"{o['n']} ไม้ กำไร {o['profit']:+.2f}" if o["n"] else "ยังไม่มีไม้ที่จบ")
@@ -1522,7 +1528,7 @@ except Exception:  # noqa
     pass
 try:                                                # โหมดไม้กระดาษ / ระบบที่ผ่านเกณฑ์ (gate.py · 19 ธ.ค. 2026) · คำนวณใหม่เมื่อประวัติเปลี่ยน
     import gate as _GT
-    _GT.refresh(page_store().history, page_store().state)
+    _GT.refresh(stat_hist(page_store()), page_store().state)
 except Exception:  # noqa
     pass
 if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
@@ -1552,7 +1558,7 @@ def _tab_open(t):
 # ================================================================ TAB 1
 def risk_banner(store_):
     """แถบเตือนเมื่อถึงเพดานที่ตั้งไว้ (ไม้ที่ลงเงินจริงเท่านั้น)"""
-    rk = q.risk_status(store_.history, store_.params)
+    rk = q.risk_status(stat_hist(store_), store_.params)
     P_ = store_.params
     if rk["day_hit"]:
         st.error(f"ถึงเพดานขาดทุนวันนี้แล้ว ({rk['day']:+.2f} หน่วย · เพดาน −{float(P_['risk_day_limit']):.1f}) · แนะนำหยุดแทงเงินจริงวันนี้ "
@@ -1584,9 +1590,20 @@ def gate_section(store_):
     import pandas as pd
     import gate as G
     st.subheader("🏁 ระบบที่ผ่านเกณฑ์")
+    _all = bool(store_.state.get("hist_all"))
+    _n_api = sum(1 for r in store_.history if r.get("src") == q.STAT_SCOPE_FROM)
+    st.caption(("📂 สถิติทุกหน้านับจากประวัติทั้งหมด (รวมคู่จากรูปเดิม)" if _all else
+                f"🆕 สถิติทุกหน้านับใหม่เฉพาะคู่ที่วิเคราะห์จาก API ({_n_api} คู่) · ประวัติเก่า "
+                f"{len(store_.history) - _n_api} คู่ซ่อนไว้ ไม่ได้ลบ (อยู่ในชีตครบ)"))
+    if IS_ADMIN:
+        _t = st.toggle("ดูสถิติรวมประวัติเก่าด้วย", value=_all, key="hist_all_t")
+        if _t != _all:
+            store_.state["hist_all"] = _t
+            store_.save()
+            st.rerun()
     paper_banner()
     try:
-        rows = G.table(store_.history, store_.state)
+        rows = G.table(stat_hist(store_), store_.state)
     except Exception as e_:  # noqa
         st.caption(f"คำนวณไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
         return
@@ -1946,7 +1963,7 @@ def clv_lean_view(store_, rec, c=None):
         import blend as _BL
         import clvgroup as _CG
         _ms = q.sys_markets(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
-        _cc = _CG.close_check(store_.history, rec, _ms, ln)
+        _cc = _CG.close_check(stat_hist(store_), rec, _ms, ln)
         if _cc:
             (st.success if _cc["same"] else st.info)("\n\n".join(_CG.close_lines(_cc)))
             if _cc.get("info"):
@@ -1961,7 +1978,7 @@ def clv_lean_view(store_, rec, c=None):
     except Exception:  # noqa
         pass
     try:
-        tr = q.clv_lean_track(store_.history)
+        tr = q.clv_lean_track(stat_hist(store_))
         fo, fa = tr["follow"], tr["fade"]
         if fo["n"]:
             st.caption(f"ผลจริงที่ผ่านมา (แทงที่ราคาปิด · {fo['n']} คู่): ตามฝั่งที่ราคาปิดเข้าข้าง {fo['profit']:+.1f} หน่วย (z {fo['z']:+.2f}) · "
@@ -2348,7 +2365,7 @@ with tab2:
         if em:
             show(SP.edit_message(em), key="edit_msg")
             cloud_warn()
-        done_recs = [r for r in reversed(store.history) if r["status"] == "settled"]
+        done_recs = [r for r in reversed(stat_hist(store)) if r["status"] == "settled"]
         if not done_recs:
             st.caption("ยังไม่มีรายการที่บันทึกผลแล้ว")
         else:
@@ -2396,8 +2413,9 @@ def stats_live():
     cache = ss.get("_stats_live")
     if not cache or cache["stamp"] != stamp:
         st_ = q.Store(DATA_DIR)
-        n_done = sum(1 for r in st_.history if r.get("status") == "settled")
-        html_ = SP.stats_story(st_.state, st_.history, st_.params)
+        h_ = stat_hist(st_)
+        n_done = sum(1 for r in h_ if r.get("status") == "settled")
+        html_ = SP.stats_story(st_.state, h_, st_.params)
         if cache and n_done != cache["n"]:
             st.toast(f"มีผลใหม่ อัปเดตสถิติแล้ว ({n_done} นัด)")
         cache = {"stamp": stamp, "html": html_, "n": n_done, "at": q.now_th("%H:%M:%S")}
@@ -2682,7 +2700,7 @@ with tab_lab:
         store = page_store()
         try:
             import lab as LAB
-            show(SP.lab_story(LAB.lab_stats(store.history), LAB), key="lab")
+            show(SP.lab_story(LAB.lab_stats(stat_hist(store)), LAB), key="lab")
         except Exception as _e:  # noqa
             st.error(f"แสดงห้องทดลองไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
@@ -2692,7 +2710,7 @@ with tab_ps:
         store = page_store()
         try:
             import pricestate as PS
-            show(SP.pstate_story(PS.stats(store.history), PS), key="pstate")
+            show(SP.pstate_story(PS.stats(stat_hist(store)), PS), key="pstate")
         except Exception as _e:  # noqa
             st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
         try:
@@ -2761,7 +2779,7 @@ def fh_ls_section(store_):
 
 def fh_tab(store_):
     import fhalf as FH
-    s_ = FH.stats(store_.history)
+    s_ = FH.stats(stat_hist(store_))
     show(SP.fhalf_top(s_, FH), key="fh_top")
 
     # ---- ① ราคาครึ่งแรก (ก่อนเตะ)
