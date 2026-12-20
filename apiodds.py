@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 17                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 18                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -310,7 +310,7 @@ def cycle(data_dir, key, now=None):
                 miss[rid] = miss.get(rid, 0) + 1
         sched = _sched(LS, key, now)
         if not scan_over():
-            SC.update(scan, snaps, sched, now)
+            SC.update(scan, snaps, sched, now, (db.get("move") or {}).get("prev"))   # ก่อน apimove เขียนรอบนี้ทับ
         try:                                           # ราคาขยับแรง (apimove · ไม่ใช้โควตาเพิ่ม)
             import apimove as MV
             ours = {}
