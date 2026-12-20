@@ -65,6 +65,7 @@ def for_record(history, rec):
 
 def _walk_map(history):
     import blend as B
+    history = q.full_of(history)
     return q._hist_memo("mix2_walkmap", history,
                         lambda: {w["id"]: w["m"] for w in B.walk(history)["walk"] if w.get("m")}, MIX2_VER)
 

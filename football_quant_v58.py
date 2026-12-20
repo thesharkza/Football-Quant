@@ -2647,6 +2647,28 @@ def _hist_sig(history):
     return len(history), hash(tuple(acc))
 
 
+class ScopedHist(list):
+    """ประวัติที่กรองไว้สำหรับนับสถิติ (เช่น เฉพาะคู่จาก API) · .full = ประวัติทั้งหมด
+    ตัวเดินตามเวลา (walk/mix_map/combo_walk) ใช้ .full เสมอ เพื่อให้ไม้ของแต่ละระบบเหมือนตอนใช้ประวัติทั้งหมด"""
+    full = None
+
+
+def full_of(history):
+    return getattr(history, "full", None) or history
+
+
+STAT_SCOPE_FROM = "api"     # 21 ธ.ค. 2026 เจ้าของสั่ง: ล้างประวัติเก่า นับใหม่เฉพาะคู่ที่วิเคราะห์จาก API (rec["src"] == "api")
+
+
+def stat_history(history, state):
+    """ประวัติที่ใช้นับสถิติ/ตัวนับ · state["hist_all"] = True -> ทั้งหมด (ดูข้อมูลเก่า) · ข้อมูลเก่ายังอยู่ครบ ไม่ได้ลบ"""
+    if (state or {}).get("hist_all"):
+        return history
+    out = ScopedHist(r for r in history if r.get("src") == STAT_SCOPE_FROM)
+    out.full = full_of(history)
+    return out
+
+
 def _hist_memo(name, history, fn, extra=None):
     """คืนผลที่คำนวณไว้ถ้าประวัติ (และ extra) ไม่เปลี่ยน · เก็บรายการล่าสุดรายการเดียวต่อชื่อ"""
     key = (_hist_sig(history), extra)
@@ -2659,6 +2681,7 @@ def _hist_memo(name, history, fn, extra=None):
 
 
 def combo_walk(history):
+    history = full_of(history)
     return _hist_memo("combo_walk", history, lambda: _combo_walk_calc(history), None)
 
 

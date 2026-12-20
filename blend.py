@@ -138,7 +138,12 @@ def _walk_calc(history):
 
 
 def walk(history):
-    return q._hist_memo("blend_walk", history, lambda: _walk_calc(history), BLEND_VER)
+    full = q.full_of(history)
+    w = q._hist_memo("blend_walk", full, lambda: _walk_calc(full), BLEND_VER)
+    if full is history:
+        return w
+    ids = {r.get("id") for r in history}                 # ประวัติที่กรองไว้นับสถิติ: เดินด้วยทั้งหมด แล้วแสดงเฉพาะคู่ในชุดที่กรอง
+    return {"table": w["table"], "walk": [x for x in w["walk"] if x["id"] in ids]}
 
 
 def blend_pick(f, pick, history):
@@ -156,6 +161,7 @@ def blend_pick(f, pick, history):
 
 def mix_map(history):
     """{id: ไม้มิกซ์} ของทุกรายการ: ที่บันทึกไว้ (รุ่นเดียวกัน) > จากการเดินตามเวลา · ไม่มี = ไม่อยู่ใน dict"""
+    history = q.full_of(history)
     def calc():
         out = {w["id"]: w["m"] for w in walk(history)["walk"]}
         for r in history:
