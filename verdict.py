@@ -241,6 +241,15 @@ def _src_green(rec, ctx):
             note = how + " · " + col if rule == k else "ข้าม · " + col
         out.append({"name": nm, "role": "compare", "m": m if rule == k else None,
                     "note": note + f" · นับตั้งแต่ {GF.RULES[k]['from'][:16]}"})
+    mr, mm = GF.main_rule(s)                           # ระบบหลักอย่างเดียว (21 ธ.ค. 2026 ผู้ใช้สั่ง)
+    x = next((x for x in (s or {}).get("rels") or () if x[0] == "ระบบหลัก"), None)
+    for k, nm in (("mfol", MF_NAME), ("mfade", MFX_NAME)):
+        if mr == k:
+            note = "ระบบหลัก ✅ ราคาไหลเข้า → ตาม" if k == "mfol" else "ระบบหลัก ⚠️ ราคาไหลสวน → แทงอีกฝั่ง"
+        else:
+            note = "ข้าม · " + ("ระบบหลักไม่มีข้อมูลราคาเปิด" if not x else {"green": "ระบบหลัก ✅", "yellow": "ระบบหลัก ⚠️", "flat": "ระบบหลัก ➖ ราคาไม่ขยับ"}[x[2]])
+        out.append({"name": nm, "role": "compare", "m": mm if mr == k else None,
+                    "note": note + f" · นับตั้งแต่ {GF.RULES[k]['from'][:16]}"})
     return out
 
 
@@ -248,6 +257,8 @@ GF_NAME = "กรอบเขียวไม่มี ⚠️ ไม้เหม�
 YF_NAME = "กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน (สวน)"
 OF_NAME = "กรอบเหลือง ✅ 1 เสียง (ตาม ✅)"
 WF_NAME = "กรอบเขียว ⚠️ 1 เสียง (ตาม ⚠️)"
+MF_NAME = "กรอบ 🧭 ระบบหลัก ✅ (ตาม)"
+MFX_NAME = "กรอบ 🧭 ระบบหลัก ⚠️ (สวน)"
 SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai, _src_green)
 
 

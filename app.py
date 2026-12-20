@@ -636,10 +636,12 @@ def flow_lean_view(rec, mix_m=None):
         sk_ = " · ข้าม" if nm_ == "ระบบหลัก" and not sysm else ""
         lines.append(f"- {nm_} ({q._mk_name(f, m_)}{sk_}): {rel_ic.get(r_, 'ไม่มีข้อมูลราคาเปิด')}")
     rel = rels.get("ระบบสวนต่อ") or rels.get("ระบบมิกซ์") or rels.get("ตัดสินใจสุดท้าย") or rels.get("ระบบหลัก")
-    try:                                               # กรอบ 🧭 4 กฎ นับไปข้างหน้า (greenflow · 20 ธ.ค. 2026)
+    try:                                               # กรอบ 🧭 6 กฎ นับไปข้างหน้า (greenflow · 20–21 ธ.ค. 2026)
         import greenflow as _GF
-        _rule, _gm = _GF.rule_of(_GF.signal(rec))      # กฎเดียวกับที่นับ (อ่านกรอบนี้แบบเดียวกัน)
-        if _rule:
+        _s = _GF.signal(rec)                           # กฎเดียวกับที่นับ (อ่านกรอบนี้แบบเดียวกัน)
+        for _rule, _gm in (_GF.rule_of(_s), _GF.main_rule(_s)):
+            if not _rule:
+                continue
             _g = _GF.stats(page_store().history)[_rule]
             lines += ["", f"{_GF.RULES[_rule]['name']} **{q._mk_name(f, _gm)}** · ไม้ทดสอบ (ไม้กระดาษ) · นับแล้ว {_g['n']}/{_GF.GF_NEED} ไม้"
                       + (f" CLV {_g['mean']:+.2%}" if _g["mean"] is not None else "") + f" · {_GF.RULES[_rule]['ref']} (ยังไม่มีหลักฐานว่าได้เปรียบ)"]
