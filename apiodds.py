@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 20                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 21                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -513,6 +513,142 @@ def restore_open(state, db, now):
     return n
 
 
+AC_GAP = 30                     # นาที: สำรองข้อมูลชั่วคราวขึ้นชีต (state["api_cache"]) ไม่ถี่กว่านี้ · 20 ธ.ค. 2026 เจ้าของขอ (รีบูตแล้วข้อมูลหาย)
+AC_MAX_AGE = 180                # นาที: ข้อมูลสำรองเก่ากว่านี้ไม่เติมกลับ (รอบก่อนของ ④⑤⑧ ใช้ได้ไม่เกิน 180 นาทีอยู่แล้ว)
+AC_AHEAD = 13 * 60              # นาที: เก็บรอบก่อนเฉพาะคู่ที่เตะภายในเท่านี้ (⑤⑧ จับ 1–12 ชม. ก่อนเตะ)
+
+
+def _ac_src(db):
+    """เวลารอบดึงล่าสุดในไฟล์ (ใช้ดูว่ามีอะไรใหม่ให้สำรองไหม)"""
+    ats = [v.get("at", "") for part in ("move", "sharp") for v in ((db.get(part) or {}).get("prev") or {}).values()]
+    return max(ats) if ats else ""
+
+
+def _ac_pack(part, v, ats, base):
+    """รอบก่อนแบบย่อ (ลดขนาด state): [ลำดับเวลาใน ats, ko เป็นนาทีจาก base, hdp, ou]
+    move: hdp/ou = [เรต, p] · sharp: hdp/ou = [[เรต, p] ต่อเจ้าตาม SH_BOOKS..., [เรต, p] ค่ากลางเจ้าอื่น]"""
+    import apisharp as SH
+    at = v.get("at")
+    if at not in ats:
+        ats.append(at)
+    ko = _parse_t(v.get("ko"))
+    out = [ats.index(at), int((ko - base).total_seconds() // 60) if ko else None]
+    for k in ("hdp", "ou"):
+        x = v.get(k)
+        if not x:
+            out.append(None)
+        elif part == "move":
+            out.append(list(x[:2]))
+        else:
+            out.append([(x.get("b") or {}).get(b) for b in SH.SH_BOOKS] + [x.get("c")])
+    return out
+
+
+def _ac_unpack(part, a, ats, base):
+    import apisharp as SH
+    v = {"at": ats[a[0]]}
+    if a[1] is not None:
+        v["ko"] = _fmt(base + timedelta(minutes=a[1]))
+    for k, x in zip(("hdp", "ou"), a[2:4]):
+        if not x:
+            continue
+        if part == "move":
+            v[k] = list(x)
+        else:
+            v[k] = {"b": {b: y for b, y in zip(SH.SH_BOOKS, x[:-1]) if y}, "c": x[-1]}
+    return v
+
+
+def cache_snapshot(db, now):
+    """ข้อมูลชั่วคราวในไฟล์ที่รีบูตแล้วหาย -> dict เล็ก ๆ สำหรับ state["api_cache"]
+    1) ตัวนับ call วันนี้ (รวม/ต่อ key/ตามงาน)  2) ราคารอบก่อนของ ④⑤⑧ (apimove/apisharp prev)  3) เส้นทางราคา ⑦ (apiflow path)"""
+    t, day = _fmt(now), _fmt(now)[:10]
+    old, lim = _fmt(now - timedelta(minutes=AC_MAX_AGE)), _fmt(now + timedelta(minutes=AC_AHEAD))
+
+    ats, base = [], _parse_t(t)
+
+    def prev_of(part):
+        out = {}
+        for mid, v in (((db.get(part) or {}).get("prev")) or {}).items():
+            if v.get("at", "") >= old and t < v.get("ko", t + "~") <= lim:
+                out[mid] = _ac_pack(part, v, ats, base)
+        return out
+
+    fl = db.get("flow") or {}
+    return {"at": t, "src": _ac_src(db), "day": day,
+            "calls": {day: (db.get("calls") or {}).get(day, 0)},
+            "calls_k": {fp: {day: c[day]} for fp, c in (db.get("calls_k") or {}).items() if (c or {}).get(day)},
+            "calls_by": {day: dict((db.get("calls_by") or {}).get(day) or {})},
+            "move_prev": prev_of("move"), "sharp_prev": prev_of("sharp"), "ats": ats,
+            "flow_path": {k: v for k, v in (fl.get("path") or {}).items() if v.get("ko", "") > t},
+            "flow_reset": fl.get("reset")}
+
+
+def restore_cache(state, db, now):
+    """เติมข้อมูลสำรองจาก state["api_cache"] กลับเข้าไฟล์ (หลังรีบูต) -> จำนวนที่เติม (แก้ db ในที่ · ไม่ทับของที่มีอยู่)"""
+    ac = state.get("api_cache") or {}
+    at = _parse_t(ac.get("at"))
+    if not at or (now - at).total_seconds() / 60 > AC_MAX_AGE:
+        return 0
+    n, day = 0, _fmt(now)[:10]
+    if ac.get("day") == day:                               # ตัวนับ call: เอาค่ามากกว่า (กันใช้เกินงบหลังรีบูต)
+        for k in ("calls", "calls_by"):
+            src, dst = (ac.get(k) or {}).get(day), db.setdefault(k, {}).setdefault(day, {} if k == "calls_by" else 0)
+            if k == "calls" and (src or 0) > dst:
+                db[k][day] = src
+                n += 1
+            elif k == "calls_by":
+                for lb, c in (src or {}).items():
+                    if c > dst.get(lb, 0):
+                        dst[lb] = c
+                        n += 1
+        for fp, c in (ac.get("calls_k") or {}).items():
+            cur = db.setdefault("calls_k", {}).setdefault(fp, {})
+            if (c or {}).get(day, 0) > cur.get(day, 0):
+                cur[day] = c[day]
+                n += 1
+    t = _fmt(now)
+    for part in ("move", "sharp"):                         # ราคารอบก่อน ④⑤⑧: เติมเฉพาะคู่ที่ไฟล์ไม่มี
+        prev = db.setdefault(part, {}).setdefault("prev", {})
+        for mid, a in (ac.get(f"{part}_prev") or {}).items():
+            if mid not in prev:
+                try:
+                    prev[mid] = _ac_unpack(part, a, ac.get("ats") or [], at)
+                    n += 1
+                except (TypeError, IndexError, AttributeError):
+                    continue
+    fl = db.setdefault("flow", {})
+    try:
+        import apiflow as FL
+        ok = ac.get("flow_reset") == FL.FL_RESET and state.get("api_flow_reset") == FL.FL_RESET
+    except Exception:  # noqa
+        ok = False
+    if ok:                                                 # เส้นทางราคา ⑦ (รุ่นล้างข้อมูลเดียวกันเท่านั้น)
+        if fl.get("reset") != FL.FL_RESET:                 # ไฟล์ใหม่หลังรีบูต: ทำเครื่องหมายว่าล้างแล้ว (กัน FL.update ล้างเส้นทางที่เติมคืน)
+            fl["flags"] = {k: f for k, f in (fl.get("flags") or {}).items() if FL.counted(f)}
+            fl["reset"] = FL.FL_RESET
+        path = fl.setdefault("path", {})
+        decided = set(fl.get("flags") or {}) | set(fl.get("skips") or {})
+        for k, v in (ac.get("flow_path") or {}).items():
+            if k not in path and k not in decided and v.get("ko", "") > t:
+                path[k] = v
+                n += 1
+    return n
+
+
+def keep_cache(state, db, now):
+    """สำรองข้อมูลชั่วคราวขึ้น state (ซิงก์ขึ้นชีต) เมื่อมีรอบดึงใหม่และห่างจากครั้งก่อน ≥ AC_GAP นาที -> True ถ้าเปลี่ยน"""
+    ac = state.get("api_cache") or {}
+    src = _ac_src(db)
+    if not src or src <= ac.get("src", ""):
+        return False
+    at = _parse_t(ac.get("at"))
+    if at and (now - at).total_seconds() / 60 < AC_GAP:
+        return False
+    state["api_cache"] = cache_snapshot(db, now)
+    return True
+
+
 def apply(store, now=None):
     """เรียกทุกครั้งที่เปิดแอป (เบา: อ่านไฟล์เล็ก) -> จำนวนคู่ที่บันทึกราคาปิดจาก API รอบนี้
     1) ราคาตอนวิเคราะห์ -> rec["api_ana"] ทันที (ไม่รอเตะ · ไม่หายถ้าเซิร์ฟเวอร์รีสตาร์ต)
@@ -529,10 +665,13 @@ def apply(store, now=None):
     with _LOCK:
         db = load(store.dir)
         try:                                               # ไม้ ④⑤ ที่หายจากไฟล์ (รีบูต) -> เติมกลับจาก state
-            if restore_open(store.state, db, now):
+            n_ = restore_open(store.state, db, now)
+            n_ += restore_cache(store.state, db, now)      # ข้อมูลชั่วคราว (ตัวนับ call · รอบก่อน ④⑤⑧ · เส้นทาง ⑦) จากชีต
+            if n_:
                 cur = load(store.dir)
-                for k in ("scan", "move", "flow"):
-                    cur[k] = db[k]
+                for k in ("scan", "move", "flow", "sharp", "value", "calls", "calls_k", "calls_by"):
+                    if k in db:
+                        cur[k] = db[k]
                 save(store.dir, cur)
         except Exception:  # noqa
             pass
@@ -625,6 +764,11 @@ def apply(store, now=None):
     try:                                                   # ⑨ ราคาดีกว่าเจ้าคมที่เตะแล้ว -> state (apivalue)
         import apivalue as VL
         if VL.keep(store.state, db.get("value") or {}):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # สำรองข้อมูลชั่วคราวขึ้นชีต (กันรีบูตแล้วหาย)
+        if keep_cache(store.state, db, now):
             dirty = True
     except Exception:  # noqa
         pass
