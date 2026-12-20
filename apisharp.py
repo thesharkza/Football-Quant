@@ -139,7 +139,7 @@ def update(sh, snaps, sched, now):
                     else:
                         dd[dk] = dd.get(dk, 0) + 1
         if cur:
-            new[mid] = dict(cur, at=t)
+            new[mid] = dict(cur, at=t, ko=_t(ko))      # ko: ใช้ตัดตอนสำรองขึ้นชีต (apiodds.cache_snapshot)
     for mid, v in new.items():
         prev[mid] = v
     for mid in [x for x, v in prev.items() if (now - _parse(v.get("at"))).total_seconds() > 26 * 3600]:

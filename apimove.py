@@ -90,7 +90,7 @@ def update(mv, snaps, sched, now, ours=None):
                 cur[kind] = c
         if not cur:
             continue
-        new[mid] = dict(cur, at=t)
+        new[mid] = dict(cur, at=t, ko=_t(ko))          # ko: ใช้ตัดตอนสำรองขึ้นชีต (apiodds.cache_snapshot)
         p = prev.get(mid) or {}
         pt = p.get("at")
         fresh = pt and 0 < (now - _parse(pt)).total_seconds() / 60 <= MV_MAX_GAP

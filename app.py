@@ -711,6 +711,11 @@ def quota_line():
                    + (" (" + " · ".join(f"{k} {n}" for k, n in sorted(by.items(), key=lambda x: -x[1])) + ")" if by else "")
                    + f" · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET}"
                    + (f" · ใช้ถึง {LS.SWITCH_AT} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)"))
+        ac_ = (page_store().state.get("api_cache") or {})
+        st.caption("☁️ สำรองข้อมูลชั่วคราวขึ้นชีต (ตัวนับ call · ราคารอบก่อน ④⑤⑧ · เส้นทางราคา ⑦): "
+                   + (f"ล่าสุด {ac_['at'][11:]} · {len(ac_.get('move_prev') or {})} คู่ · เส้นทาง ⑦ {len(ac_.get('flow_path') or {})}"
+                      if ac_.get("at") else "ยังไม่มี")
+                   + f" · สำรองทุก ≥ {AO.AC_GAP} นาที · หลังรีบูตเติมกลับเองถ้าไม่เก่ากว่า {AO.AC_MAX_AGE} นาที")
         if getattr(LS, "quota_out", lambda: None)():
             st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ชั่วโมงละครั้ง")
     except Exception:  # noqa
