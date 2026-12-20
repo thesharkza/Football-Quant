@@ -18,23 +18,33 @@
 · "one"   🟨 เหลือง ✅ 1 ระบบ ที่เหลือ ⚠️ 2–3 ระบบ (ไม่มี ➖) และทุก ⚠️ เลือกฝั่งตรงข้ามของ ✅ ในตลาดเดียวกัน → ตามระบบที่ ✅
   (ผู้ใช้สั่ง 20 ธ.ค. 2026 21:10 · ไม้คนละตลาด = ข้าม · นับตั้งแต่ OF_FROM)
 · "warn1" 🟩 เขียว ⚠️ 1 ระบบ ที่เหลือ ✅ 2–3 ระบบ (ไม่มี ➖) และทุก ✅ เลือกฝั่งตรงข้ามของ ⚠️ ในตลาดเดียวกัน → ตามระบบที่ ⚠️
-  (ผู้ใช้สั่ง 20 ธ.ค. 2026 · กลับด้านของ "one" · ไม้คนละตลาด = ข้าม · นับตั้งแต่ WF_FROM)"""
+  (ผู้ใช้สั่ง 20 ธ.ค. 2026 · กลับด้านของ "one" · ไม้คนละตลาด = ข้าม · นับตั้งแต่ WF_FROM)
+· "mfol" / "mfade" ดูระบบหลักในกรอบอย่างเดียว (ผู้ใช้สั่ง 21 ธ.ค. 2026 00:10 · นับตั้งแต่ MF_FROM · แยกเกณฑ์ต่อขา)
+  ระบบหลัก ✅ → ตามระบบหลัก ("mfol") · ⚠️ → แทงอีกฝั่งของตลาดเดียวกัน ("mfade") · ➖ / ไม่มีราคาเปิด = ข้าม
+  ระบบอื่นในกรอบที่มีไม้เลือกคนละตลาด (แฮนดิแคป vs สูง/ต่ำ) = ข้าม · ตลาดเดียวกันคนละฝั่งยังนับ (ผู้ใช้เพิ่ม 21 ธ.ค. 2026 ก่อนเริ่มนับ)
+  นับซ้อนกับ 4 กฎบนได้ (คู่เดียวอาจเข้าทั้ง "green" และ "mfol") · ระบบหลักนับแม้ข้ามเหมือนกรอบ
+  ย้อนหลัง 5 พ.ย. – 20 ธ.ค. เช้า: ✅ตาม 1,238 ไม้ −49.6 หน่วย (−4.0%) CLV ราคาดีสุด −1.26% (684 ไม้ z −5.1)
+  ⚠️สวน 693 ไม้ +2.3 หน่วย (+0.3%) · CLV ราคาดีสุดวัดย้อนหลังไม่ได้ (ราคากลาง −3.21% 338 ไม้ ฝั่งตามราคากลาง −3.01%)"""
 import math
 import statistics as _st
 
 import football_quant_v58 as q
 
-GF_VER = 6
+GF_VER = 7
 GF_FROM = "2026-12-20 17:30"            # รุ่น 1 เริ่ม 16:00 · รุ่น 2 (ไม้ต้องเหมือนกัน) นับใหม่
 YF_FROM = "2026-12-20 18:00"
 OF_FROM = "2026-12-20 21:30"            # กฎ "one" (✅ 1 เสียง)
 WF_FROM = "2026-12-20 21:30"         # กฎ "warn1" (⚠️ 1 เสียง)
+MF_FROM = "2026-12-21 01:00"         # กฎ "mfol"/"mfade" (ระบบหลักอย่างเดียว)
 GF_NEED, GF_CLV, GF_Z = 60, 0.010, 2.0
 ORDER = (("fade", "ระบบสวนต่อ"), ("mix", "ระบบมิกซ์"), ("final", "ตัดสินใจสุดท้าย"), ("main", "ระบบหลัก"))
 RULES = {"green": {"name": "🟩 กรอบเขียวไม่มี ⚠️ ไม้เหมือนกัน → ตาม", "from": GF_FROM, "ref": "ย้อนหลัง 355 ไม้ · CLV ราคาดีสุด −1.18% · z −3.6"},
          "fade": {"name": "🟨 กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน → แทงสวน", "from": YF_FROM, "ref": "ย้อนหลัง 440 ไม้ · กำไร −5.8% (CLV วัดย้อนหลังไม่ได้)"},
          "warn1": {"name": "🟩 กรอบเขียว ⚠️ 1 เสียง ✅ ที่เหลือ → ตาม ⚠️", "from": WF_FROM, "ref": "ย้อนหลัง 112 ไม้ · กำไร −15.0 หน่วย (−13.4%) · CLV ราคาดีสุด −0.82% (105 ไม้ z −1.8)"},
-         "one": {"name": "🟨 กรอบเหลือง ✅ 1 เสียง ⚠️ ที่เหลือ → ตาม ✅", "from": OF_FROM, "ref": "ย้อนหลัง 212 ไม้ · กำไร −20.6 หน่วย (−9.7%) · CLV ราคาดีสุด −2.09% (200 ไม้ z −4.6)"}}
+         "one": {"name": "🟨 กรอบเหลือง ✅ 1 เสียง ⚠️ ที่เหลือ → ตาม ✅", "from": OF_FROM, "ref": "ย้อนหลัง 212 ไม้ · กำไร −20.6 หน่วย (−9.7%) · CLV ราคาดีสุด −2.09% (200 ไม้ z −4.6)"},
+         "mfol": {"name": "🧭 ระบบหลัก ✅ → ตามระบบหลัก", "from": MF_FROM, "ref": "ย้อนหลัง 1,238 ไม้ · กำไร −49.6 หน่วย (−4.0%) · CLV ราคาดีสุด −1.26% (684 ไม้ z −5.1)"},
+         "mfade": {"name": "🧭 ระบบหลัก ⚠️ → แทงสวนระบบหลัก", "from": MF_FROM, "ref": "ย้อนหลัง 693 ไม้ · กำไร +2.3 หน่วย (+0.3%) · CLV ราคาดีสุดวัดย้อนหลังไม่ได้ (ราคากลาง −3.21%)"}}
+MAIN_RULES = ("mfol", "mfade")
 
 
 def signal(r):
@@ -57,7 +67,8 @@ def signal(r):
         rels.append((nm, mk, "flat" if abs(v) < q.CLV_LEAN_FLAT else "green" if v > 0 else "yellow"))
     if not rels:
         return None
-    return {"color": rels[0][2], "who": rels[0][0], "m": rels[0][1], "warn": [x[0] for x in rels if x[2] == "yellow"], "rels": rels}
+    return {"color": rels[0][2], "who": rels[0][0], "m": rels[0][1], "warn": [x[0] for x in rels if x[2] == "yellow"], "rels": rels,
+            "mks": [ms.get(k) for k, _ in ORDER if ms.get(k)]}
 
 
 def rule_of(s):
@@ -79,17 +90,31 @@ def rule_of(s):
     return None, None
 
 
-def bet(r):
-    """-> (กฎ, ตลาด) ที่นับเข้าการทดสอบ หรือ (None, None)"""
-    rule, m = rule_of(signal(r))
-    if rule and str(r.get("created") or "") >= RULES[rule]["from"]:
-        return rule, m
-    return None, None
+def main_rule(s):
+    """สัญญาณ -> ("mfol"/"mfade", ตลาดที่แทง) จากระบบหลักอย่างเดียว หรือ (None, None)"""
+    x = next((x for x in (s or {}).get("rels") or () if x[0] == "ระบบหลัก"), None)
+    if not x or x[2] == "flat":
+        return None, None
+    if any(str(m).split("_")[0] != str(x[1]).split("_")[0] for m in s.get("mks") or ()):
+        return None, None                                # มีระบบในกรอบเลือกคนละตลาด (แฮนดิแคป vs สูง/ต่ำ) = ข้าม
+    if x[2] == "green":
+        return "mfol", x[1]
+    return "mfade", q._PAIR4[x[1]]
 
 
-def follow(r):
-    """ตลาดที่กฎใดกฎหนึ่งแทง (นับแล้ว) หรือ None · ใช้ให้ apiodds คำนวณ CLV จากราคาปิด"""
-    return bet(r)[1]
+def bets_of(r):
+    """-> [(กฎ, ตลาด)] ที่นับเข้าการทดสอบ (กฎ 4 ข้อแรกได้ข้อเดียว + กฎระบบหลักได้ข้อเดียว)"""
+    s = signal(r)
+    out = []
+    for rule, m in (rule_of(s), main_rule(s)):
+        if rule and str(r.get("created") or "") >= RULES[rule]["from"]:
+            out.append((rule, m))
+    return out
+
+
+def follows(r):
+    """ตลาดที่กฎแทง (นับแล้ว ไม่ซ้ำ) · ใช้ให้ apiodds คำนวณ CLV จากราคาปิด"""
+    return list(dict.fromkeys(m for _, m in bets_of(r)))
 
 
 def clv_of(r, m):
@@ -107,8 +132,8 @@ def _one(history, rule):
     for r in history:
         if r.get("status") not in ("pending", "settled"):
             continue
-        ru, m = bet(r)
-        if ru != rule:
+        m = next((m_ for ru, m_ in bets_of(r) if ru == rule), None)
+        if not m:
             continue
         x = {"m": m, "clv": clv_of(r, m), "p": None}
         if r.get("status") == "settled" and r.get("score"):

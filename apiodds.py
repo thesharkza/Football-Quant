@@ -708,8 +708,9 @@ def apply(store, now=None):
         mins = int((ko - (_parse_t(snap.get("at")) or ko)).total_seconds() // 60)
         try:                                               # 🟩 กรอบเขียวไม่มี ⚠️ (greenflow): ไม้คนละตลาด/ฝั่งกับที่มีราคาปิด -> CLV ของตัวเอง
             import greenflow as GF
-            gm = GF.follow(rec)
-            if gm and not bad and GF.clv_of(rec, gm) is None and gm not in (rec.get("gf") or {}):
+            for gm in GF.follows(rec):
+                if bad or GF.clv_of(rec, gm) is not None or gm in (rec.get("gf") or {}):
+                    continue
                 v = q.alt_view(rec, gm)
                 c = close_for(v, snap)
                 if c and not q.clv_check(v, c["line"], c["w_mine"], c["w_other"], c["consensus"]):
