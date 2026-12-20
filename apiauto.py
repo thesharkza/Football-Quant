@@ -141,6 +141,21 @@ def remove(data_dir, mid):
     return False
 
 
+def paused(data_dir):
+    return bool(load(data_dir).get("paused"))
+
+
+def set_paused(data_dir, on):
+    """ซ่อนระบบวิเคราะห์เดิม (20 ธ.ค. 2026) -> หยุดวิเคราะห์คิว (คิวยังอยู่ เปิดกลับแล้วทำต่อ) · คืน True ถ้าเปลี่ยน"""
+    with _LOCK:
+        d = load(data_dir)
+        if bool(d.get("paused")) == bool(on):
+            return False
+        d["paused"] = bool(on)
+        save(data_dir, d)
+        return True
+
+
 def clear_done(data_dir):
     """ล้างคู่ที่เสร็จ/ไม่ทันออกจากรายการ (ไม้ยังอยู่ในแท็บบันทึกผล) -> จำนวนที่ล้าง
     จำ mid + เวลาเตะไว้ใน d["gone"] (ถึง AA_KEEP วัน) กันติ๊กซ้ำ และยังนับเพดานคู่ต่อวัน"""
@@ -399,6 +414,8 @@ def step(data_dir, key, opts, now=None):
     now = now or _now()
     with _LOCK:
         d = load(data_dir)
+    if d.get("paused"):
+        return 0
     todo = []
     for mid, it in d["q"].items():
         if it.get("st") not in ("wait", "err"):

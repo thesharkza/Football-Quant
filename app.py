@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "apiauto", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -663,6 +663,11 @@ def flow_lean_view(rec, mix_m=None):
                "ผลจริงของแต่ละกรณีดูที่แท็บสถิติ บท “ราคาไหล × ระบบ”")
 
 
+def legacy_on():
+    """ระบบวิเคราะห์เดิม (ส่งรูป + ⚡ วิเคราะห์จาก API) แสดงอยู่ไหม · 20 ธ.ค. 2026 ผู้ใช้สั่งซ่อน (ค่าเริ่มต้น = ซ่อน)"""
+    return bool(page_store().state.get("legacy_ui"))
+
+
 def _ls_key():
     """key หลักของ API สกอร์ (livescore.py) · ตั้งรายการ key ทั้งหมด (หลัก + THSCORE_API_KEY_2) ให้ livescore สลับเองเมื่อโควตาใกล้หมด"""
     import livescore as LS
@@ -769,6 +774,8 @@ def api_compare_section(store_):
     r_fl = FL.stats(store_.state.get("api_flow") or [])
     import apisharp as SH
     r_sh = SH.stats(store_.state.get("api_sharp") or [])
+    import apivalue as VL
+    r_vl = VL.stats(store_.state.get("api_value") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
@@ -780,7 +787,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
         {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
         {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
-        {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
+        {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -875,6 +883,7 @@ def api_compare_section(store_):
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
     api_sharp_section(r_sh)
+    api_value_section(r_vl)
 
 
 def _mv_line(kind, c):
@@ -1023,6 +1032,76 @@ def api_sharp_section(r_sh):
             st.dataframe(pd.DataFrame([_sh_row(f) for f in cur]), hide_index=True, use_container_width=True)
         else:
             st.caption("ยังไม่มีไม้ (ต้องมีการดึงราคาอย่างน้อย 2 รอบก่อน)")
+
+
+def _vl_row(f, done=False):
+    import apiodds as AO
+    import apiresult as AR
+    import apivalue as VL
+    ln = f["line"]
+    row = {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f.get("league", ""), "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
+           "ฝั่ง": VL.SIDE_TH[(f["kind"], f["side"])],
+           "เรต": _hdp_txt(ln if f["side"] == "a" else -ln) if f["kind"] == "hdp" else f"{ln:g}",
+           "น้ำ " + VL.VAL_BET.get(str(f.get("bid")), AO.book_label(f.get("bid"))): f"{f['w']:.2f}",
+           "น้ำยุติธรรม (Pinnacle)": f"{1 / f['p'] - 1:.2f}" if f.get("p") else "—",
+           "ได้เปรียบ": f"{f['ev']:+.1%}", "เจอเมื่อ": f["at"][5:], "ก่อนเตะ": f"{f['lead'] // 60} ชม. {f['lead'] % 60} น."}
+    if done:
+        cl = f.get("close") or {}
+        row["CLV (Pinnacle ปิด)"] = ("ไม่มีราคาปิด" if not cl else f"{cl['clv']:+.1%}" if cl.get("clv") is not None
+                                    else ("Pinnacle ขยับเรตเข้าข้าง" if cl.get("dir") == "for" else "Pinnacle ขยับเรตสวน"))
+        row["CLV (ค่ากลางทุกเจ้า)"] = f"{cl['clv_c']:+.1%}" if cl.get("clv_c") is not None else "—"
+        row["ผลจริง"] = AR.cell(f, VL.line_value) if f.get("res") is not None else "—"
+    return row
+
+
+def value_panel(store_):
+    """หน้าแรก (20 ธ.ค. 2026 รื้อระบบ ขั้นแรก): ราคาของเจ้าที่แทงได้จริง ที่ดีกว่าราคายุติธรรมของ Pinnacle (⑨ apivalue)"""
+    import apiodds as AO
+    import apivalue as VL
+    import pandas as pd
+    bk = " / ".join(VL.VAL_BET.values())
+    st.markdown(f"#### 💰 ราคา {bk} ที่ดีกว่าราคายุติธรรม")
+    st.caption(f"ไม่ทายผล ไม่วิเคราะห์ทีม: ทุกครั้งที่ดึงราคา เทียบน้ำของ {bk} กับราคายุติธรรมของ Pinnacle (ตัดค่าต๋ง) ในเรตเดียวกัน "
+               f"→ ได้เปรียบ ≥ {VL.VAL_EV:.0%} ขึ้นตาราง · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – {VL.VAL_LEAD[1] // 60} ชม. · ข้อมูลช้า 2 นาที "
+               "ราคาอาจเปลี่ยนแล้ว ตรวจน้ำจริงก่อนทุกครั้ง · ตอนนี้เป็นไม้กระดาษจนกว่า ⑨ จะผ่านเกณฑ์")
+    r = VL.stats(store_.state.get("api_value") or [])
+    st.markdown(f"**⑨ ผลทดสอบ** · {r['verdict']}" + (f" · CLV เฉลี่ย {r['mean']:+.2%}" if r["mean"] is not None else "")
+                + (f" · z {r['z']:.2f}" if r["z"] is not None else ""))
+    try:
+        vl = AO.load(DATA_DIR).get("value") or {}
+    except Exception:  # noqa
+        vl = {}
+    cur = VL.open_rows(vl, AO._now())
+    if cur:
+        st.dataframe(pd.DataFrame([_vl_row(f) for f in cur]), hide_index=True, use_container_width=True)
+    else:
+        st.caption("ตอนนี้ยังไม่มีคู่ที่ราคาดีกว่าเกณฑ์ (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 50 นาที เมื่อแอปตื่นอยู่)")
+    done = sorted(r["rows"], key=lambda f: f.get("ko", ""), reverse=True)[:15]
+    if done:
+        with st.expander(f"ไม้ที่เตะแล้วล่าสุด ({len(r['rows'])} ไม้ทั้งหมด)"):
+            st.dataframe(pd.DataFrame([_vl_row(f, True) for f in done]), hide_index=True, use_container_width=True)
+
+
+def api_value_section(r_vl):
+    import apiresult as AR
+    import apivalue as VL
+    import pandas as pd
+    with st.expander(f"⑨ ราคา Sbobet ดีกว่าราคายุติธรรม Pinnacle · {r_vl['verdict']}"):
+        st.caption(f"เริ่มนับ {VL.VAL_FROM[:10]} (คุณสั่งรื้อระบบ 20 ธ.ค. 2026 · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · ราคายุติธรรม = Pinnacle ตัดค่าต๋ง "
+                   f"· {' / '.join(VL.VAL_BET.values())} เรตเดียวกันให้น้ำจนได้เปรียบ ≥ {VL.VAL_EV:.0%} · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – "
+                   f"{VL.VAL_LEAD[1] // 60} ชม. · คู่ละตลาดละ 1 ไม้ · ไม่เกิน {VL.VAL_DAY_MAX} ไม้/วัน · CLV = (1 + น้ำที่แทง) × โอกาสยุติธรรมของ "
+                   f"Pinnacle ตอนปิด (≤ {VL.VAL_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี) − 1 · ตัดสินเมื่อครบ {VL.VAL_NEED} ไม้ที่ "
+                   "Pinnacle ปิดเรตเดิม: CLV ≥ +1.0% และ z ≥ 2")
+        st.dataframe(_crit_df(r_vl["crit"]), hide_index=True, use_container_width=True)
+        fo, ag = r_vl["moved"]
+        if fo or ag:
+            st.caption(f"Pinnacle เปลี่ยนเรตก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
+        if r_vl["noclose"]:
+            st.caption(f"ไม่มีราคาปิด {r_vl['noclose']} ไม้ (ไม่นับใน CLV)")
+        if r_vl["rows"]:
+            st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r_vl["rows"], VL.line_value)))
+            st.dataframe(pd.DataFrame([_vl_row(f, True) for f in sorted(r_vl["rows"], key=lambda f: f.get("ko", ""), reverse=True)]),
+                         hide_index=True, use_container_width=True)
 
 
 def api_flow_section(r_fl, state=None):
@@ -1399,7 +1478,9 @@ try:                                                # ราคาเปิด/�
     if IS_ADMIN:                                     # วิเคราะห์อัตโนมัติจาก API (apiauto.py · 19 ธ.ค. 2026): เธรด + คิวกันรีบูต
         try:
             import apiauto as _AA
-            _AA.ensure(DATA_DIR, _ls_key(), get_opts())
+            _AA.set_paused(DATA_DIR, not legacy_on())   # ซ่อนระบบเดิม (20 ธ.ค. 2026) = หยุดวิเคราะห์คิว
+            if legacy_on():
+                _AA.ensure(DATA_DIR, _ls_key(), get_opts())
             _AA.restore(page_store().state, DATA_DIR)
             if _AA.mirror(page_store().state, DATA_DIR):
                 page_store().save()
@@ -1597,10 +1678,23 @@ with tab1:
         if IS_ADMIN:
             paper_banner()
             try:
-                api_auto_panel()
+                value_panel(page_store())
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
-                st.warning(f"ส่วนวิเคราะห์จาก API มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
-            st.markdown("#### 🖼️ หรือส่งรูปแบบเดิม")
+                st.warning(f"ส่วนราคาดีกว่าเจ้าคมมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+            _lg = st.toggle("แสดงระบบวิเคราะห์เดิม (ส่งรูป · ⚡ วิเคราะห์จาก API)", value=legacy_on(), key="legacy_ui_t",
+                            help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 (ระบบหลักไม่ผ่านเกณฑ์) · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
+                                 "ซ่อนอยู่ = หยุดวิเคราะห์คิวอัตโนมัติ (คิวยังอยู่)")
+            if _lg != legacy_on():
+                page_store().state["legacy_ui"] = _lg
+                page_store().save()
+                st.rerun()
+            if _lg:
+                try:
+                    api_auto_panel()
+                except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
+                    st.warning(f"ส่วนวิเคราะห์จาก API มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+                st.markdown("#### 🖼️ หรือส่งรูปแบบเดิม")
+    if _tab_open(tab1) and (not IS_ADMIN or legacy_on()):   # ระบบวิเคราะห์เดิม (ผู้ดูแลซ่อนได้ · ผู้ใช้ทั่วไปเห็นตามเดิม)
         ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
         files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
                                  type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,
@@ -1705,6 +1799,7 @@ with tab1:
             _boot.empty()
             st.stop()                                     # User / Local: จบที่หน้าวิเคราะห์
 
+    if _tab_open(tab1) and IS_ADMIN:
         with st.expander("ตั้งค่าขั้นสูง"):
             mc1, mc2, mc3 = st.columns(3)
             mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")

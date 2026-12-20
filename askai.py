@@ -293,6 +293,13 @@ def _sec_systems(history, state=None):
             for b in SH.SH_BOOKS) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑨ ราคา Sbobet ดีกว่าราคายุติธรรมของ Pinnacle
+        import apivalue as VL
+        r = VL.stats((state or {}).get("api_value") or [])
+        out.append(f'⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle ≥ {VL.VAL_EV:.0%}: {r["n"]}/{VL.VAL_NEED} ไม้'
+                   + (f' CLV {r["mean"] * 100:+.2f}%' if r["mean"] is not None else "") + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     return out
 
 
