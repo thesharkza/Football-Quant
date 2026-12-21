@@ -1826,7 +1826,7 @@ def api_auto_panel():
     qq = sorted(d["q"].values(), key=lambda x: (x.get("ko") or "", x.get("home") or ""))
     act = [x for x in qq if x.get("st") in ("wait", "run", "err")]
     quota_line()
-    st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[0] // 60}–{AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
+    st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
                f"(ติ๊กช้า: วิเคราะห์ทันทีจนถึง {AA.AA_LATE} นาทีก่อนเตะ) · ราคาทุกเจ้า ฟอร์ม H2H อันดับ จาก API · บริบท/ข่าวทีมค้นด้วย Gemini · "
                f"ไม่เกิน {AA.AA_DAY_MAX} คู่ต่อวัน · ไม้ที่ได้ไปอยู่ในแท็บบันทึกผลเหมือนไม้ที่ส่งรูป · "
                f"API วันนี้ใช้ไป {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · เธรด: {AA.STATUS.get('state')}"
