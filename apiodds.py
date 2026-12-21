@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 27                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 28                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -311,6 +311,17 @@ def cycle(data_dir, key, now=None):
                     break
     except Exception:  # noqa
         pass
+    try:                                               # ⑫ สูงครึ่งแรกอัตโนมัติ: คู่ที่รอบล่าสุดเข้าเงื่อนไข -> ดึงราคาปิดครั้งเดียวก่อนเตะ
+        import fhauto as FA
+        if not scan_over() and not flow_close:
+            for k in FA.watch_kos(db.get("fhauto") or {}, now):
+                kt = _parse_t(k)
+                if kt and 0 < (kt - now).total_seconds() <= FA.FHA_CLOSE_FETCH * 60 and (
+                        last is None or (kt - last).total_seconds() > FA.FHA_CLOSE_MAX * 60):
+                    flow_close = True
+                    break
+    except Exception:  # noqa
+        pass
     try:                                               # ⑪ AI ทายทิศราคาปิด: เหมือน ⑦ ⑧ ⑨ (ดึงครั้งเดียวก่อนเตะ ถ้ายังไม่มีรอบในช่วงปิด)
         import aidir as AID
         if not scan_over() and not flow_close:
@@ -367,6 +378,11 @@ def cycle(data_dir, key, now=None):
             VL.update(db.setdefault("value365", {}), snaps, sched, now, VL.VAL365_BET)     # ⑨b Bet365 (22 ธ.ค. 2026)
         except Exception:  # noqa
             pass
+        try:                                           # ⑫ สูงครึ่งแรกอัตโนมัติ (fhauto · ไม่ใช้โควตาเพิ่ม)
+            import fhauto as FA
+            FA.update(db.setdefault("fhauto", {}), snaps, sched, now)
+        except Exception:  # noqa
+            pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
         import apiresult as AR
         if not scan_over():
@@ -374,7 +390,8 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("flow") or {}).get("flags") or {}).values())
                     + list(((db.get("sharp") or {}).get("flags") or {}).values())
                     + list(((db.get("value") or {}).get("flags") or {}).values())
-                    + list(((db.get("value365") or {}).get("flags") or {}).values()), key, now)
+                    + list(((db.get("value365") or {}).get("flags") or {}).values())
+                    + list(((db.get("fhauto") or {}).get("flags") or {}).values()), key, now)
     except Exception:  # noqa
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
@@ -398,7 +415,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -567,7 +584,8 @@ def restore_open(state, db, now):
                                     ("flow", "flow", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_flow") or []),
                                     ("sharp", "sharp", lambda f: f'{f["mid"]}|{f["kind"]}|{f["bid"]}', state.get("api_sharp") or []),
                                     ("value", "value", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value") or []),
-                                    ("value365", "value365", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value365") or [])):
+                                    ("value365", "value365", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value365") or []),
+                                    ("fhauto", "fhauto", lambda f: f["mid"], state.get("fh_auto") or [])):
         part = db.setdefault(kind, {})
         flags = part.setdefault("flags", {})
         for k, f in (op.get(tag) or {}).items():
@@ -745,7 +763,7 @@ def apply(store, now=None):
             n_ += restore_cache(store.state, db, now)      # ข้อมูลชั่วคราว (ตัวนับ call · รอบก่อน ④⑤⑧ · เส้นทาง ⑦) จากชีต
             if n_:
                 cur = load(store.dir)
-                for k in ("scan", "move", "flow", "sharp", "value", "value365", "calls", "calls_k", "calls_by"):
+                for k in ("scan", "move", "flow", "sharp", "value", "value365", "fhauto", "calls", "calls_k", "calls_by"):
                     if k in db:
                         cur[k] = db[k]
                 save(store.dir, cur)
@@ -843,6 +861,12 @@ def apply(store, now=None):
         if VL.keep(store.state, db.get("value") or {}):
             dirty = True
         if VL.keep(store.state, db.get("value365") or {}, "api_value365"):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⑫ สูงครึ่งแรกอัตโนมัติที่เตะแล้ว -> state (fhauto)
+        import fhauto as FA
+        if FA.keep(store.state, db.get("fhauto") or {}, now):
             dirty = True
     except Exception:  # noqa
         pass

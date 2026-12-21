@@ -183,6 +183,16 @@ def table(history, state):
         api.append(("⑪ AI ทายทิศราคาปิด (API + Gemini)", AID.AID_NEED, AID.stats(state)["all"]))
     except Exception:  # noqa
         pass
+    try:                                               # ⑫ สูงครึ่งแรกอัตโนมัติ: เกณฑ์ของตัวเอง (กำไร > 0 · z ≥ 2)
+        import fhauto as FA
+        r = FA.stats(state.get("fh_auto") or [])
+        v = r["verdict"]
+        rows.append({"name": "⑫ สูงครึ่งแรกอัตโนมัติ (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
+                     "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
+                     "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
+                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+    except Exception:  # noqa
+        pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")

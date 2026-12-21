@@ -43,7 +43,12 @@ def fill(flags, key, now):
         for f in need[day]:
             m = rows.get(str(f.get("mid")))
             ko = _p(f["ko"])
-            if m and LS.finished(m):
+            if m and f.get("half") and LS.ht_ready(m) and m.get("status") not in VOID:   # ⑫ ครึ่งแรก: สกอร์ครึ่งแรก
+                f["res"] = LS.ht(m)
+                if LS.finished(m):
+                    f["ft"] = LS.ft(m)
+                got += 1
+            elif m and LS.finished(m):
                 f["res"] = LS.ft(m)
                 got += 1
             elif m and m.get("status") in VOID:
