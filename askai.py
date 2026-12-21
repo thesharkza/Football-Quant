@@ -324,6 +324,13 @@ def _sec_systems(history, state=None):
                    + (f' CLV {r["mean"] * 100:+.2f}%' if r["mean"] is not None else "") + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑨b ตัวนับแยกของ Bet365 (22 ธ.ค. 2026)
+        import apivalue as VL
+        r = VL.stats((state or {}).get("api_value365") or [], "Bet365")
+        out.append(f'⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle ≥ {VL.VAL_EV:.0%}: {r["n"]}/{VL.VAL_NEED} ไม้'
+                   + (f' CLV {r["mean"] * 100:+.2f}%' if r["mean"] is not None else "") + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     return out
 
 

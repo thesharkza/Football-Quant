@@ -80,7 +80,7 @@ def _day_recs(history, day):
 def _flag_day(state, day):
     """ไม้ราคาจาก API ที่เตะเมื่อวาน: จำนวน / มีราคาปิด / CLV เฉลี่ย / ผลจริง"""
     out = {}
-    names = {"api_scan": "④", "api_move": "⑤", "api_flow": "⑦", "api_sharp": "⑧", "api_value": "⑨"}
+    names = {"api_scan": "④", "api_move": "⑤", "api_flow": "⑦", "api_sharp": "⑧", "api_value": "⑨", "api_value365": "⑨b"}
     for k, nm in names.items():
         fl = [f for f in state.get(k) or [] if str(f.get("ko") or "")[:10] == day]
         if not fl:

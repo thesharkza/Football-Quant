@@ -168,6 +168,7 @@ def table(history, state):
     try:
         import apivalue as VL
         api.append(("⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle (API)", VL.VAL_NEED, VL.stats(state.get("api_value") or [])))
+        api.append(("⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle (API)", VL.VAL_NEED, VL.stats(state.get("api_value365") or [], "Bet365")))
     except Exception:  # noqa
         pass
     try:
