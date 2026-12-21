@@ -889,6 +889,7 @@ def api_compare_section(store_):
     r_sh = SH.stats(store_.state.get("api_sharp") or [])
     import apivalue as VL
     r_vl = VL.stats(store_.state.get("api_value") or [])
+    r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
@@ -902,6 +903,7 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
         {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
         {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
+        {"การทดสอบ": "⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_v3["verdict"]},
         {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
         {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)}]), hide_index=True, use_container_width=True)
 
@@ -999,6 +1001,7 @@ def api_compare_section(store_):
     api_flow_section(r_fl, store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
+    api_value_section(r_v3, "Bet365", "⑨b")
     api_news_section(store_)
     api_dir_section(store_)
 
@@ -1159,7 +1162,7 @@ def _vl_row(f, done=False):
     row = {"เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f.get("league", ""), "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
            "ฝั่ง": VL.SIDE_TH[(f["kind"], f["side"])],
            "เรต": _hdp_txt(ln if f["side"] == "a" else -ln) if f["kind"] == "hdp" else f"{ln:g}",
-           "น้ำ " + VL.VAL_BET.get(str(f.get("bid")), AO.book_label(f.get("bid"))): f"{f['w']:.2f}",
+           "น้ำ": f"{f['w']:.2f} {(VL.VAL_BET | VL.VAL365_BET).get(str(f.get('bid')), AO.book_label(f.get('bid')))}",
            "น้ำยุติธรรม (Pinnacle)": f"{1 / f['p'] - 1:.2f}" if f.get("p") else "—",
            "ได้เปรียบ": f"{f['ev']:+.1%}", "เจอเมื่อ": f["at"][5:], "ก่อนเตะ": f"{f['lead'] // 60} ชม. {f['lead'] % 60} น."}
     if done:
@@ -1176,27 +1179,28 @@ def value_panel(store_):
     import apiodds as AO
     import apivalue as VL
     import pandas as pd
-    bk = " / ".join(VL.VAL_BET.values())
+    bk = " / ".join(list(VL.VAL_BET.values()) + list(VL.VAL365_BET.values()))
     st.markdown(f"#### 💰 ราคา {bk} ที่ดีกว่าราคายุติธรรม")
     st.caption(f"ไม่ทายผล ไม่วิเคราะห์ทีม: ทุกครั้งที่ดึงราคา เทียบน้ำของ {bk} กับราคายุติธรรมของ Pinnacle (ตัดค่าต๋ง) ในเรตเดียวกัน "
                f"→ ได้เปรียบ ≥ {VL.VAL_EV:.0%} ขึ้นตาราง · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – {VL.VAL_LEAD[1] // 60} ชม. · ข้อมูลช้า 2 นาที "
                "ราคาอาจเปลี่ยนแล้ว ตรวจน้ำจริงก่อนทุกครั้ง · ตอนนี้เป็นไม้กระดาษจนกว่า ⑨ จะผ่านเกณฑ์")
-    r = VL.stats(store_.state.get("api_value") or [])
-    st.markdown(f"**⑨ ผลทดสอบ** · {r['verdict']}" + (f" · CLV เฉลี่ย {r['mean']:+.2%}" if r["mean"] is not None else "")
-                + (f" · z {r['z']:.2f}" if r["z"] is not None else ""))
     try:
-        vl = AO.load(DATA_DIR).get("value") or {}
+        db_ = AO.load(DATA_DIR)
     except Exception:  # noqa
-        vl = {}
-    cur = VL.open_rows(vl, AO._now())
-    if cur:
-        st.dataframe(pd.DataFrame([_vl_row(f) for f in _by_ko(cur)]), hide_index=True, use_container_width=True)
-    else:
-        st.caption("ตอนนี้ยังไม่มีคู่ที่ราคาดีกว่าเกณฑ์ (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 50 นาที เมื่อแอปตื่นอยู่)")
-    done = sorted(r["rows"], key=lambda f: f.get("ko", ""), reverse=True)[:15]
-    if done:
-        with st.expander(f"ไม้ที่เตะแล้วล่าสุด ({len(r['rows'])} ไม้ทั้งหมด)"):
-            st.dataframe(pd.DataFrame([_vl_row(f, True) for f in done]), hide_index=True, use_container_width=True)
+        db_ = {}
+    for vk, (books, sk, nm) in VL.SETS.items():         # ⑨ Sbobet · ⑨b Bet365 (ตัวนับแยก เกณฑ์เดียวกัน)
+        r = VL.stats(store_.state.get(sk) or [], " / ".join(books.values()))
+        st.markdown(f"**{nm}** · {r['verdict']}" + (f" · CLV เฉลี่ย {r['mean']:+.2%}" if r["mean"] is not None else "")
+                    + (f" · z {r['z']:.2f}" if r["z"] is not None else ""))
+        cur = VL.open_rows(db_.get(vk) or {}, AO._now())
+        if cur:
+            st.dataframe(pd.DataFrame([_vl_row(f) for f in _by_ko(cur)]), hide_index=True, use_container_width=True)
+        else:
+            st.caption("ตอนนี้ยังไม่มีคู่ที่ราคาดีกว่าเกณฑ์ (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 50 นาที เมื่อแอปตื่นอยู่)")
+        done = sorted(r["rows"], key=lambda f: f.get("ko", ""), reverse=True)[:15]
+        if done:
+            with st.expander(f"{nm}: ไม้ที่เตะแล้วล่าสุด ({len(r['rows'])} ไม้ทั้งหมด)"):
+                st.dataframe(pd.DataFrame([_vl_row(f, True) for f in done]), hide_index=True, use_container_width=True)
 
 
 def _news_verdict(state):
@@ -1326,13 +1330,15 @@ def ai_auto_ui():
                + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
 
 
-def api_value_section(r_vl):
+def api_value_section(r_vl, book="Sbobet", tag="⑨"):
     import apiresult as AR
     import apivalue as VL
     import pandas as pd
-    with st.expander(f"⑨ ราคา Sbobet ดีกว่าราคายุติธรรม Pinnacle · {r_vl['verdict']}"):
-        st.caption(f"เริ่มนับ {VL.VAL_FROM[:10]} (คุณสั่งรื้อระบบ 20 ธ.ค. 2026 · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · ราคายุติธรรม = Pinnacle ตัดค่าต๋ง "
-                   f"· {' / '.join(VL.VAL_BET.values())} เรตเดียวกันให้น้ำจนได้เปรียบ ≥ {VL.VAL_EV:.0%} · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – "
+    frm = VL.VAL365_FROM if book == "Bet365" else VL.VAL_FROM
+    why = "คุณสั่ง 22 ธ.ค. 2026 ตัวนับแยกของ Bet365 กฎเดียวกับ ⑨ ทุกข้อ" if book == "Bet365" else "คุณสั่งรื้อระบบ 20 ธ.ค. 2026"
+    with st.expander(f"{tag} ราคา {book} ดีกว่าราคายุติธรรม Pinnacle · {r_vl['verdict']}"):
+        st.caption(f"เริ่มนับ {frm[:10]} ({why} · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · ราคายุติธรรม = Pinnacle ตัดค่าต๋ง "
+                   f"· {book} เรตเดียวกันให้น้ำจนได้เปรียบ ≥ {VL.VAL_EV:.0%} · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – "
                    f"{VL.VAL_LEAD[1] // 60} ชม. · คู่ละตลาดละ 1 ไม้ · ไม่เกิน {VL.VAL_DAY_MAX} ไม้/วัน · CLV = (1 + น้ำที่แทง) × โอกาสยุติธรรมของ "
                    f"Pinnacle ตอนปิด (≤ {VL.VAL_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี) − 1 · ตัดสินเมื่อครบ {VL.VAL_NEED} ไม้ที่ "
                    "Pinnacle ปิดเรตเดิม: CLV ≥ +1.0% และ z ≥ 2")

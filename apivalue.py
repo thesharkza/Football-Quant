@@ -17,6 +17,11 @@ VAL_RV = 1
 VAL_FROM = "2026-12-20 00:00"
 VAL_SHARP = "47"                         # Pinnacle
 VAL_BET = {"31": "Sbobet"}               # เจ้าที่ผู้ใช้แทงได้จริง (20 ธ.ค. 2026)
+# ⑨b Bet365 (22 ธ.ค. 2026 เจ้าของสั่ง: ตัวนับแยกอีกชุด กฎเดียวกันทุกข้อ เกณฑ์เดียวกัน · เขียนไว้ก่อนเริ่มนับ)
+VAL365_BET = {"8": "Bet365"}
+VAL365_FROM = "2026-12-22 00:00"
+# ชุดไม้: คีย์ใน api_odds.json -> (เจ้าที่แทง, คีย์ใน state, ชื่อ)
+SETS = {"value": (VAL_BET, "api_value", "⑨ Sbobet"), "value365": (VAL365_BET, "api_value365", "⑨b Bet365")}
 VAL_EV = 0.02
 VAL_LEAD = (20, 12 * 60)                 # นาทีก่อนเตะ
 VAL_CLOSE_MAX = 15
@@ -59,13 +64,13 @@ def fair(rows):
     return r[0], ia / (ia + ib)
 
 
-def find(rows):
+def find(rows, books=None):
     """แถวราคาทุกเจ้าของตลาดหนึ่ง -> [(เจ้า, ฝั่ง, เรต, น้ำ, โอกาสยุติธรรม, ได้เปรียบ)] ที่ได้เปรียบ ≥ VAL_EV"""
     fp = fair(rows)
     if not fp:
         return []
     out = []
-    for bid in VAL_BET:
+    for bid in (books or VAL_BET):
         r = _row(rows, bid)
         if not r or abs(r[0] - fp[0]) > 1e-9:
             continue
@@ -76,7 +81,7 @@ def find(rows):
     return sorted(out, key=lambda x: -x[5])
 
 
-def update(vl, snaps, sched, now):
+def update(vl, snaps, sched, now, books=None):
     """เรียกทุกครั้งที่ apiodds ดึง odds/main -> vl (dict ใน api_odds.json) {"flags": {...}, "day": {...}}"""
     import apimove as MV
     import livescore as LS
@@ -114,7 +119,7 @@ def update(vl, snaps, sched, now):
                 continue
             if not (VAL_LEAD[0] <= lead <= VAL_LEAD[1]):
                 continue
-            hit = find(rows)
+            hit = find(rows, books)
             if not hit:
                 continue
             bid, side, L, w, p, ev = hit[0]
@@ -150,7 +155,8 @@ def update(vl, snaps, sched, now):
 
 
 def counted(f):
-    return f.get("rv") == VAL_RV and f.get("at", "") >= VAL_FROM and not f.get("cap")
+    frm = VAL365_FROM if str(f.get("bid")) in VAL365_BET else VAL_FROM
+    return f.get("rv") == VAL_RV and f.get("at", "") >= frm and not f.get("cap")
 
 
 def watch_kos(vl, now):
@@ -170,9 +176,9 @@ def watch_kos(vl, now):
 KEEP_KEYS = ("rv", "mid", "kind", "bid", "side", "line", "w", "p", "ev", "cons", "at", "ko", "lead", "name", "league", "close", "res")
 
 
-def keep(state, vl):
+def keep(state, vl, key="api_value"):
     """ไม้ที่นับและเตะแล้ว -> state["api_value"] (ไม่มีราคาปิดก็เก็บ: noclose) · ผลจริงที่มาทีหลังก็อัปเดต -> True ถ้ามีของใหม่"""
-    kept = state.setdefault("api_value", [])
+    kept = state.setdefault(key, [])
     have = {(x.get("mid"), x.get("kind")): x for x in kept}
     new = False
     for f in (vl.get("flags") or {}).values():
@@ -198,7 +204,7 @@ def open_rows(vl, now):
     return sorted([f for f in (vl.get("flags") or {}).values() if f.get("ko", "") > t and counted(f)], key=lambda f: f["ko"])
 
 
-def stats(done):
+def stats(done, book="Sbobet"):
     done = [f for f in done if counted(f)]
     closed = [f for f in done if f.get("close")]
     same = [f["close"]["clv"] for f in closed if f["close"].get("clv") is not None]
@@ -208,13 +214,13 @@ def stats(done):
     sd = _st.pstdev(same) if n > 1 else None
     z = mean / (sd / math.sqrt(n)) if n > 1 and sd else None
     crit = [("ไม้ที่ราคาปิดเรตเดิม", f"≥ {VAL_NEED}", str(n), n >= VAL_NEED),
-            ("CLV เฉลี่ย (น้ำ Sbobet ตอนเจอ เทียบราคายุติธรรม Pinnacle ตอนปิด)", f"≥ {VAL_CLV:+.1%}",
+            (f"CLV เฉลี่ย (น้ำ {book} ตอนเจอ เทียบราคายุติธรรม Pinnacle ตอนปิด)", f"≥ {VAL_CLV:+.1%}",
              "—" if mean is None else f"{mean:+.2%}", None if mean is None else mean >= VAL_CLV),
             ("z", f"≥ {VAL_Z:g}", "—" if z is None else f"{z:.2f}", None if z is None else z >= VAL_Z)]
     if n < VAL_NEED:
         verdict = f"รอข้อมูล: {n}/{VAL_NEED} ไม้"
     else:
-        verdict = "ผ่าน: ราคา Sbobet ที่ดีกว่า Pinnacle ได้เปรียบจริงถึงราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ได้เปรียบตอนเจอไม่คงถึงราคาปิด"
+        verdict = f"ผ่าน: ราคา {book} ที่ดีกว่า Pinnacle ได้เปรียบจริงถึงราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ได้เปรียบตอนเจอไม่คงถึงราคาปิด"
     return {"n": n, "mean": mean, "z": z, "moved": (moved.count("for"), moved.count("against")), "crit": crit,
             "verdict": verdict, "rows": done, "noclose": sum(1 for f in done if not f.get("close"))}
 
