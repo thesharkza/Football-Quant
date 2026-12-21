@@ -3206,10 +3206,65 @@ def fh_ls_section(store_):
                 st.rerun()
 
 
+def fh_auto_section(store_):
+    """⑫ สูงครึ่งแรกอัตโนมัติจาก API (21 ธ.ค. 2026 เจ้าของสั่ง): หาคู่เอง · ราคาปิดและสกอร์ครึ่งแรกเติมเอง"""
+    import apiodds as AO
+    import fhauto as FA
+    import pandas as pd
+    r_ = FA.stats(store_.state.get("fh_auto") or [])
+    try:
+        fa = AO.load(DATA_DIR).get("fhauto") or {}
+    except Exception:  # noqa
+        fa = {}
+    now = AO._now()
+    op = FA.open_rows(fa, now)
+    ln = lambda x: SP._fh_line(x) if x is not None else "—"
+    pr = lambda c: f"{ln(c[0])} · สูง {c[1]:.2f} / ต่ำ {c[2]:.2f} ({c[3]} เจ้า)" if c else "—"
+    with st.expander(f"⑫ 🤖 สูงครึ่งแรกอัตโนมัติจาก API · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
+                     expanded=bool(op)):
+        st.caption(f"คุณสั่ง 21 ธ.ค. 2026 · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า · นับคู่ที่เตะตั้งแต่ {FA.FHA_FROM[:10]} "
+                   f"(เกณฑ์เขียนไว้ก่อนเริ่มนับ) · เทียบราคาเปิดกับราคาปิด (รอบสุดท้าย ≤ {FA.FHA_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี): "
+                   "เรตครึ่งแรกต้องเท่าเดิมหรือไหลขึ้น (ไหลลง = ข้าม) · น้ำสูงตอนปิด < ตอนเปิด และน้ำต่ำตอนปิด > ตอนเปิด "
+                   "· แทงสูงครึ่งแรกที่เรตปิด ราคาค่ากลาง · สกอร์ครึ่งแรกเติมจาก API เอง "
+                   f"· ตัดสินเมื่อครบ {FA.FHA_NEED} ไม้: กำไร > 0 และ z ≥ {FA.FHA_Z:g} (เทียบคนแทงสุ่ม)")
+        st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
+        if r_["n"]:
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+                       + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
+        if op:
+            st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
+            st.dataframe(pd.DataFrame([{"เตะ": c["ko"][5:], "คู่": c["name"], "ลีก": c["league"], "เปิด": pr(c["open"]),
+                                        "ล่าสุด": pr(c["close"]), "ดูเมื่อ": c["at"][11:],
+                                        "น้ำสูงดีสุด": f'{c["best"][0]:.2f} ({AO.book_label(c["best"][1])})' if c.get("best") else ""}
+                                       for c in op]), hide_index=True, use_container_width=True)
+        rows = sorted(r_["rows"], key=lambda f: f.get("ko", ""), reverse=True)
+        if rows:
+            def _res(f):
+                b = FA.bet(f)
+                if b:
+                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เปิด": pr(f.get("open")),
+                                        "ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
+                                        "น้ำสูงดีสุด": f'{f["best"][0]:.2f}' if f.get("best") else "",
+                                        "ครึ่งแรก · กำไร": _res(f)} for f in rows[:300]]),
+                         hide_index=True, use_container_width=True)
+        sk = dict(store_.state.get("fh_auto_skip") or {})
+        for d, v in (fa.get("skip") or {}).items():
+            sk.setdefault(d, v)
+        if sk:
+            st.caption("ข้ามรายวัน: " + " · ".join(f'{d[5:]}: ' + ", ".join(f"{FA.SKIP_TH.get(k, k)} {n}" for k, n in sorted(v.items()))
+                                                    for d, v in sorted(sk.items(), reverse=True)[:7]))
+
+
 def fh_tab(store_):
     import fhalf as FH
     s_ = FH.stats(stat_hist(store_))
     show(SP.fhalf_top(s_, FH), key="fh_top")
+    try:
+        fh_auto_section(store_)
+    except Exception as _e:  # noqa
+        st.error(f"แสดง ⑫ ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
     # ---- ① ราคาครึ่งแรก (ก่อนเตะ)
     pend_ = [r for r in reversed(store_.history) if r.get("status") == "pending" and FH.qualifies(r)]
