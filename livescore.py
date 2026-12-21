@@ -15,7 +15,9 @@ import hashlib
 import json
 import re
 import unicodedata
+import threading
 import time
+from contextlib import contextmanager
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -156,27 +158,70 @@ def quota_out():
     return None
 
 
+_PACE = globals().get("_PACE") or threading.Lock()   # เรียก API ทีละเธรด (21 ธ.ค. 2026: เธรดเบื้องหลังหลายตัวรอพร้อมกันแล้วยิงพร้อมกัน -> ถูกปฏิเสธเรื่องความถี่ -> ปุ่มรอเพิ่มอีกนาที)
+_PRIO = globals().get("_PRIO", set())                # เธรดของปุ่มที่ผู้ใช้กด (ดึงสกอร์) -> งานเบื้องหลังหลีกให้ก่อน
+PRIO_MAX_WAIT = 300                                  # วินาที: งานเบื้องหลังหลีกให้ปุ่มได้นานสุดเท่านี้
+
+
+@contextmanager
+def priority():
+    """ปุ่มที่ผู้ใช้กดรออยู่ (ดึงสกอร์): การเรียก API ในบล็อกนี้ได้คิวก่อนงานเบื้องหลัง"""
+    tid = threading.get_ident()
+    _PRIO.add(tid)
+    try:
+        yield
+    finally:
+        _PRIO.discard(tid)
+
+
+def _yield_to(me, t0):
+    """เธรดเบื้องหลังต้องหลีกให้ปุ่มที่ผู้ใช้กดไหม (ไม่เกิน PRIO_MAX_WAIT)"""
+    return bool(_PRIO) and me not in _PRIO and time.time() - t0 < PRIO_MAX_WAIT
+
+
+def _slot(me):
+    """รอคิว + เว้นระยะ LS_GAP แล้วคืนโดยถือ _PACE ไว้ (ผู้เรียกต้อง release)
+    เธรดเบื้องหลังที่ได้คิวแล้วแต่ยังรอเว้นระยะ ถ้ามีปุ่มกดรออยู่ -> ปล่อยคิวให้ปุ่มก่อน"""
+    t0 = time.time()
+    while True:
+        while _yield_to(me, t0):
+            time.sleep(0.5)
+        _PACE.acquire()
+        while True:
+            if _yield_to(me, t0):
+                break
+            wait = _LAST[0] + LS_GAP - time.time()
+            if wait <= 0:
+                return
+            time.sleep(min(wait, 0.5))
+        _PACE.release()
+        time.sleep(0.2)
+
+
 def _get_paced(url, date_s):
     """GET แบบเว้นระยะ (API จำกัดความถี่) · ถูกจำกัดความถี่ -> รอแล้วลองอีกครั้ง
-    ใช้ key ที่ควรใช้ตอนนี้ (active_key) แทน key ใน URL · API แจ้งว่าโควตาหมด -> ทำเครื่องหมาย key นั้น แล้วลอง key ถัดไปทันที"""
+    ใช้ key ที่ควรใช้ตอนนี้ (active_key) แทน key ใน URL · API แจ้งว่าโควตาหมด -> ทำเครื่องหมาย key นั้น แล้วลอง key ถัดไปทันที
+    เรียกทีละเธรด (_PACE) · เธรดเบื้องหลังรอก่อนถ้ามีปุ่มที่ผู้ใช้กดรออยู่ (_PRIO)"""
+    me = threading.get_ident()
     for tries in range(2 + len(KEYS)):
-        if quota_out():
-            raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
-        if calls_today() >= MANUAL_STOP:
-            raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
-        url = _swap_key(url, active_key())
-        fp = key_fp(_url_key(url))
-        wait = _LAST[0] + LS_GAP - time.time()
-        if wait > 0:
-            time.sleep(wait)
+        _slot(me)
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
-                d = json.loads(r_.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
-            raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
+            if quota_out():
+                raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
+            if calls_today() >= MANUAL_STOP:
+                raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
+            url = _swap_key(url, active_key())
+            fp = key_fp(_url_key(url))
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r_:
+                    d = json.loads(r_.read().decode("utf-8"))
+            except (urllib.error.URLError, TimeoutError, ValueError, OSError) as e:
+                raise LSError(f"ดึงตารางวันที่ {date_s} ไม่ได้: {type(e).__name__}")
+            finally:
+                _LAST[0] = time.time()
+                _count(fp, date_s)
         finally:
-            _LAST[0] = time.time()
-            _count(fp, date_s)
+            _PACE.release()
         msg = str(d.get("message") or "") if isinstance(d, dict) else ""
         if "trials" in msg.lower() or "try again tomorrow" in msg.lower():
             if fp:
@@ -383,10 +428,18 @@ def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
     if ko is None:
         raise LSError("ไม่รู้เวลาเตะของคู่นี้")
     tmap = tmap if tmap is not None else team_map(history or [])
-    f, ls = rec.get("features") or {}, rec.get("ls") or {}
+    f, ls = rec.get("features") or {}, dict(rec.get("ls") or {})
+    aa = str((rec.get("api_auto") or {}).get("mid") or "")
+    if not ls.get("mid") and aa.isdigit():            # คู่ที่วิเคราะห์จาก API รู้รหัสคู่อยู่แล้ว
+        ls["mid"] = int(aa)
     sc = rec.get("score") if rec.get("status") == "settled" else None
     pool, out, auto = {}, [], None
     days = days_for(ko)
+    if ls.get("mid"):                                  # ทางลัด (21 ธ.ค. 2026): รู้รหัสคู่ + ตารางในแคชบอกว่าจบแล้ว -> ไม่ต้องเรียก API
+        for d in days:
+            for m in (_CACHE.get(d) or (0, []))[1]:
+                if str(m.get("matchId")) == str(ls["mid"]) and finished(m):
+                    return [(99.0, m)], m
     days.sort(key=lambda d: d != (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
     for d in days:                                     # วันหลักก่อน · วันข้างเคียงดึงเฉพาะเมื่อยังเลือกไม่ได้ (ประหยัดโควตา)
         for m in fetch_day(d, key, ttl):
