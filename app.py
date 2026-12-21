@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1693,7 +1693,9 @@ try:                                                # ราคาเปิด/�
             _AIA.restore(page_store().state, DATA_DIR)
             import teammap as _TM
             _TM.restore(page_store().state, DATA_DIR)
-            if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR):
+            import daily as _DS
+            _DS.restore(page_store().state, DATA_DIR)
+            if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR) | _DS.mirror(page_store().state, DATA_DIR):
                 page_store().save()
         except Exception:  # noqa
             pass
@@ -1850,6 +1852,44 @@ def gate_section(store_):
             gf_acc_view(stat_hist(store_))
         except Exception as e_:  # noqa
             st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
+    with st.expander("📰 สรุปรายวัน (Gemini เรียบเรียงจากตัวเลขในแอป · ลงแท็บ \"สรุปรายวัน\" บนชีต)"):
+        try:
+            daily_view(store_)
+        except Exception as e_:  # noqa
+            st.caption(f"แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
+
+
+def daily_view(store_):
+    """📰 สรุปรายวัน (daily.py) · ทำอัตโนมัติทุกเช้าหลัง 08:00 สำหรับเมื่อวาน"""
+    import daily as DS
+    ds = store_.state.get("daily_sum") or {}
+    st.caption(f"ทำให้เองทุกเช้าหลัง {DS.DS_HOUR:02d}:00 (สรุปของเมื่อวาน) · ตัวเลขคำนวณจากข้อมูลในแอป Gemini แค่เรียบเรียง ไม่ค้นเว็บ "
+               "· ถ้า Gemini ล้มจะใช้สรุปแบบตารางแทน · ดูอย่างเดียว ไม่เปลี่ยนไม้หรือเกณฑ์")
+    if IS_ADMIN:
+        y = DS.due_day(DS._now().replace(hour=23))
+        if st.button(f"🔄 สรุปของ {y} เดี๋ยวนี้" + (" (ทำใหม่)" if y in ds else ""), key="ds_make"):
+            with st.spinner("กำลังสรุป..."):
+                it = DS.make(store_.history, store_.state, y, get_opts())
+            store_.state.setdefault("daily_sum", {})[y] = it
+            with DS._LOCK:
+                d = DS.load(DATA_DIR)
+                d["days"][y] = it
+                DS.save(DATA_DIR, d)
+            store_.save()
+            ds = store_.state["daily_sum"]
+    if not ds:
+        st.info("ยังไม่มีสรุป")
+        return
+    days = sorted(ds, reverse=True)
+    day = st.selectbox("วันที่", days, key="ds_day")
+    v = ds[day]
+    st.caption(f'สร้างเมื่อ {v.get("at", "")} · ' + ("เรียบเรียงโดย Gemini" if v.get("ai") else "สรุปแบบตาราง (ไม่ใช้ AI)"))
+    if v.get("text"):
+        st.markdown(v["text"])
+        with st.expander("ตัวเลขดิบ (ไม่ใช้ AI)"):
+            st.text(v.get("plain", ""))
+    else:
+        st.text(v.get("plain", ""))
 
 
 _AA_ST = {"wait": "⏳ รอ", "run": "🔄 กำลังวิเคราะห์", "done": "✅ เสร็จ", "err": "⚠️ มีปัญหา (จะลองใหม่)", "late": "⏰ ไม่ทัน"}

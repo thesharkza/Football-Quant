@@ -4843,6 +4843,11 @@ def sheet_views(state, history):
         out.update(_HI.sheet_views(state))
     except Exception:  # noqa
         pass
+    try:                                               # 📰 สรุปรายวัน (daily.py)
+        import daily as _DS
+        out.update(_DS.sheet_view(state))
+    except Exception:  # noqa
+        pass
     return out
 
 
