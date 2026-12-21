@@ -2647,6 +2647,7 @@ def _hist_sig(history):
     return len(history), hash(tuple(acc))
 
 
+BG_AI_KEYS = ("ai", "api_team")                                # ช่องที่ aiauto (AI อัตโนมัติ) เขียน (Store._keep_new เติมกลับ)
 BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องที่ apiodds.apply เขียนตอนบันทึกราคาปิด (Store._keep_new เติมกลับ)
 
 
@@ -5207,7 +5208,11 @@ class Store:
                 if str(r.get("created") or "") >= t0:
                     self.history.append(r)
                 continue
-            m = have[r.get("id")]                       # ราคาปิดที่เธรดเบื้องหลังบันทึกหลัง Store นี้โหลด (apiodds.bg_close) -> ไม่เขียนทับด้วยของเก่า
+            m = have[r.get("id")]
+            for k in BG_AI_KEYS:                        # ผล AI อัตโนมัติ (aiauto.py) ที่เธรดเบื้องหลังบันทึกหลัง Store นี้โหลด
+                if r.get(k) and not m.get(k):
+                    m[k] = r[k]
+                                                        # ราคาปิดที่เธรดเบื้องหลังบันทึกหลัง Store นี้โหลด (apiodds.bg_close) -> ไม่เขียนทับด้วยของเก่า
             if r.get("api_odds") and not m.get("api_odds"):
                 for k in BG_CLOSE_KEYS:
                     if r.get(k) is not None and m.get(k) is None:

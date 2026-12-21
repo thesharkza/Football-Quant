@@ -293,6 +293,14 @@ def _sec_systems(history, state=None):
             for b in SH.SH_BOOKS) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑩ ข่าวอธิบายราคาขยับ (aiauto)
+        import aiauto as AIA
+        r = AIA.stats(state or {})
+        out.append("⑩ ราคาขยับแรง (⑤/⑧) แยกตามมีข่าวหนุนหรือไม่: " + " · ".join(
+            f'{AIA.LABEL_TH[k]} {r[k]["n"]}/{AIA.AIN_NEED} ไม้' + (f' CLV {r[k]["mean"] * 100:+.2f}%' if r[k]["mean"] is not None else "")
+            for k in ("news", "none")) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     try:                                                   # กรอบ 🧭 CLV อัตโนมัติ 2 กฎ (greenflow)
         import greenflow as GF
         gs = GF.stats(history)

@@ -170,6 +170,13 @@ def table(history, state):
         api.append(("⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle (API)", VL.VAL_NEED, VL.stats(state.get("api_value") or [])))
     except Exception:  # noqa
         pass
+    try:
+        import aiauto as AIA
+        r = AIA.stats(state)
+        api.append(("⑩ ราคาขยับ + มีข่าวหนุน (API + Gemini)", AIA.AIN_NEED, r["news"]))
+        api.append(("⑩ ราคาขยับ + ไม่มีข่าว (API + Gemini)", AIA.AIN_NEED, r["none"]))
+    except Exception:  # noqa
+        pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")

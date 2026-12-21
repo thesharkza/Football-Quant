@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -901,7 +901,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
         {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
         {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
-        {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
+        {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -997,6 +998,7 @@ def api_compare_section(store_):
     api_flow_section(r_fl, store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
+    api_news_section(store_)
 
 
 def _mv_line(kind, c):
@@ -1193,6 +1195,63 @@ def value_panel(store_):
     if done:
         with st.expander(f"ไม้ที่เตะแล้วล่าสุด ({len(r['rows'])} ไม้ทั้งหมด)"):
             st.dataframe(pd.DataFrame([_vl_row(f, True) for f in done]), hide_index=True, use_container_width=True)
+
+
+def _news_verdict(state):
+    try:
+        import aiauto as AIA
+        r = AIA.stats(state)
+        return f'มีข่าว: {r["news"]["verdict"]} · ไม่มีข่าว: {r["none"]["verdict"]}'
+    except Exception as e_:  # noqa
+        return f"คำนวณไม่ได้: {type(e_).__name__}"
+
+
+def api_news_section(store_):
+    """⑩ ข่าวอธิบายราคาขยับ (aiauto.py · 21 ธ.ค. 2026)"""
+    import aiauto as AIA
+    import pandas as pd
+    r = AIA.stats(store_.state)
+    with st.expander(f"⑩ ข่าวอธิบายราคาขยับ · {_news_verdict(store_.state)}"):
+        st.caption(f"เริ่มนับ {AIA.AIN_FROM} (คุณสั่ง 21 ธ.ค. 2026 · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · ไม้ ⑤/⑧ ที่นับเข้าการทดสอบ → Gemini + Google Search ค้น 1 ครั้งต่อคู่/ตลาด/ฝั่ง "
+                   f"(ต้องเหลือ ≥ {AIA.AIN_MIN_LEAD} นาทีก่อนเตะ · ไม่เกิน {AIA.AIN_DAY_MAX} ครั้ง/วัน): มีข่าวที่เผยแพร่ก่อนเวลาที่เห็นราคาขยับ และหนุนฝั่งที่ขยับไปไหม "
+                   "· ป้ายตัดสินจากข้อเท็จจริงที่มีแหล่งและวันที่ ไม่เชื่อป้ายของ AI ตรง ๆ · ไม่ชัด = ไม่นับ "
+                   f"· หน่วยนับ = คู่/ตลาด/ฝั่ง (CLV ของไม้ ⑤ ก่อน ไม่งั้น ⑧ ที่เห็นก่อน) · ตัดสินแยก 2 กลุ่มเมื่อครบ {AIA.AIN_NEED} ไม้: CLV ≥ +1.0% และ z ≥ 2")
+        rows = [{"กลุ่ม": AIA.LABEL_TH[k], "ไม้ที่ปิดแล้ว": f'{r[k]["n"]}/{AIA.AIN_NEED}',
+                 "CLV เฉลี่ย": "—" if r[k]["mean"] is None else f'{r[k]["mean"]:+.2%}',
+                 "z": "—" if r[k]["z"] is None else f'{r[k]["z"]:+.2f}', "ผล": r[k]["verdict"]} for k in ("news", "none")]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.caption(f'ไม่ชัด (ไม่นับ) {r["unclear"]} ไม้ · รอราคาปิด {r["open"]} ไม้ · ส่วนต่างระหว่าง 2 กลุ่มดูประกอบเท่านั้น')
+        d = AIA.load(DATA_DIR)
+        ls = sorted(d["news"].values(), key=lambda x: x.get("seen") or "", reverse=True)[:40]
+        if ls:
+            st.markdown("**ค้นข่าวล่าสุด**")
+            st.dataframe(pd.DataFrame([{
+                "เห็นราคาขยับ": (x.get("seen") or "")[5:16], "เตะ": (x.get("ko") or "")[5:16], "คู่": x.get("name") or "",
+                "ฝั่งที่ขยับไป": AIA._side_text(x.get("kind"), x.get("side")), "ป้าย": AIA.LABEL_TH.get(x.get("label"), x.get("label")),
+                "สรุป": x.get("summary") or x.get("err") or "",
+                "ข่าว": " · ".join(f'{f_.get("fact", "")} ({f_.get("source", "")} {f_.get("date", "")})' for f_ in (x.get("facts") or [])[:3])}
+                for x in ls]), hide_index=True, use_container_width=True)
+
+
+def ai_auto_ui():
+    """สวิตช์ 🤖 AI อัตโนมัติ + ⑩ ตรวจข่าว (aiauto.py) ในตั้งค่าขั้นสูง"""
+    try:
+        import aiauto as AIA
+    except Exception:  # noqa
+        return
+    stt = page_store().state
+    on = bool(stt.get("ai_auto", True))
+    t = st.toggle("🤖 ใช้ Gemini อัตโนมัติ: กด AI วิเคราะห์ให้เอง + ⑩ ตรวจข่าวเมื่อราคาขยับแรง", value=on, key="ai_auto_t")
+    if t != on:
+        stt["ai_auto"] = t
+        page_store().save()
+        st.rerun()
+    d = AIA.load(DATA_DIR)
+    now = AIA._now()
+    st.caption(f"AI วิเคราะห์อัตโนมัติ {AIA.AIA_WIN[0]}–{AIA.AIA_WIN[1]} นาทีก่อนเตะ (คู่ที่บทสรุปบอกแทง/ตรวจราคา) วันนี้ {AIA._used(d, 'ai', now)}/{AIA.AIA_DAY_MAX} "
+               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
+               f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
+               + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
 
 
 def api_value_section(r_vl):
@@ -1480,7 +1539,8 @@ def ai_panel(store_, rec, key):
         else:
             head = f"AI: **ข้าม** · ไม่เห็นด้วยกับบทสรุปที่บอกแทง {lab_(a.get('v_m'))}"
         conf = {"low": "มั่นใจต่ำ", "medium": "มั่นใจกลาง", "high": "มั่นใจสูง"}.get(a.get("conf"), "")
-        st.markdown(head + (f" · {conf}" if conf else "") + f" · {a.get('at', '')} · {a.get('model', '')}")
+        st.markdown(head + (f" · {conf}" if conf else "") + f" · {a.get('at', '')} · {a.get('model', '')}"
+                    + (" · 🤖 กดอัตโนมัติ" if a.get("auto") else ""))
         if a.get("summary"):
             st.markdown(a["summary"])
         for n_ in a.get("notes") or []:
@@ -1599,6 +1659,14 @@ try:                                                # ราคาเปิด/�
                 _AA.ensure(DATA_DIR, _ls_key(), get_opts())
             _AA.restore(page_store().state, DATA_DIR)
             if _AA.mirror(page_store().state, DATA_DIR):
+                page_store().save()
+        except Exception:  # noqa
+            pass
+        try:                                         # 🤖 AI อัตโนมัติ + ⑩ ข่าวอธิบายราคาขยับ (aiauto.py · 21 ธ.ค. 2026)
+            import aiauto as _AIA
+            _AIA.ensure(DATA_DIR, _ls_key(), get_opts(), on=page_store().state.get("ai_auto", True))
+            _AIA.restore(page_store().state, DATA_DIR)
+            if _AIA.mirror(page_store().state, DATA_DIR):
                 page_store().save()
         except Exception:  # noqa
             pass
@@ -1758,7 +1826,7 @@ def api_auto_panel():
     qq = sorted(d["q"].values(), key=lambda x: (x.get("ko") or "", x.get("home") or ""))
     act = [x for x in qq if x.get("st") in ("wait", "run", "err")]
     quota_line()
-    st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[0] // 60}–{AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
+    st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
                f"(ติ๊กช้า: วิเคราะห์ทันทีจนถึง {AA.AA_LATE} นาทีก่อนเตะ) · ราคาทุกเจ้า ฟอร์ม H2H อันดับ จาก API · บริบท/ข่าวทีมค้นด้วย Gemini · "
                f"ไม่เกิน {AA.AA_DAY_MAX} คู่ต่อวัน · ไม้ที่ได้ไปอยู่ในแท็บบันทึกผลเหมือนไม้ที่ส่งรูป · "
                f"API วันนี้ใช้ไป {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · เธรด: {AA.STATUS.get('state')}"
@@ -1968,6 +2036,7 @@ with tab1:
             mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
             mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
             st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_askai_model(), key="opt_model_ai")
+            ai_auto_ui()
             if not q.get_api_key(secret):
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
             else:
