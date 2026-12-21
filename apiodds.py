@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 21                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 22                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -32,6 +32,10 @@ AO_RETRY = 60                   # นาที: จับคู่ไม่ไ�
 AO_SCHED_TTL = 3 * 3600         # วินาที: ตารางแข่งที่ใช้จับคู่ ใช้ซ้ำได้นานเท่านี้
 BG_BUDGET = 185                 # งานเบื้องหลังหยุดเมื่อวันนี้เรียกครบเท่านี้ (เหลือให้ปุ่มกดเอง) · 150 -> 185 (19 ธ.ค. 2026: วิเคราะห์อัตโนมัติใช้โควตาเพิ่ม ราคาปิดต้องได้ก่อน)
 AO_KEEP = 3                     # วัน: ลบข้อมูลของคู่ที่เตะไปแล้วเกินเท่านี้
+# บันทึกราคาปิดจากเธรดเบื้องหลัง (21 ธ.ค. 2026 เจ้าของ: ปิดแอปตอนหลับ -> ราคาปิด 24 คู่หาย เพราะเดิมบันทึกตอนเปิดแอปเท่านั้น
+# แล้วไฟล์ชั่วคราวหายเมื่อรีสตาร์ต) -> หลังเวลาเตะ เธรดเรียก apply() เอง บันทึกลงประวัติ + ซิงก์ขึ้นชีตทันที
+BG_CLOSE_GAP = 120              # วินาที: ตรวจคู่ที่เตะแล้วยังไม่บันทึกราคาปิด อย่างน้อยห่างกันเท่านี้
+BG_CLOSE_WIN = 12               # ชั่วโมง: บันทึกเองเฉพาะคู่ที่เตะไปแล้วไม่เกินเท่านี้
 # ราคาตอนวิเคราะห์ (ข้อ 5 · 19 ธ.ค. 2026): ระเบียนที่เพิ่งวิเคราะห์ -> จับคู่ทันที แล้วเก็บราคา API ชุดหนึ่งคู่กับราคาจากรูป
 AO_ANA_WIN = 60                 # นาที: ระเบียนที่สร้างภายในเท่านี้ถือว่า "เพิ่งวิเคราะห์"
 AO_ANA_AHEAD = 48               # ชั่วโมง: จับคู่ทันทีถ้าเตะภายในเท่านี้
@@ -239,6 +243,10 @@ def cycle(data_dir, key, now=None):
     scan = db.setdefault("scan", {})
     over = lambda: LS.calls_today() >= BG_BUDGET                                    # noqa: E731
     scan_over = lambda: LS.calls_today() >= SCAN_BUDGET                             # noqa: E731
+    for rid, r in pend.items():                       # คู่ที่วิเคราะห์จาก API มี mid/เวลาเตะอยู่แล้ว -> ใส่แผนที่เลย (หลังรีสตาร์ตไฟล์หาย ไม่ต้องจับคู่ด้วยชื่อใหม่)
+        a_ = r.get("api_auto") or {}
+        if rid not in db["map"] and a_.get("mid") and a_.get("ko"):
+            db["map"][rid] = {"mid": str(a_["mid"]), "ko": a_["ko"], "lg": str(a_.get("lg") or ""), "name": a_.get("name") or ""}
     for rid, r in pend.items():
         if rid in db["map"] or over():
             continue
@@ -402,7 +410,50 @@ def _loop(data_dir, ver):
                 mod.STATUS.update(state="ทำงานอยู่", err=None, matched=n, tracked=got, **({"at": _fmt(_now())} if got else {}))
             except Exception as e:  # noqa
                 mod.STATUS.update(state="ผิดพลาด", at=_fmt(_now()), err=f"{type(e).__name__}: {str(e)[:160]}")
+            try:
+                mod.bg_close(data_dir)
+            except Exception as e:  # noqa
+                mod.STATUS.update(bg_err=f"{type(e).__name__}: {str(e)[:160]}")
         time.sleep(AO_TICK)
+
+
+def close_due(db, now):
+    """คู่ของเราที่เตะแล้ว (≤ BG_CLOSE_WIN ชม.) มีราคาชุดสุดท้ายก่อนเตะ แต่เธรดยังไม่ได้บันทึกราคาปิด"""
+    done = db.get("bg_closed") or {}
+    out = []
+    for rid, m in db["map"].items():
+        ko = _parse_t(m.get("ko"))
+        if ko and ko <= now and (now - ko).total_seconds() <= BG_CLOSE_WIN * 3600 \
+                and (db["odds"].get(rid) or {}).get("last") and rid not in done:
+            out.append(rid)
+    return out
+
+
+def bg_close(data_dir, now=None):
+    """เธรดเบื้องหลัง: มีคู่ที่เตะแล้วรอราคาปิด -> apply() กับประวัติล่าสุด (บันทึก + ซิงก์ขึ้นชีต) ไม่ต้องรอเปิดแอป -> จำนวนที่บันทึก"""
+    import football_quant_v58 as q
+    now = now or _now()
+    t0 = STATUS.get("_bg_at")
+    if t0 and (time.time() - t0) < BG_CLOSE_GAP:
+        return 0
+    STATUS["_bg_at"] = time.time()
+    with _LOCK:
+        db = load(data_dir)
+    due = close_due(db, now)
+    if not due:
+        return 0
+    n = apply(q.Store(data_dir), now)
+    with _LOCK:
+        cur = load(data_dir)
+        bc = cur.setdefault("bg_closed", {})
+        for rid in due:
+            bc[rid] = (db["map"].get(rid) or {}).get("ko")
+        lim = now - timedelta(days=AO_KEEP)
+        for rid in [k for k, v in bc.items() if (_parse_t(v) or now) < lim]:
+            bc.pop(rid, None)
+        save(data_dir, cur)
+    STATUS.update(bg_at=_fmt(now), bg_n=n)
+    return n
 
 
 def ensure(data_dir, key):
