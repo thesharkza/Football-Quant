@@ -152,6 +152,9 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
   - `LS.priority()` (used by the settle-dialog "ดึงสกอร์" and the FH "ตรวจกับ API" buttons) marks the thread in `_PRIO`; background threads give the slot up while a button waits (≤ `PRIO_MAX_WAIT` 300 s), so the button's call is next (test: position 2 of 10 with 3 busy background threads).
   - `candidates` fast path: a record with a known match id (`rec["ls"]["mid"]` or `rec["api_auto"]["mid"]`) whose match is already finished in the cached schedule returns at once with no call. API-analysed records also pass that id to ranking.
   - `AO_VER` 24, `AA_VER` 2.
+  - Still slow (owner, 21 Dec 2026): the button usually had to wait for a fresh schedule call (cache `TTL_LIVE` 120 s, one 62 s slot per call, sometimes 2–3 days). Now:
+    - `candidates` first ranks the cached schedule of any age; a clear auto match that is finished returns at once (finished scores don't change).
+    - `LS.prefetch` (called from the `apiodds` loop every `PF_GAP` 300 s, `AO_VER` 25): pending records `PF_AFTER` 110 min – `PF_UNTIL` 6 h after kickoff whose day isn't cached as finished get that day's schedule fetched in the background, at most one day per run, each day ≤ every `PF_TTL` 20 min, ≤ `PF_DAY_MAX` 30 calls/day, below `BG_BUDGET`. The button then needs no API call.
 - Quota leak fix (19 Dec 2026, owner saw "More than 200 trials today" before 14:00):
   - `fetch_day` remembers a failed date for `LS_FAIL_TTL` 10 min, so callers don't retry every minute.
   - When the API answers "trials"/"try again tomorrow", `livescore.quota_out()` stops every call for `LS_OUT_WAIT` 1 h, then allows one probe. The API's day boundary in Thai time is unknown.
