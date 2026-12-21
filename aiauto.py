@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 5                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 6                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -516,6 +516,28 @@ def stats(state):
 
 
 # ----------------------------------------------------------------------------- เธรด
+BGM_GAP = 300                   # วินาที: สำรองผล AI/⑩/⑪/ตารางทีม/สรุปรายวัน/คิว API ขึ้น state ทุกเท่านี้ (เดิมทำเฉพาะตอนเปิดหน้า)
+
+
+def bg_mirror(data_dir):
+    """ไฟล์ในเครื่อง -> state (+ ชีต) โดยเธรดเบื้องหลัง · ไฟล์หายตอนรีบูต ของที่ยังไม่ขึ้น state จึงหาย -> True ถ้าบันทึก"""
+    import football_quant_v58 as q
+    if time.time() - STATUS.get("_bgm_t", 0) < BGM_GAP:
+        return False
+    STATUS["_bgm_t"] = time.time()
+    st_ = q.Store(data_dir)
+    ch = mirror(st_.state, data_dir)
+    for name in ("teammap", "daily", "aidir", "apiauto"):
+        try:
+            ch = bool(__import__(name).mirror(st_.state, data_dir)) | ch
+        except Exception:  # noqa
+            pass
+    if ch:
+        st_.save()
+    STATUS["bgm_at"] = _fmt(_now())
+    return ch
+
+
 def _loop(data_dir, ver):
     while True:
         mod = sys.modules.get("aiauto")
@@ -548,6 +570,10 @@ def _loop(data_dir, ver):
                         mod.STATUS["ds"] = ds
                 except Exception as e:  # noqa
                     mod.STATUS["ds_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                try:                                   # สำรองผลขึ้น state + ชีตเอง ไม่ต้องรอเปิดแอป (22 ธ.ค. 2026)
+                    mod.bg_mirror(data_dir)
+                except Exception as e:  # noqa
+                    mod.STATUS["mirror_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 mod.STATUS.update(state="ทำงานอยู่", err=None,
                                   **({"at": _fmt(mod._now()), "last": f"AI {a} · ข่าว {b} · เหตุผลราคาปิด {c}"} if a or b or c else {}))
             except Exception as e:  # noqa

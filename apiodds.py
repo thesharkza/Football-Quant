@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 29                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 30                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -35,6 +35,7 @@ BG_BUDGET = 185                 # งานเบื้องหลังหย�
 AO_KEEP = 3                     # วัน: ลบข้อมูลของคู่ที่เตะไปแล้วเกินเท่านี้
 # บันทึกราคาปิดจากเธรดเบื้องหลัง (21 ธ.ค. 2026 เจ้าของ: ปิดแอปตอนหลับ -> ราคาปิด 24 คู่หาย เพราะเดิมบันทึกตอนเปิดแอปเท่านั้น
 # แล้วไฟล์ชั่วคราวหายเมื่อรีสตาร์ต) -> หลังเวลาเตะ เธรดเรียก apply() เอง บันทึกลงประวัติ + ซิงก์ขึ้นชีตทันที
+BG_SYNC_GAP = 300               # วินาที: เธรดเบื้องหลังสำรองไม้ที่ยังไม่เตะ/ไม้ที่จบแล้ว/ข้อมูลชั่วคราวขึ้น state + ชีตเอง (ไม่ต้องรอเปิดแอป · 22 ธ.ค. 2026)
 BG_CLOSE_GAP = 120              # วินาที: ตรวจคู่ที่เตะแล้วยังไม่บันทึกราคาปิด อย่างน้อยห่างกันเท่านี้
 BG_CLOSE_WIN = 12               # ชั่วโมง: บันทึกเองเฉพาะคู่ที่เตะไปแล้วไม่เกินเท่านี้
 # ราคาตอนวิเคราะห์ (ข้อ 5 · 19 ธ.ค. 2026): ระเบียนที่เพิ่งวิเคราะห์ -> จับคู่ทันที แล้วเก็บราคา API ชุดหนึ่งคู่กับราคาจากรูป
@@ -445,6 +446,10 @@ def _loop(data_dir, ver):
                 mod.bg_close(data_dir)
             except Exception as e:  # noqa
                 mod.STATUS.update(bg_err=f"{type(e).__name__}: {str(e)[:160]}")
+            try:
+                mod.bg_sync(data_dir)
+            except Exception as e:  # noqa
+                mod.STATUS.update(sync_err=f"{type(e).__name__}: {str(e)[:160]}")
             try:                                       # ดึงตารางเตรียมไว้ให้ปุ่มดึงสกอร์ (21 ธ.ค. 2026) · ตรวจทุก PF_GAP วินาที
                 if time.time() - mod.STATUS.get("_pf_t", 0) >= PF_GAP:
                     mod.STATUS["_pf_t"] = time.time()
@@ -493,6 +498,19 @@ def bg_close(data_dir, now=None):
         save(data_dir, cur)
     STATUS.update(bg_at=_fmt(now), bg_n=n)
     return n
+
+
+def bg_sync(data_dir, now=None):
+    """ทุก BG_SYNC_GAP วินาที: apply() กับข้อมูลล่าสุด -> ไม้ที่ยังไม่เตะ (api_open) ไม้ที่จบแล้ว และข้อมูลชั่วคราว (api_cache)
+    ลง state + ชีต แม้ไม่มีใครเปิดแอป (เดิมทำเฉพาะตอนเปิดหน้า -> รีบูตระหว่างนั้นแล้วไม้ที่รอเตะหาย) -> True ถ้าทำรอบนี้"""
+    import football_quant_v58 as q
+    t0 = STATUS.get("_sync_t")
+    if t0 and time.time() - t0 < BG_SYNC_GAP:
+        return False
+    STATUS["_sync_t"] = time.time()
+    apply(q.Store(data_dir), now)
+    STATUS["sync_at"] = _fmt(now or _now())
+    return True
 
 
 def ensure(data_dir, key):
@@ -566,7 +584,8 @@ def open_snapshot(db, now):
             "value": {k: _strip(f) for k, f in (vl.get("flags") or {}).items() if f.get("ko", "") > t and VL.counted(f)},
             "value_day": {d: n for d, n in (vl.get("day") or {}).items() if d[:10] >= t[:10]},
             "value365": {k: _strip(f) for k, f in (v3.get("flags") or {}).items() if f.get("ko", "") > t and VL.counted(f)},
-            "value365_day": {d: n for d, n in (v3.get("day") or {}).items() if d[:10] >= t[:10]}}
+            "value365_day": {d: n for d, n in (v3.get("day") or {}).items() if d[:10] >= t[:10]},
+            "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t}}
 
 
 def restore_open(state, db, now):
@@ -604,10 +623,15 @@ def restore_open(state, db, now):
         for d, c in (op.get(f"{tag}_day") or {}).items():
             if c > dd.get(d, 0):
                 dd[d] = c
+    cand = db.setdefault("fhauto", {}).setdefault("cand", {})   # ⑫ คู่ที่รอบล่าสุดเข้าเงื่อนไข (รอราคาปิดตอนเตะ)
+    for k, c in (op.get("fhauto_cand") or {}).items():
+        if k not in cand and c.get("ko", "") > t:
+            cand[k] = dict(c)
+            n += 1
     return n
 
 
-AC_GAP = 30                     # นาที: สำรองข้อมูลชั่วคราวขึ้นชีต (state["api_cache"]) ไม่ถี่กว่านี้ · 20 ธ.ค. 2026 เจ้าของขอ (รีบูตแล้วข้อมูลหาย)
+AC_GAP = 10                     # นาที (22 ธ.ค. 2026: 30 -> 10 · ข้อมูลรอเตะหายบ่อยหลังรีบูต): สำรองข้อมูลชั่วคราวขึ้นชีต (state["api_cache"]) ไม่ถี่กว่านี้ · 20 ธ.ค. 2026 เจ้าของขอ (รีบูตแล้วข้อมูลหาย)
 AC_MAX_AGE = 180                # นาที: ข้อมูลสำรองเก่ากว่านี้ไม่เติมกลับ (รอบก่อนของ ④⑤⑧ ใช้ได้ไม่เกิน 180 นาทีอยู่แล้ว)
 AC_AHEAD = 13 * 60              # นาที: เก็บรอบก่อนเฉพาะคู่ที่เตะภายในเท่านี้ (⑤⑧ จับ 1–12 ชม. ก่อนเตะ)
 

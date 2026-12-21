@@ -2649,6 +2649,48 @@ def _hist_sig(history):
 
 BG_AI_KEYS = ("ai", "api_team", "why_close")                                # ช่องที่ aiauto (AI อัตโนมัติ) เขียน (Store._keep_new เติมกลับ)
 BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องที่ apiodds.apply เขียนตอนบันทึกราคาปิด (Store._keep_new เติมกลับ)
+# ช่องใน state ที่เธรดเบื้องหลังเขียน (22 ธ.ค. 2026 เจ้าของแจ้ง: ข้อมูลที่ API หาไว้รอเตะหายบ่อย)
+# Store ของหน้าเว็บที่โหลดก่อนเธรดเขียน เคยบันทึกค่าเก่าทับ -> Store._keep_state รวมของในไฟล์กลับก่อนเขียน
+BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
+                 "api_value", "api_value365", "fh_auto", "fh_auto_skip", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
+                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent")
+
+
+def _jkey(v):
+    return json.dumps(v, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _item_id(x):
+    """ตัวระบุของรายการในลิสต์ (ไม้/ผล) สำหรับรวมสองฉบับ"""
+    if isinstance(x, dict):
+        t = tuple(x.get(k) for k in ("mid", "kind", "side", "bid", "id", "key"))
+        return t if any(v is not None for v in t) else _jkey(x)
+    if isinstance(x, list) and x and isinstance(x[0], str):
+        return ("L", x[0])
+    return _jkey(x)
+
+
+def merge_state_value(disk, mine):
+    """รวมค่าที่ทั้งไฟล์ (เธรดอื่น) และ Store นี้เปลี่ยน: ของ Store นี้ชนะ แต่ไม่ทิ้งรายการ/คีย์ที่มีแต่ในไฟล์
+    ไม้ที่ในไฟล์มีผลแล้ว (res) แต่ของ Store นี้ยังไม่มี -> ใช้ของในไฟล์"""
+    if isinstance(disk, dict) and isinstance(mine, dict):
+        out = dict(disk)
+        for k, v in mine.items():
+            out[k] = merge_state_value(disk[k], v) if k in disk else v
+        return out
+    if isinstance(disk, list) and isinstance(mine, list):
+        dm = {_item_id(x): x for x in disk}
+        out, seen = [], set()
+        for x in mine:
+            i = _item_id(x)
+            seen.add(i)
+            d = dm.get(i)
+            if isinstance(x, dict) and isinstance(d, dict) and d.get("res") is not None and x.get("res") is None:
+                x = dict(x, res=d["res"])
+            out.append(x)
+        out += [x for x in disk if _item_id(x) not in seen]
+        return out
+    return mine
 
 
 class ScopedHist(list):
@@ -5132,6 +5174,7 @@ class Store:
         retire_x12_learned(self.state)
         self.history = self._load(self.hist_p, [])
         self._t0 = now_th("%Y-%m-%d %H:%M")           # ระเบียนที่เธรดอื่นสร้างหลังเวลานี้ ห้ามถูกเขียนทับหายตอน save (ดู _keep_new)
+        self._snap_state()
         ren = getattr(self, "_pending_migration", None)
         if ren:
             for r in self.history:
@@ -5223,11 +5266,42 @@ class Store:
                     if r.get(k) is not None and m.get(k) is None:
                         m[k] = r[k]
 
+    def _snap_state(self):
+        """ค่าของช่องเบื้องหลังตอนโหลด (ไว้ดูว่าใครเปลี่ยนตอนบันทึก)"""
+        self._st0 = {k: _jkey(self.state.get(k)) for k in BG_STATE_KEYS}
+
+    def _keep_state(self):
+        """ช่องใน state ที่เธรดอื่นบันทึกลงไฟล์หลัง Store นี้โหลด -> ไม่เขียนทับด้วยค่าเก่า (22 ธ.ค. 2026)
+        Store นี้ไม่ได้แก้ช่องนั้น -> ใช้ค่าในไฟล์ · แก้ทั้งคู่ -> รวมกัน (merge_state_value)"""
+        st0 = getattr(self, "_st0", None)
+        if st0 is None or not os.path.exists(self.state_p):
+            return
+        try:
+            with open(self.state_p, "r", encoding="utf-8") as fh:
+                disk = json.load(fh)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return
+        if not isinstance(disk, dict):
+            return
+        for k in BG_STATE_KEYS:
+            if k not in disk:
+                continue
+            dj = _jkey(disk[k])
+            if dj == st0.get(k):
+                continue                                # ไม่มีใครแก้ในไฟล์
+            mine = self.state.get(k)
+            if _jkey(mine) == st0.get(k):
+                self.state[k] = disk[k]                 # Store นี้ไม่ได้แก้ -> ใช้ของใหม่ในไฟล์
+            elif mine is not None:
+                self.state[k] = merge_state_value(disk[k], mine)
+
     def save(self, push=True):
         with SAVE_LOCK:                                 # หลายเธรดในเซิร์ฟเวอร์เดียว: บันทึกทีละครั้ง (อ่านของใหม่จากไฟล์ + เขียน ไม่สลับกัน)
             self._keep_new()
+            self._keep_state()
             for p, obj in ((self.state_p, self.state), (self.hist_p, self.history)):
                 self._write(p, obj)
+            self._snap_state()
         if push:
             remote_push(self.state, self.history)       # ล้มเหลวได้ (ข้อมูลในเครื่องยังอยู่) ดูสถานะที่ REMOTE_STATE
 
