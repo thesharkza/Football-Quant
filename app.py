@@ -1673,6 +1673,35 @@ def paper_banner():
 _GATE_ST = {"pass": "✅ ผ่าน · ใช้ได้", "wait": "⏳ รอข้อมูล", "fail": "❌ ไม่ผ่าน"}
 
 
+def gf_acc_view(hist, mark=()):
+    """📏 ตัวชี้วัด: ตารางกฎกรอบ 🧭 อ่านจาก CLV Auto vs อ่านจากราคาปิด แบบไหนแม่นกว่า (คู่เดียวกัน · ผลจริง · ดูประกอบ)"""
+    import greenflow as _GF
+    o = _GF.auto_vs_close(hist)
+    if not o["N"]:
+        st.caption("📏 CLV Auto vs ราคาปิด: ยังไม่มีคู่ที่จบแล้วและมีราคาปิด")
+        return
+
+    def cell(x):
+        if not x["n"]:
+            return "—"
+        wr = x["w"] / (x["w"] + x["l"]) if x["w"] + x["l"] else 0
+        return f'{x["n"]} ไม้ · {x["w"]}-{x["l"]} ({wr:.0%}) · {x["profit"]:+.1f} หน่วย ({x["profit"] / x["n"]:+.1%})'
+
+    def win(a, b):
+        if not a["n"] or not b["n"]:
+            return "—"
+        ra, rb = a["profit"] / a["n"], b["profit"] / b["n"]
+        return "ราคาปิด" if rb > ra else "CLV Auto" if ra > rb else "เท่ากัน"
+    rows = [[("▶ " if k in mark else "") + ru["name"], cell(o["rules"][k]["auto"]), cell(o["rules"][k]["close"]),
+             win(o["rules"][k]["auto"], o["rules"][k]["close"])] for k, ru in _GF.RULES.items()]
+    rows.append(["รวมทุกกฎ", cell(o["all"]["auto"]), cell(o["all"]["close"]), win(o["all"]["auto"], o["all"]["close"])])
+    rows.append(["⚔️ ขัดกัน (Auto แทงฝั่งหนึ่ง ราคาปิดแทงอีกฝั่ง)", cell(o["clash"]["auto"]), cell(o["clash"]["close"]),
+                 win(o["clash"]["auto"], o["clash"]["close"])])
+    st.markdown(html_table(["กฎ", "อ่านจาก CLV Auto (ก่อนแข่ง)", "อ่านจากราคาปิด", "แม่นกว่า (กำไรต่อไม้)"], rows), unsafe_allow_html=True)
+    st.caption(f"คู่เดียวกัน {o['N']} คู่ (จบแล้ว มีราคาปิดที่ขยับชัด) · วัดด้วยผลจริงที่น้ำตอนวิเคราะห์ เพราะ CLV ของฝั่งที่ราคาปิดเข้าข้างเป็นบวกเสมอ "
+               "· ราคาปิดรู้หลังเตะ แทงจริงไม่ได้ ตัวชี้วัดนี้บอกแค่ว่าทิศราคาก่อนแข่งเชื่อได้แค่ไหนเทียบกับราคาปิด · ดูประกอบ ไม่ใช้ตัดสิน")
+
+
 def gate_section(store_):
     """🏁 ระบบที่ผ่านเกณฑ์: ทุกระบบในตารางเดียว ตัดสินด้วยเกณฑ์ที่เขียนไว้ล่วงหน้าเท่านั้น"""
     import pandas as pd
@@ -1704,6 +1733,11 @@ def gate_section(store_):
         "ไม้ที่นับ": f'{x["n"]}/{x["need"]}', "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}',
         "z": "—" if x["z"] is None else f'{x["z"]:+.2f}', "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rows]),
         hide_index=True, use_container_width=True)
+    with st.expander("📏 ตัวชี้วัด: กฎกรอบ 🧭 อ่านจาก CLV Auto หรือราคาปิด แม่นกว่ากัน"):
+        try:
+            gf_acc_view(stat_hist(store_))
+        except Exception as e_:  # noqa
+            st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
 
 
 _AA_ST = {"wait": "⏳ รอ", "run": "🔄 กำลังวิเคราะห์", "done": "✅ เสร็จ", "err": "⚠️ มีปัญหา (จะลองใหม่)", "late": "⏰ ไม่ทัน"}
@@ -2078,6 +2112,9 @@ def clv_lean_view(store_, rec, c=None):
                           if _o["n"] else "ย้อนหลัง: ยังไม่มีคู่"))
         _gl.append("ราคาปิดรู้หลังเตะเท่านั้น จึงใช้ดูย้อนหลัง แทงจริงไม่ได้ · ไม่นับเข้าตัวนับ /60")
         st.info("\n\n".join(_gl))
+        with st.expander("📏 ตัวชี้วัด: กฎอ่านจาก CLV Auto หรือราคาปิด แม่นกว่ากัน"):
+            _sa = _GF.signal(rec)
+            gf_acc_view(stat_hist(store_), {ru for ru, _ in _cb} | {ru for ru in (_GF.rule_of(_sa)[0], _GF.main_rule(_sa)[0]) if ru})
     except Exception:  # noqa
         pass
     try:                                               # แบบจำลองสกอร์ที่ราคาปิด: ทุกคู่ที่มีราคาปิด (ทั้งที่ผ่านและไม่ผ่านเงื่อนไขการ์ด 10 ช่อง) · 13 ธ.ค. 2026
