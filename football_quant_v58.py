@@ -6316,11 +6316,14 @@ def login_ok(key):
         _LOGIN_FAILS.pop(key, None)
 
 
+SESSION_PRUNE = 30 * 86400      # วินาที: โทเค็นที่ไม่ได้ใช้นานเท่านี้ถูกล้าง (21 ธ.ค. 2026: อยู่ในระบบจนออกเอง · เดิม 1 ชม.)
+
+
 def session_new():
     tok = _secrets.token_urlsafe(24)
     now = time.time()
     with _SESS_LOCK:
-        for k in [k for k, t in SESSIONS.items() if now - t > 3600]:      # ล้างโทเค็นเก่า
+        for k in [k for k, t in SESSIONS.items() if now - t > SESSION_PRUNE]:      # ล้างโทเค็นเก่า
             SESSIONS.pop(k, None)
         SESSIONS[tok] = now
     return tok
@@ -6332,7 +6335,7 @@ def session_touch(tok, idle_sec):
         return False
     with _SESS_LOCK:
         t, now = SESSIONS.get(tok), time.time()
-        if t is None or now - t > idle_sec:
+        if t is None or (idle_sec is not None and now - t > idle_sec):     # idle_sec None = ไม่หมดเวลา (อยู่จนออกเอง)
             SESSIONS.pop(tok, None)
             return False
         SESSIONS[tok] = now
@@ -6343,7 +6346,7 @@ def session_alive(tok, idle_sec):
     """ตรวจอย่างเดียว ไม่ต่ออายุ (ใช้ตัวจับเวลาเบื้องหลัง)"""
     with _SESS_LOCK:
         t = SESSIONS.get(tok) if tok else None
-        return t is not None and time.time() - t <= idle_sec
+        return t is not None and (idle_sec is None or time.time() - t <= idle_sec)
 
 
 def session_revoke(tok):

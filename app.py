@@ -248,10 +248,14 @@ TYPE_TH = {"league": "ลีก", "cup": "ถ้วย", "playoff": "เพล�
 
 # ---------------------------------------------------------------- รหัสผ่าน + หมดเวลาเมื่อไม่ได้ใช้งาน
 _pw = secret("APP_PASSWORD")
+# 21 ธ.ค. 2026 เจ้าของสั่ง: อยู่ในระบบตลอดจนกว่าจะกดออกจากระบบหรือหลุดเอง (ให้แอปเปิดค้างไว้ดึงข้อมูลได้)
+# -> ไม่มีหมดเวลาเมื่อไม่ได้ใช้งาน (IDLE_SEC = None) · ใช้หมดเวลาแบบเดิมได้โดยตั้ง Secrets IDLE_LOGOUT_MINUTES (นาที)
 try:
-    IDLE_SEC = 60 * max(1, int(secret("SESSION_MINUTES") or 40))
+    IDLE_SEC = 60 * int(secret("IDLE_LOGOUT_MINUTES")) if secret("IDLE_LOGOUT_MINUTES") else None
+    if IDLE_SEC is not None and IDLE_SEC <= 0:
+        IDLE_SEC = None
 except ValueError:
-    IDLE_SEC = 2400
+    IDLE_SEC = None
 
 
 def _clear_token_param():
@@ -281,7 +285,7 @@ if AUTH_ON:
     # ---- ล็อกอินด้วย Google + สิทธิ์ 3 ระดับ (Admin / User / Local) ----
     if not st.user.is_logged_in:
         _hero("เข้าสู่ระบบด้วยบัญชี Google ที่ได้รับเชิญ")
-        if st.session_state.pop("idle_out", False):
+        if st.session_state.pop("idle_out", False) and IDLE_SEC:
             st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาเข้าสู่ระบบใหม่")
         st.button("เข้าสู่ระบบด้วย Google", type="primary", on_click=st.login)
         st.stop()
@@ -331,7 +335,8 @@ elif _pw:
         st.markdown('<div class="hero"><div class="logo">FQ</div><div><div class="t">Football Quant</div>'
                     '<div class="s">กรุณาใส่รหัสผ่านเพื่อเข้าใช้งาน</div></div></div>', unsafe_allow_html=True)
         if _tok:
-            st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาใส่รหัสผ่านใหม่")
+            st.info(f"หมดเวลาเพราะไม่ได้ใช้งานเกิน {IDLE_SEC // 60} นาที กรุณาใส่รหัสผ่านใหม่" if IDLE_SEC
+                    else "หลุดจากระบบ (เซิร์ฟเวอร์เริ่มใหม่หรือลงชื่อออกแล้ว) กรุณาใส่รหัสผ่านใหม่")
         _lk = _login_key()
         _wait = q.login_locked(_lk)
         if _wait:
@@ -344,6 +349,15 @@ elif _pw:
         if _left:
             st.error(f"รหัสผ่านไม่ถูกต้อง · ใส่ผิดได้อีก {_left} ครั้ง")
         st.stop()
+
+
+@st.fragment(run_every=60)
+def keep_alive():
+    """ไม่มีหมดเวลา (IDLE_SEC None): รันเบาๆ ทุก 60 วินาทีให้หน้าเว็บที่เปิดค้างยังเชื่อมต่อกับเซิร์ฟเวอร์ (แอปไม่หลับ)"""
+    try:
+        q.session_touch(_GKEY if AUTH_ON else st.session_state.get("tok"), IDLE_SEC)
+    except Exception:  # noqa
+        pass
 
 
 @st.fragment(run_every=15)
@@ -362,7 +376,7 @@ if not AUTH_ON and not _pw:
     st.warning("! ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ (ไม่มี [auth] และไม่มี APP_PASSWORD ใน Secrets) — ทุกคนที่มีลิงก์เข้าใช้ได้เต็มสิทธิ์ Admin "
                "รวมถึงใช้ API key ของคุณ ถ้าแอปนี้เปิดสาธารณะ ให้ตั้งค่าใน Secrets ทันที")
 if AUTH_ON:
-    idle_guard()
+    idle_guard() if IDLE_SEC else keep_alive()
     _acc = access.load(DATA_DIR)
     _rem = access.remaining(EMAIL, ROLE, _acc)
     _quota = "ไม่จำกัด" if _rem is None else f"เหลือ {_rem}/{access.limit_of(ROLE, _acc)} ครั้งวันนี้"
@@ -373,7 +387,7 @@ if AUTH_ON:
         q.session_revoke(_GKEY)
         st.logout()
 elif _pw:
-    idle_guard()
+    idle_guard() if IDLE_SEC else keep_alive()
     _c1, _c2 = st.columns([5, 1])
     if _c2.button("ออกจากระบบ", key="logout"):
         q.session_revoke(ss.get("tok"))
