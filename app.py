@@ -726,6 +726,29 @@ def HI_limits():
     return HI.limits() if hasattr(HI, "limits") else (HI.HIST_MAX, HI.HIST_GAP)
 
 
+def refresh_button(store_, key):
+    """🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ): ① กู้ไม้ที่หายจากไฟล์กลับจากชีตทันที ② สั่งเธรดเบื้องหลังดึงราคาทุกคู่รอบใหม่เดี๋ยวนี้"""
+    import apiodds as AO
+    a_, b_ = st.columns([3, 1])
+    try:
+        at_ = (AO.load(DATA_DIR).get("odds_at") or "")[5:]
+    except Exception:  # noqa
+        at_ = ""
+    a_.caption(f"ดึงราคาทุกคู่ล่าสุด {at_ or '-'}" + (f" · {AO.STATUS['refresh_msg']}" if AO.STATUS.get("refresh_msg") else "")
+               + f" · ปกติระบบค้นหาเองทุก ≤ {AO.AO_SCAN_GAP} นาที")
+    if b_.button("🔄 ค้นหาใหม่", key=f"refresh_{key}", use_container_width=True,
+                 help=f"กู้ไม้ที่รอเตะกลับจากชีต แล้วดึงราคาทุกคู่ใหม่ทันที (กดได้ทุก {AO.REFRESH_GAP // 60} นาที · ใช้โควตา 1 ครั้ง)"):
+        try:
+            AO.apply(store_)
+        except Exception:  # noqa
+            pass
+        ok_, why_ = AO.request_refresh()
+        if ok_:
+            st.toast("🔄 กำลังค้นหาใหม่ · ผลขึ้นในไม่ถึง 1 นาที (กดดูอีกครั้งหรือเปลี่ยนแท็บเพื่อรีเฟรช)")
+        else:
+            st.toast("กู้ข้อมูลจากชีตแล้ว · " + why_)
+
+
 def quota_line():
     """จำนวนครั้งที่เรียก API วันนี้ แยกตามประเภท + แจ้งเมื่อ API บอกว่าโควตาหมด"""
     try:
@@ -919,6 +942,7 @@ def api_compare_section(store_):
     r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
+    refresh_button(store_, "ps")
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
     st.dataframe(pd.DataFrame([
         {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
@@ -1208,6 +1232,7 @@ def value_panel(store_):
     import pandas as pd
     bk = " / ".join(list(VL.VAL_BET.values()) + list(VL.VAL365_BET.values()))
     st.markdown(f"#### 💰 ราคา {bk} ที่ดีกว่าราคายุติธรรม")
+    refresh_button(store_, "vp")
     st.caption(f"ไม่ทายผล ไม่วิเคราะห์ทีม: ทุกครั้งที่ดึงราคา เทียบน้ำของ {bk} กับราคายุติธรรมของ Pinnacle (ตัดค่าต๋ง) ในเรตเดียวกัน "
                f"→ ได้เปรียบ ≥ {VL.VAL_EV:.0%} ขึ้นตาราง · เห็นก่อนเตะ {VL.VAL_LEAD[0]} นาที – {VL.VAL_LEAD[1] // 60} ชม. · ข้อมูลช้า 2 นาที "
                "ราคาอาจเปลี่ยนแล้ว ตรวจน้ำจริงก่อนทุกครั้ง · ตอนนี้เป็นไม้กระดาษจนกว่า ⑨ จะผ่านเกณฑ์")
@@ -3254,6 +3279,7 @@ def fh_auto_section(store_):
                    "เรตครึ่งแรกต้องเท่าเดิมหรือไหลขึ้น (ไหลลง = ข้าม) · น้ำสูงตอนปิด < ตอนเปิด และน้ำต่ำตอนปิด > ตอนเปิด "
                    "· แทงสูงครึ่งแรกที่เรตปิด ราคาค่ากลาง · สกอร์ครึ่งแรกเติมจาก API เอง "
                    f"· ตัดสินเมื่อครบ {FA.FHA_NEED} ไม้: กำไร > 0 และ z ≥ {FA.FHA_Z:g} (เทียบคนแทงสุ่ม)")
+        refresh_button(store_, "fh")
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
             st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'

@@ -20,9 +20,10 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 30                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 31                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
+REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
 AO_EVERY = 300                  # วินาที: ช่วงปิด เก็บราคาห่างกันอย่างน้อยเท่านี้ (ราคาปิด = ชุดสุดท้ายก่อนเตะ)
 AO_CLOSE_WIN = 12               # นาที: ช่วงปิดก่อนเตะ -> เก็บราว 12, 7, 2 นาทีก่อนเตะ (3 ครั้งต่อเวลาเตะ · คู่ที่เตะเวลาเดียวกันใช้ครั้งเดียวกัน)
@@ -334,10 +335,15 @@ def cycle(data_dir, key, now=None):
                     break
     except Exception:  # noqa
         pass
+    force = bool(STATUS.pop("_force", False))           # ปุ่ม 🔄 ค้นหาใหม่: ดึง odds/main ทุกคู่ทันที (ยังหยุดที่เพดานงานเบื้องหลัง)
     want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
-            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due or flow_close)
+            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due or flow_close or force)
     got = 0
+    if force and over():
+        STATUS["refresh_msg"] = f"ค้นหาใหม่ไม่ได้: โควตาวันนี้ถึงเพดานงานเบื้องหลังแล้ว ({_fmt(now)[11:]})"
     if want and not over():
+        if force:
+            STATUS["refresh_msg"] = f"ค้นหาใหม่แล้ว {_fmt(now)[11:]}"
         db["odds_at"] = _fmt(now)
         snaps = parse(fetch_odds(key))
         globals()["LAST_SNAPS"] = {"at": now, "snaps": snaps}   # วิเคราะห์อัตโนมัติ (apiauto) ใช้ซ้ำได้ไม่ต้องดึงเพิ่ม
@@ -458,7 +464,9 @@ def _loop(data_dir, ver):
                     LS.prefetch(q.Store(data_dir).history, key, budget=LS.cap(BG_BUDGET))
             except Exception as e:  # noqa
                 mod.STATUS.update(pf_err=f"{type(e).__name__}: {str(e)[:160]}")
-        time.sleep(AO_TICK)
+        t_end = time.time() + AO_TICK                  # หลับทีละวินาที: กดปุ่มค้นหาใหม่แล้วเริ่มรอบทันที
+        while time.time() < t_end and not mod.STATUS.get("_force"):
+            time.sleep(1)
 
 
 def close_due(db, now):
@@ -498,6 +506,19 @@ def bg_close(data_dir, now=None):
         save(data_dir, cur)
     STATUS.update(bg_at=_fmt(now), bg_n=n)
     return n
+
+
+def request_refresh():
+    """ปุ่ม 🔄 ค้นหาใหม่ -> (True, "") หรือ (False, เหตุผล) · เธรดเบื้องหลังดึงราคาทุกคู่ในรอบถัดไป (ภายในไม่กี่วินาที)"""
+    left = REFRESH_GAP - (time.time() - STATUS.get("_force_t", 0))
+    if left > 0:
+        return False, f"เพิ่งค้นหาไป รอได้อีก {int(left // 60)} นาที {int(left % 60)} วินาที"
+    if not any(t.name == f"{_THREAD_NAME}-{AO_VER}" and t.is_alive() for t in threading.enumerate()):
+        return False, "ระบบเบื้องหลังยังไม่ทำงาน (ยังไม่มี API key ในรอบนี้)"
+    STATUS["_force_t"] = time.time()
+    STATUS["_force"] = True
+    STATUS["refresh_msg"] = "กำลังค้นหา..."
+    return True, ""
 
 
 def bg_sync(data_dir, now=None):
