@@ -40,26 +40,34 @@ def _f(x):
 
 
 def _ah_main(bets):
-    """[{value: "Home -0.5", odd}] -> (เส้นมุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ, น้ำเจ้าบ้าน HK, น้ำทีมเยือน HK) ที่น้ำสองฝั่งใกล้กันที่สุด"""
+    """[{value: "Home -0.5", odd}] -> (เส้นมุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ, น้ำเจ้าบ้าน HK, น้ำทีมเยือน HK, แบบเครื่องหมาย)
+    ทดสอบจริงครั้งแรก (21 ธ.ค. 2026) จับคู่ "Home x" กับ "Away -x" แล้วได้น้ำผิดรูป (เช่น 1.06/1.38) จึงลองทั้งสองแบบ:
+    "neg" = Away เขียนเส้นมุมตัวเอง (Home -0.5 คู่ Away +0.5) · "same" = Away เขียนเส้นเดียวกับ Home (มุมเจ้าบ้าน)
+    เลือกแบบที่ค่าต๋ง (1/ราคา + 1/ราคา) อยู่ในช่วงปกติ 1.00–1.15 มากที่สุด แล้วเอาเส้นที่ราคาสองฝั่งใกล้กันที่สุด"""
     h, a = {}, {}
     for v in bets or []:
         s = str(v.get("value") or "").split()
-        if len(s) != 2 or _f(s[1]) is None or _f(v.get("odd")) is None:
+        if len(s) != 2 or _f(s[1]) is None or not _f(v.get("odd")):
             continue
         (h if s[0] == "Home" else a if s[0] == "Away" else {})[round(_f(s[1]), 2)] = _f(v["odd"])
-    best = None
-    for ln, oh in h.items():
-        oa = a.get(round(-ln, 2))
-        if oa and (best is None or abs(oh - oa) < best[3]):
-            best = (ln, round(oh - 1, 3), round(oa - 1, 3), abs(oh - oa))
-    return best[:3] if best else None
+    best_c = None
+    for conv in ("neg", "same"):
+        prs = [(ln, oh, a.get(round(-ln if conv == "neg" else ln, 2))) for ln, oh in h.items()]
+        prs = [x for x in prs if x[2]]
+        ok = [x for x in prs if 1.0 <= 1 / x[1] + 1 / x[2] <= 1.15]
+        if prs and (best_c is None or len(ok) > len(best_c[1])):
+            best_c = (conv, ok)
+    if not best_c or not best_c[1]:
+        return None
+    ln, oh, oa = min(best_c[1], key=lambda x: abs(x[1] - x[2]))
+    return ln, round(oh - 1, 3), round(oa - 1, 3), best_c[0]
 
 
 def _ou_main(bets):
     o, u = {}, {}
     for v in bets or []:
         s = str(v.get("value") or "").split()
-        if len(s) != 2 or _f(s[1]) is None or _f(v.get("odd")) is None:
+        if len(s) != 2 or _f(s[1]) is None or not _f(v.get("odd")):
             continue
         (o if s[0] == "Over" else u if s[0] == "Under" else {})[_f(s[1])] = _f(v["odd"])
     best = None
@@ -73,7 +81,7 @@ def _ou_main(bets):
 def odds_view(resp):
     """odds?fixture= -> {"books": n, "ah": [(เจ้า, เส้น, น้ำ, น้ำ)], "ou": [...], "sharp": [ชื่อ], "upd": เวลาอัปเดต, "bets": [ชื่อตลาด]}"""
     r0 = (resp or [None])[0] or {}
-    out = {"books": 0, "ah": [], "ou": [], "sharp": [], "upd": r0.get("update"), "bets": set()}
+    out = {"books": 0, "ah": [], "ou": [], "sharp": [], "upd": r0.get("update"), "bets": set(), "raw": []}
     for bk in r0.get("bookmakers") or []:
         out["books"] += 1
         nm = str(bk.get("name") or "")
@@ -82,6 +90,8 @@ def odds_view(resp):
         for b in bk.get("bets") or []:
             bn = str(b.get("name") or "")
             out["bets"].add(bn)
+            if bn in ("Asian Handicap", "Goals Over/Under") and nm in ("Pinnacle", "Bet365") and len(out["raw"]) < 2:
+                out["raw"].append({"book": nm, "bet": bn, "values": (b.get("values") or [])[:16]})   # ไว้ดูรูปแบบจริง
             if bn == "Asian Handicap":
                 m = _ah_main(b.get("values"))
                 if m:
@@ -185,13 +195,15 @@ def probe(key, today, ours, sim, isp_snaps=None, now_ts=None):
             "league": (x.get("league") or {}).get("name"), "ours": bool(rec), "books": v["books"], "sharp": v["sharp"],
             "upd": v["upd"], "bets": v["bets"][:25], "ah_n": len(v["ah"]), "ou_n": len(v["ou"]),
             "ah_line": _mode([a[1] for a in v["ah"]]), "ou_line": _mode([a[1] for a in v["ou"]]),
-            "ah": v["ah"][:12], "ou": v["ou"][:12], "isp": isp_view((isp_snaps or {}).get(mid)) if mid else None,
+            "ah": v["ah"][:12], "ou": v["ou"][:12], "raw": v["raw"], "isp": isp_view((isp_snaps or {}).get(mid)) if mid else None,
             "fid": x["fixture"]["id"]})
         if i == 0:
             inj, _ = call("ผู้เล่นเจ็บ/แบน (คู่ที่ 1)", "/injuries", {"fixture": x["fixture"]["id"]})
             res["injuries"] = [f'{(j.get("team") or {}).get("name")}: {(j.get("player") or {}).get("name")} ({(j.get("player") or {}).get("reason")})'
                                for j in (inj or [])][:20] if isinstance(inj, list) else None
-    live = sorted([x for x in fx if x["fixture"]["timestamp"] <= now_ts], key=lambda x: -x["fixture"]["timestamp"])
+    ours_ids = {m[1]["fixture"]["id"] for m in mt}
+    live = sorted([x for x in fx if now_ts - 3 * 3600 <= x["fixture"]["timestamp"] <= now_ts],   # คู่ของเราก่อน (ลีกเล็กมักไม่มีตัวจริง)
+                  key=lambda x: (x["fixture"]["id"] not in ours_ids, -x["fixture"]["timestamp"]))
     if live and res["calls"] < AF_CALLS:                 # รายชื่อตัวจริงของคู่ที่เพิ่งเตะ (ประกาศแล้วแน่นอน)
         x = live[0]
         lu, _ = call("รายชื่อตัวจริง (คู่ที่เพิ่งเตะ)", "/fixtures/lineups", {"fixture": x["fixture"]["id"]})
@@ -209,5 +221,5 @@ def summary(res, at):
     keep["at"] = at
     keep["steps"] = [(s["name"], s["ok"], s["note"], s["n"]) for s in res.get("steps") or []]
     keep["pairs"] = [{k: p.get(k) for k in ("name", "ko", "league", "ours", "books", "sharp", "upd", "ah_n", "ou_n",
-                                             "ah_line", "ou_line", "isp", "bets", "ah")} for p in res.get("pairs") or []]
+                                             "ah_line", "ou_line", "isp", "bets", "ah", "ou", "raw")} for p in res.get("pairs") or []]
     return keep

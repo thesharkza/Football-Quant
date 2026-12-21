@@ -830,7 +830,13 @@ def apifb_probe_ui():
                       if isp else "ไม่มีข้อมูลเทียบ (ไม่ใช่คู่ของเรา หรือยังไม่ได้ดึงราคารอบล่าสุด)"))
         if p_["ah"]:
             st.caption("แฮนดิแคปรายเจ้า (เส้นมุมเจ้าบ้าน · น้ำ HK เจ้าบ้าน/เยือน): "
-                       + " · ".join(f"{a[0]} {_fx_ln(a[1])} {a[2]:.2f}/{a[3]:.2f}" for a in p_["ah"]))
+                       + " · ".join(f"{a[0]} {_fx_ln(a[1])} {a[2]:.2f}/{a[3]:.2f}" for a in p_["ah"])
+                       + (f" · แบบเครื่องหมาย {p_['ah'][0][4]}" if len(p_["ah"][0]) > 4 else ""))
+        if p_.get("ou"):
+            st.caption("สูงต่ำรายเจ้า (เส้น · น้ำ HK สูง/ต่ำ): " + " · ".join(f"{a[0]} {a[1]:g} {a[2]:.2f}/{a[3]:.2f}" for a in p_["ou"]))
+        if p_.get("raw"):
+            with st.expander("ข้อมูลดิบ (ไว้ตรวจรูปแบบ)"):
+                st.code(json.dumps(p_["raw"], ensure_ascii=False)[:3000], language="json", wrap_lines=True)
         if p_["bets"]:
             st.caption("ตลาดที่มี: " + ", ".join(p_["bets"]))
     if res.get("injuries") is not None:
