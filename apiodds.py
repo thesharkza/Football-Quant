@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 28                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 29                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -242,8 +242,8 @@ def cycle(data_dir, key, now=None):
         by[k] = max(by.get(k, 0), n)
     tried = db.setdefault("tried", {})
     scan = db.setdefault("scan", {})
-    over = lambda: LS.calls_today() >= BG_BUDGET                                    # noqa: E731
-    scan_over = lambda: LS.calls_today() >= SCAN_BUDGET                             # noqa: E731
+    over = lambda: LS.calls_today() >= LS.cap(BG_BUDGET)                                    # noqa: E731
+    scan_over = lambda: LS.calls_today() >= LS.cap(SCAN_BUDGET)                             # noqa: E731
     for rid, r in pend.items():                       # คู่ที่วิเคราะห์จาก API มี mid/เวลาเตะอยู่แล้ว -> ใส่แผนที่เลย (หลังรีสตาร์ตไฟล์หาย ไม่ต้องจับคู่ด้วยชื่อใหม่)
         a_ = r.get("api_auto") or {}
         if rid not in db["map"] and a_.get("mid") and a_.get("ko"):
@@ -396,7 +396,7 @@ def cycle(data_dir, key, now=None):
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
         import apihist as HI
-        if LS.calls_today() < HI.HIST_STOP:
+        if LS.calls_today() < LS.cap(HI.HIST_STOP):
             HI.step(data_dir, key, _sched(LS, key, now), now, kos=[k for k in kos if k],
                     our_lgs=[v.get("lg") for v in db["map"].values() if v.get("lg")])
     except Exception:  # noqa
@@ -450,7 +450,7 @@ def _loop(data_dir, ver):
                     mod.STATUS["_pf_t"] = time.time()
                     import football_quant_v58 as q
                     import livescore as LS
-                    LS.prefetch(q.Store(data_dir).history, key, budget=BG_BUDGET)
+                    LS.prefetch(q.Store(data_dir).history, key, budget=LS.cap(BG_BUDGET))
             except Exception as e:  # noqa
                 mod.STATUS.update(pf_err=f"{type(e).__name__}: {str(e)[:160]}")
         time.sleep(AO_TICK)

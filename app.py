@@ -702,6 +702,16 @@ def _by_ko(fs, recent=False):
     return sorted(fs, key=lambda f: (f.get("ko") or ""), reverse=recent)
 
 
+def _ls_cap(n):
+    import livescore as LS
+    return LS.cap(n)
+
+
+def HI_limits():
+    import apihist as HI
+    return HI.limits() if hasattr(HI, "limits") else (HI.HIST_MAX, HI.HIST_GAP)
+
+
 def quota_line():
     """จำนวนครั้งที่เรียก API วันนี้ แยกตามประเภท + แจ้งเมื่อ API บอกว่าโควตาหมด"""
     try:
@@ -709,12 +719,15 @@ def quota_line():
         import livescore as LS
         by = (getattr(LS, "CALLS_BY", {}) or {}).get(LS._now().strftime("%Y-%m-%d")) or {}
         ks = LS.key_status() if hasattr(LS, "key_status") else []
-        kt = (" · ".join(f"{'▶ ' if x['active'] else ''}key {x['label']} {x['used']}/{LS.DAY_LIMIT}{' (API แจ้งว่าหมด)' if x['out'] else ''}"
-                         for x in ks) if len(ks) > 1 else f"{LS.calls_today()}/{LS.DAY_LIMIT}")
+        kt = (" · ".join(f"{'▶ ' if x['active'] else ''}key {x['label']} {x['used']}/{x.get('limit', LS.DAY_LIMIT)}{' (API แจ้งว่าหมด)' if x['out'] else ''}"
+                         for x in ks) if len(ks) > 1 else f"{LS.calls_today()}/{LS.day_limit()}")
         st.caption(f"เรียก API วันนี้ {kt} ครั้ง"
                    + (" (" + " · ".join(f"{k} {n}" for k, n in sorted(by.items(), key=lambda x: -x[1])) + ")" if by else "")
-                   + f" · งานเบื้องหลังหยุดที่ {AO.BG_BUDGET}"
-                   + (f" · ใช้ถึง {LS.SWITCH_AT} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)"))
+                   + f" · งานเบื้องหลังหยุดที่ {LS.cap(AO.BG_BUDGET)}"
+                   + (f" · ใช้ถึง {LS.cap(LS.SWITCH_AT)} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)"))
+        if LS.boost_on() and LS.day_limit() > LS.DAY_LIMIT:
+            st.caption(f"🚀 โควตาพิเศษ key หลัก {LS.BOOST_LIMIT:,} ครั้ง/วัน ถึง {LS.BOOST_UNTIL} · เพดานทุกงานขยายตามสัดส่วน · "
+                       f"เว้นระยะ {LS.gap()} วินาที · คลังย้อนหลังเก็บได้ {HI_limits()[0]} ครั้ง/วัน")
         ac_ = (page_store().state.get("api_cache") or {})
         st.caption("☁️ สำรองข้อมูลชั่วคราวขึ้นชีต (ตัวนับ call · ราคารอบก่อน ④⑤⑧ · เส้นทางราคา ⑦): "
                    + (f"ล่าสุด {ac_['at'][11:]} · {len(ac_.get('move_prev') or {})} คู่ · เส้นทาง ⑦ {len(ac_.get('flow_path') or {})}"
@@ -1505,14 +1518,14 @@ def api_hist_section():
     today = q.now_th("%Y-%m-%d")
     with st.expander(f"📚 คลังข้อมูลย้อนหลังจาก API · {sm['n']:,} นัด"):
         st.caption(f"ระบบเบื้องหลังเรียก analysis ของคู่ที่กำลังจะแข่ง (ลีกที่เราวิเคราะห์ก่อน แล้วทีมที่ยังไม่เคยเก็บ) "
-                   f"ด้วยโควตาที่เหลือ ไม่เกิน {HI.HIST_MAX} ครั้ง/วัน ห่างกัน {HI.HIST_GAP} นาที และหยุดเมื่อใช้โควตาทั้งวันถึง {HI.HIST_STOP} "
+                   f"ด้วยโควตาที่เหลือ ไม่เกิน {HI_limits()[0]} ครั้ง/วัน ห่างกัน {HI_limits()[1]} นาที และหยุดเมื่อใช้โควตาทั้งวันถึง {_ls_cap(HI.HIST_STOP)} "
                    "· แต่ละครั้งได้ H2H + 20 นัดล่าสุดของทั้งสองทีม พร้อมราคาเปิด/ปิด แฮนดิแคป 1X2 สูงต่ำ (ราคาของเจ้าเดียวใน API) "
                    "· ใช้หาไอเดียเท่านั้น ไม่ใช้แทนเกณฑ์ไปข้างหน้า")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("นัดที่เก็บ", f"{sm['n']:,}")
         c2.metric("มีราคาแฮนดิแคปเปิด/ปิด", f"{sm['hdp']:,}")
         c3.metric("ลีก / ทีม", f"{sm['leagues']} / {sm['teams']}")
-        c4.metric("เรียกวันนี้", f"{sm['day'].get(today, 0)}/{HI.HIST_MAX}")
+        c4.metric("เรียกวันนี้", f"{sm['day'].get(today, 0)}/{HI_limits()[0]}")
         if sm["span"]:
             st.caption(f"ช่วงวันที่ของนัด: {sm['span'][0]} ถึง {sm['span'][1]} · เรียกล่าสุด {sm['last'] or '-'}"
                        + (f" · ผิดพลาดล่าสุด: {sm['err']}" if sm.get("err") else ""))
@@ -2034,7 +2047,7 @@ def api_auto_panel():
     st.caption(f"ติ๊กเลือกคู่จากตารางแข่ง ระบบจะวิเคราะห์ให้เองช่วง {AA.AA_WIN[1] // 60} ชม.ก่อนเตะ "
                f"(ติ๊กช้า: วิเคราะห์ทันทีจนถึง {AA.AA_LATE} นาทีก่อนเตะ) · ราคาทุกเจ้า ฟอร์ม H2H อันดับ จาก API · บริบท/ข่าวทีมค้นด้วย Gemini · "
                f"ไม่เกิน {AA.AA_DAY_MAX} คู่ต่อวัน · ไม้ที่ได้ไปอยู่ในแท็บบันทึกผลเหมือนไม้ที่ส่งรูป · "
-               f"API วันนี้ใช้ไป {LS.calls_today()}/{LS.DAY_LIMIT} ครั้ง · เธรด: {AA.STATUS.get('state')}"
+               f"API วันนี้ใช้ไป {LS.calls_today()}/{LS.day_limit()} ครั้ง · เธรด: {AA.STATUS.get('state')}"
                + (f" ({AA.STATUS['err']})" if AA.STATUS.get("err") else ""))
     if qq:
         rows = []

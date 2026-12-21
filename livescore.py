@@ -57,6 +57,14 @@ CALLS_K = globals().get("CALLS_K", {})    # ลายนิ้วมือ -> {�
 _OUT = globals().get("_OUT", {})          # ลายนิ้วมือ -> {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
 if "t" in _OUT or "msg" in _OUT:          # รูปแบบเดิม (key เดียว) -> เริ่มใหม่
     _OUT.clear()
+# โควตาพิเศษ (21 ธ.ค. 2026 เจ้าของแจ้ง): key หลักใช้ได้ BOOST_LIMIT ครั้ง/วัน ถึงวันที่ BOOST_UNTIL (เวลาไทย) ก่อนย้ายไป API-Football 26 ธ.ค.
+# -> เพดานทุกงาน (cap) ขยายตามสัดส่วน BOOST_LIMIT / DAY_LIMIT เมื่อกำลังใช้ key หลัก · ลำดับความสำคัญเดิมไม่เปลี่ยน
+# เว้นระยะสั้นลงเป็น BOOST_GAP วินาที · API ตอบว่าถี่ไป -> กลับไปใช้ LS_GAP นาน BOOST_BACKOFF วินาที
+BOOST_UNTIL = "2026-12-25"
+BOOST_LIMIT = 3000
+BOOST_GAP = 20
+BOOST_BACKOFF = 1800
+_FREQ = globals().get("_FREQ", [0.0])     # เวลาที่ API ตอบว่าถี่ไปครั้งล่าสุด
 
 
 def _day():
@@ -84,11 +92,37 @@ def _is_out(fp):
     return time.time() - o.get("t", 0) < LS_OUT_WAIT
 
 
+def boost_on():
+    return _day() <= BOOST_UNTIL
+
+
+def limit_of(k):
+    """เพดานต่อวันของ key นี้ (key หลักช่วงโควตาพิเศษ = BOOST_LIMIT)"""
+    return BOOST_LIMIT if k and KEYS and k == KEYS[0] and boost_on() else DAY_LIMIT
+
+
+def cap(n, k=None):
+    """เพดานของงาน (ตั้งไว้สำหรับ DAY_LIMIT) -> ขยายตามเพดานของ key ที่ใช้อยู่"""
+    k = active_key() if k is None else k
+    return int(n * limit_of(k) / DAY_LIMIT) if k else n
+
+
+def day_limit():
+    return limit_of(active_key())
+
+
+def gap():
+    """วินาทีระหว่างการเรียก · key หลักช่วงโควตาพิเศษ = BOOST_GAP (เว้นแต่ API เพิ่งตอบว่าถี่ไป)"""
+    if KEYS and boost_on() and time.time() - _FREQ[0] > BOOST_BACKOFF and active_key() == KEYS[0]:
+        return BOOST_GAP
+    return LS_GAP
+
+
 def active_key():
     """key ที่ควรใช้ตอนนี้: ตัวแรกที่ยังไม่ถึง SWITCH_AT และ API ยังไม่แจ้งว่าหมด · ถ้าไม่มี -> ตัวที่ยังไม่หมดซึ่งใช้น้อยที่สุด"""
     ok = [k for k in KEYS if not _is_out(key_fp(k))]
     for k in ok:
-        if used(key_fp(k)) < SWITCH_AT:
+        if used(key_fp(k)) < cap(SWITCH_AT, k):
             return k
     return min(ok, key=lambda k: used(key_fp(k))) if ok else None
 
@@ -106,7 +140,7 @@ def calls_today():
 def key_status():
     """[{label, used, out, active}] ของทุก key (ไม่มีตัว key)"""
     a = active_key()
-    return [{"label": KEY_LABELS[i] if i < len(KEY_LABELS) else f"key {i + 1}", "used": used(key_fp(k)),
+    return [{"label": KEY_LABELS[i] if i < len(KEY_LABELS) else f"key {i + 1}", "used": used(key_fp(k)), "limit": limit_of(k),
              "out": _is_out(key_fp(k)), "active": k == a} for i, k in enumerate(KEYS)]
 
 
@@ -190,7 +224,7 @@ def _slot(me):
         while True:
             if _yield_to(me, t0):
                 break
-            wait = _LAST[0] + LS_GAP - time.time()
+            wait = _LAST[0] + gap() - time.time()
             if wait <= 0:
                 return
             time.sleep(min(wait, 0.5))
@@ -208,8 +242,8 @@ def _get_paced(url, date_s):
         try:
             if quota_out():
                 raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({quota_out()[:60]}) · ลองใหม่พรุ่งนี้")
-            if calls_today() >= MANUAL_STOP:
-                raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{DAY_LIMIT} ครั้ง) · ลองใหม่พรุ่งนี้")
+            if calls_today() >= cap(MANUAL_STOP):
+                raise LSError(f"ใช้ API ครบโควตาวันนี้แล้ว ({calls_today()}/{day_limit()} ครั้ง) · ลองใหม่พรุ่งนี้")
             url = _swap_key(url, active_key())
             fp = key_fp(_url_key(url))
             try:
@@ -231,6 +265,7 @@ def _get_paced(url, date_s):
             raise LSError(f"API แจ้งว่าโควตาวันนี้หมดแล้ว: {msg[:80]}")
         if "frequency" not in msg.lower():
             return d
+        _FREQ[0] = time.time()                             # ถี่ไป -> กลับไปเว้นระยะปกติชั่วคราว
     raise LSError("API จำกัดความถี่ · รอราว 1 นาทีแล้วกดใหม่ (วันที่ดึงได้แล้วจำไว้ ไม่ดึงซ้ำ)")
 
 
@@ -605,8 +640,8 @@ def _isp_get(path, params, key):
 def probe(key, mid=None, date_s=None, gap=2.0):
     """-> [{name, path, ok, note, n, sample}] · sample = คู่แรกที่ได้ (ตัดยาว) ไว้ดูว่ามีช่องอะไรบ้าง"""
     date_s = date_s or (_now() - timedelta(days=1)).strftime("%Y-%m-%d")
-    if calls_today() + len(ISP_PROBES) > MANUAL_STOP:
-        raise LSError(f"โควตาวันนี้เหลือไม่พอตรวจ ({calls_today()}/{DAY_LIMIT} ครั้ง)")
+    if calls_today() + len(ISP_PROBES) > cap(MANUAL_STOP):
+        raise LSError(f"โควตาวันนี้เหลือไม่พอตรวจ ({calls_today()}/{day_limit()} ครั้ง)")
     out = []
     for i, (nm, path, prm) in enumerate(ISP_PROBES):
         if prm == "mid" and not mid:
