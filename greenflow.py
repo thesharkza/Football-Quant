@@ -229,3 +229,64 @@ def close_stats(history):
             o["clv_n"], o["clv"] = len(cl), (sum(cl) / len(cl) if cl else None)
         return out
     return q._hist_memo("gf_close_stats", history, calc, GF_VER)
+
+
+def _res(r, m):
+    w, _ = q._mk_waters(r.get("features") or {}, m)
+    return q.profit(q.settle_all(r, *r["score"])[m][1], w)
+
+
+def auto_vs_close(history):
+    """ตัวชี้วัด: ตารางกฎเดียวกัน อ่านจาก CLV Auto (ก่อนแข่ง) vs อ่านจากราคาปิด แบบไหนแม่นกว่า (ผู้ใช้สั่ง 21 ธ.ค. 2026 · ดูประกอบ)
+    ใช้คู่เดียวกัน: จบแล้ว มีราคาปิดที่ไม่น่าสงสัยและขยับชัด · วัดด้วยผลจริงที่น้ำตอนวิเคราะห์ (CLV ของฝั่งราคาปิดเข้าข้างเป็นบวกเสมอ ใช้วัดไม่ได้)
+    -> {"rules": {กฎ: {"auto": {...}, "close": {...}}}, "all": {...}, "clash": {"n", "auto", "close"}, "N": คู่}"""
+    def blank():
+        return {"n": 0, "w": 0, "l": 0, "profit": 0.0}
+
+    def add(o, p):
+        o["n"] += 1
+        o["profit"] += p
+        o["w"] += p > 0
+        o["l"] += p < 0
+
+    def calc():
+        import blend as B
+        try:
+            mm = B.mix_map(history)
+        except Exception:  # noqa
+            mm = {}
+        out = {"rules": {k: {"auto": blank(), "close": blank()} for k in RULES},
+               "all": {"auto": blank(), "close": blank()}, "clash": {"auto": blank(), "close": blank()}, "N": 0}
+        for r in history:
+            if r.get("status") != "settled" or not r.get("score") or q.clv_suspect(r):
+                continue
+            try:
+                ln = q.clv_lean(r)
+                if not ln or not ln.get("market"):
+                    continue
+                ms = q.sys_markets(r, mm.get(r.get("id"), False))
+                s = signal(r)
+                ab = [(ru, m) for ru, m in (rule_of(s), main_rule(s)) if ru]
+                cb = close_bets(r, ms, ln)
+            except Exception:  # noqa
+                continue
+            out["N"] += 1
+            for key, bets in (("auto", ab), ("close", cb)):
+                for ru, m in bets:
+                    try:
+                        p = _res(r, m)
+                    except Exception:  # noqa
+                        continue
+                    add(out["rules"][ru][key], p)
+                    add(out["all"][key], p)
+            am = {m for _, m in ab}
+            cm = {m for _, m in cb}
+            for m in am:                                   # ขัดกัน: Auto แทงฝั่งหนึ่ง ราคาปิดแทงอีกฝั่งของตลาดเดียวกัน
+                if q._PAIR4.get(m) in cm and m not in cm:
+                    try:
+                        add(out["clash"]["auto"], _res(r, m))
+                        add(out["clash"]["close"], _res(r, q._PAIR4[m]))
+                    except Exception:  # noqa
+                        pass
+        return out
+    return q._hist_memo("gf_auto_vs_close", history, calc, GF_VER)
