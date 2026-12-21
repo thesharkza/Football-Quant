@@ -18,6 +18,16 @@ HIST_FILE = "api_hist.json"
 HIST_MAX = 40            # ครั้ง/วัน
 HIST_STOP = 135          # ใช้โควตาทั้งวันถึงเท่านี้แล้วหยุดเก็บ (ระเบียนของเรา/ตัวหาราคาหลุดมาก่อน)
 HIST_GAP = 15            # นาทีระหว่างครั้ง
+HIST_MAX_BOOST = 400     # ช่วงโควตาพิเศษของ key หลัก (livescore.boost_on · ถึง 25 ธ.ค. 2026): เก็บให้มากที่สุดก่อนย้ายไป API-Football
+HIST_GAP_BOOST = 2
+
+
+def limits():
+    """-> (ครั้ง/วัน, นาทีระหว่างครั้ง) ตามโควตาที่ใช้อยู่"""
+    import livescore as LS
+    if LS.boost_on() and LS.limit_of(LS.active_key()) > LS.DAY_LIMIT:
+        return HIST_MAX_BOOST, HIST_GAP_BOOST
+    return HIST_MAX, HIST_GAP
 HIST_QUIET = 20          # นาที: คู่ของเราเตะภายในเท่านี้ -> ไม่เรียก (ไม่ให้ราคาปิดต้องรอคิว)
 ISP = "https://api.isportsapi.com/sport/football/analysis"
 _LOCK = globals().get("_LOCK") or threading.Lock()
@@ -128,15 +138,16 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     day = now.strftime("%Y-%m-%d")
     if _NEXT.get(data_dir) and now < _NEXT[data_dir]:
         return None
-    _NEXT[data_dir] = now + timedelta(minutes=2)
+    _NEXT[data_dir] = now + timedelta(minutes=1)
     with _LOCK:
         d = load(data_dir)
-    if d["day"].get(day, 0) >= HIST_MAX or LS.calls_today() >= HIST_STOP:
+    hmax, hgap = limits()
+    if d["day"].get(day, 0) >= hmax or LS.calls_today() >= LS.cap(HIST_STOP):
         return None
     last = d.get("last")
     if last:
         try:
-            if (now - datetime.strptime(last, "%Y-%m-%d %H:%M")).total_seconds() < HIST_GAP * 60:
+            if (now - datetime.strptime(last, "%Y-%m-%d %H:%M")).total_seconds() < hgap * 60:
                 return None
         except ValueError:
             pass
@@ -147,7 +158,7 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
         return None
     mid = str(m["matchId"])
     d["last"] = now.strftime("%Y-%m-%d %H:%M")
-    _NEXT[data_dir] = now + timedelta(minutes=HIST_GAP)
+    _NEXT[data_dir] = now + timedelta(minutes=hgap)
     d["done"][mid] = day
     d["day"][day] = d["day"].get(day, 0) + 1
     try:

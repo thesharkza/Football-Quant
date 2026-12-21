@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 4                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 5                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -137,7 +137,7 @@ def step_ai(data_dir, key, opts, now=None):
         t["at"] = _fmt(_now())
         _bump(d, "ai", now)
         try:
-            isp = key if key and LS.calls_today() < AIA_ISP_STOP else None
+            isp = key if key and LS.calls_today() < LS.cap(AIA_ISP_STOP) else None
             st_ = q.Store(data_dir)                      # โหลดใหม่ก่อนเขียน (ข้อมูลล่าสุด)
             out = A.run(st_, r["id"], opts.get("model_ai") or A.MODEL_AI, opts["api_key"], isp_key=isp, data_dir=data_dir)
             out["auto"] = True
@@ -529,7 +529,7 @@ def _loop(data_dir, ver):
                 c = mod.step_why(data_dir, opts)
                 try:                                   # ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py)
                     import teammap as TM
-                    tm = TM.step(data_dir, mod.STATUS.get("_af"), opts)
+                    tm = TM.step(data_dir, mod.STATUS.get("_af"), opts, isp_key=key)
                     if tm:
                         mod.STATUS["tm"] = tm
                 except Exception as e:  # noqa

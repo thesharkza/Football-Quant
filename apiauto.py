@@ -431,8 +431,8 @@ def step(data_dir, key, opts, now=None):
         now = _now()
         if due(it, now) != "go":
             continue
-        if LS.calls_today() >= AA_STOP:
-            _upd(data_dir, it["mid"], st="err", err=f"โควตา API วันนี้ใกล้หมด ({LS.calls_today()}/{LS.DAY_LIMIT}) · รอรอบถัดไป",
+        if LS.calls_today() >= LS.cap(AA_STOP):
+            _upd(data_dir, it["mid"], st="err", err=f"โควตา API วันนี้ใกล้หมด ({LS.calls_today()}/{LS.day_limit()}) · รอรอบถัดไป",
                  **{"try": _fmt(now)})
             break
         if not (opts or {}).get("api_key"):

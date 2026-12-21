@@ -27,6 +27,40 @@ TM_GEM_MIN = 0.3                 # ส่งให้ Gemini เมื่อค�
 TM_GEM_BATCH = 40
 TM_GEM_DAY = 10
 TM_KEEP_DAYS = 4                 # fixtures ของ API-Football ที่เก็บในไฟล์
+# ช่วงโควตาพิเศษของ iSports (ถึง 25 ธ.ค. 2026 · ก่อนย้ายไป API-Football 26 ธ.ค.): จับคู่ทีมให้มากที่สุด
+# ดึงตาราง iSports ย้อนหลัง TM_BACK วันเพิ่ม (วันละ 1 ครั้งต่อวันที่ · ผ่าน livescore นับโควตา) และใช้ API-Football ได้ TM_AF_BOOST ครั้ง/วัน
+TM_BACK = 14
+TM_ISP_STEP = 2                  # วันที่ย้อนหลังที่ดึงต่อรอบ
+TM_AF_BOOST = 80                 # จากโควตาฟรี 100/วัน (เหลือให้ปุ่มทดสอบ)
+TM_KEEP_BOOST = TM_BACK + 2
+
+
+def _boost():
+    try:
+        import livescore as LS
+        return LS.boost_on()
+    except Exception:  # noqa
+        return False
+
+
+def isp_back(isp_key, now):
+    """ดึงตาราง iSports ของวันที่ย้อนหลังที่ยังไม่อยู่ในแคช (ใหม่ก่อน) -> จำนวนวันที่ดึง"""
+    import livescore as LS
+    if not isp_key or not _boost() or LS.calls_today() >= LS.cap(120):
+        return 0
+    n = 0
+    for i in range(1, TM_BACK + 1):
+        ds = (now - timedelta(days=i)).strftime("%Y-%m-%d")
+        if ds in LS._CACHE:
+            continue
+        if n >= TM_ISP_STEP:
+            break
+        try:
+            LS.fetch_day(ds, isp_key, LS.TTL_OLD)
+        except LS.LSError:
+            pass
+        n += 1
+    return n
 SRC = {"name": "n", "id": "i", "gemini": "g"}
 SRC_TH = {"n": "ชื่อ+เวลา", "i": "รหัสทีมเดิม", "g": "Gemini"}
 
@@ -89,8 +123,8 @@ def fetch_af(d, key, now, dates):
     import apifootball as AF
     n = 0
     today = now.strftime("%Y-%m-%d")
-    for ds in dates:
-        if n >= TM_AF_STEP or _used(d, "af", now) >= TM_AF_DAY:
+    for ds in sorted(dates, reverse=True):
+        if n >= TM_AF_STEP or _used(d, "af", now) >= (TM_AF_BOOST if _boost() else TM_AF_DAY):
             break
         at = d["af_at"].get(ds)
         if at and (ds < today or (now - datetime.strptime(at, "%Y-%m-%d %H:%M")).total_seconds() < TM_REFRESH * 3600):
@@ -112,7 +146,7 @@ def fetch_af(d, key, now, dates):
         d["afx"][ds] = fx
         d["af_at"][ds] = now.strftime("%Y-%m-%d %H:%M")
         d.pop("err", None)
-    lim = (now - timedelta(days=TM_KEEP_DAYS)).strftime("%Y-%m-%d")
+    lim = (now - timedelta(days=TM_KEEP_BOOST if _boost() else TM_KEEP_DAYS)).strftime("%Y-%m-%d")
     for ds in [x for x in d["afx"] if x < lim]:
         d["afx"].pop(ds, None)
     return n
@@ -224,13 +258,14 @@ def gemini_pick(amb, opts):
     return out
 
 
-def step(data_dir, af_key, opts, now=None):
+def step(data_dir, af_key, opts, now=None, isp_key=None):
     """หนึ่งรอบ (เรียกจากเธรด aiauto ทุก TM_GAP) -> dict สรุป"""
     now = now or _now()
     d = load(data_dir)
     if time.time() - d.get("t", 0) < TM_GAP:
         return None
     d["t"] = time.time()
+    n_isp = isp_back(isp_key, now) if af_key else 0
     rows = _isp_rows()
     n_af = fetch_af(d, af_key, now, _af_dates(rows)) if af_key else 0
     got, amb = match(d, now)
@@ -256,7 +291,7 @@ def step(data_dir, af_key, opts, now=None):
     if len(d["pairs"]) > 6000:                           # นัดที่จับแล้ว (กันจับซ้ำ) เก็บเฉพาะล่าสุด
         for k in list(d["pairs"])[:len(d["pairs"]) - 6000]:
             d["pairs"].pop(k)
-    d["last"] = {"at": now.strftime("%Y-%m-%d %H:%M"), "af": n_af, "name": got, "gemini": g, "amb": len(amb)}
+    d["last"] = {"at": now.strftime("%Y-%m-%d %H:%M"), "isp": n_isp, "af": n_af, "name": got, "gemini": g, "amb": len(amb)}
     save(data_dir, d)
     return d["last"]
 
