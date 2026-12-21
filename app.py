@@ -2253,7 +2253,7 @@ def ls_panel(store_, rec, rid):
         a_.markdown("**📡 ดึงสกอร์จาก API** · เติมสกอร์จบเกมและครึ่งแรกให้ (ตรวจก่อนบันทึก)")
         if b_.button("ดึงสกอร์", key=f"dlg_lsgo_{rid}", disabled=not key, use_container_width=True):
             try:
-                with st.spinner("กำลังค้นคู่ใน API... (ถ้าช่วงเวลาเตะหาไม่เจอ จะค้นวันก่อน/หลังด้วย อาจใช้ 2-3 นาที)"):
+                with st.spinner("กำลังค้นคู่ใน API... (API ให้ดึงได้นาทีละครั้ง · งานเบื้องหลังหลีกให้ก่อน · ถ้าช่วงเวลาเตะหาไม่เจอ จะค้นวันก่อน/หลังด้วย)"), LS.priority():
                     cs, auto = LS.candidates(rec, key, history=store_.history, wide=True)
                 ss[f"dlg_lsc_{rid}"] = {"c": [m for _, m in cs], "auto": auto["matchId"] if auto else None}
             except LS.LSError as e:
@@ -2818,7 +2818,8 @@ def fh_ls_section(store_):
         a_.markdown("**③ ดึงสกอร์ครึ่งแรกจาก API** · เติมที่ขาด และตรวจที่กรอกไว้ (คู่ที่จบภายใน 2 วัน + คู่ในตัวนับที่ยังขาด)")
         if b_.button("ตรวจกับ API", key="fh_lsgo", disabled=not key, use_container_width=True):
             with st.spinner("กำลังดึงตารางแข่ง... (API ให้ดึงได้ราว 1 วัน/นาที · ครั้งแรกอาจใช้หลายนาที วันที่ดึงแล้วจำไว้)"):
-                rows, errs = LS.check_ht(store_.history, key)
+                with LS.priority():
+                    rows, errs = LS.check_ht(store_.history, key)
             ss["fh_ls"] = {"rows": [{k: v for k, v in r_.items() if k != "rec"} for r_ in rows], "errs": errs}
         if not key:
             st.caption("ยังไม่ได้ตั้งค่า THSCORE_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")

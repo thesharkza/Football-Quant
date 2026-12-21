@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 1                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 2                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
