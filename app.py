@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1233,6 +1233,30 @@ def api_news_section(store_):
                 for x in ls]), hide_index=True, use_container_width=True)
 
 
+def team_map_ui():
+    """🔗 ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py · 21 ธ.ค. 2026)"""
+    try:
+        import teammap as TM
+        import pandas as pd
+        sm = TM.summary(page_store().state, DATA_DIR)
+    except Exception as e_:  # noqa
+        st.caption(f"ตารางจับคู่ทีมใช้ไม่ได้: {type(e_).__name__}")
+        return
+    by = " · ".join(f"{TM.SRC_TH.get(k, k)} {v}" for k, v in sm["by"].items())
+    la = sm.get("last") or {}
+    st.caption(f"🔗 ตารางจับคู่ทีม iSports ↔ API-Football: {sm['teams']} ทีม ({by or '—'}) · {sm['leagues']} ลีก · ขัดกัน {sm['conf']} "
+               f"· ใช้ API-Football วันนี้ {sm['af_today']}/{TM.TM_AF_DAY} ครั้ง · Gemini {sm['gem_today']}/{TM.TM_GEM_DAY} ครั้ง "
+               "· ใช้ตารางแข่ง iSports ที่อยู่ในแคชเท่านั้น (ไม่ใช้โควตา iSports) · ทำเองทุก 30 นาทีเมื่อเปิดสวิตช์ 🤖 ใช้ Gemini อัตโนมัติ"
+               + (f" · รอบล่าสุด {la.get('at')}: ดึง fixtures {la.get('af')} ครั้ง จับได้จากชื่อ {la.get('name')} คู่ · Gemini {la.get('gemini')}/{la.get('amb')} คู่" if la else "")
+               + (f" · ⚠️ {sm['err']}" if sm.get("err") else "")
+               + ("" if secret("APIFOOTBALL_KEY") else " · ⚠️ ยังไม่ได้ตั้งค่า APIFOOTBALL_KEY ใน Secrets"))
+    if sm["teams"]:
+        tr, lr = TM.csv_rows(DATA_DIR)
+        c1, c2 = st.columns(2)
+        c1.download_button("⬇️ ทีม (CSV)", pd.DataFrame(tr).to_csv(index=False).encode("utf-8-sig"), "team_map_teams.csv", "text/csv", key="tm_dl_t")
+        c2.download_button("⬇️ ลีก (CSV)", pd.DataFrame(lr).to_csv(index=False).encode("utf-8-sig"), "team_map_leagues.csv", "text/csv", key="tm_dl_l")
+
+
 def ai_auto_ui():
     """สวิตช์ 🤖 AI อัตโนมัติ + ⑩ ตรวจข่าว (aiauto.py) ในตั้งค่าขั้นสูง"""
     try:
@@ -1241,7 +1265,8 @@ def ai_auto_ui():
         return
     stt = page_store().state
     on = bool(stt.get("ai_auto", True))
-    t = st.toggle("🤖 ใช้ Gemini อัตโนมัติ: กด AI วิเคราะห์ให้เอง + ⑩ ตรวจข่าวเมื่อราคาขยับแรง", value=on, key="ai_auto_t")
+    t = st.toggle("🤖 ใช้ Gemini อัตโนมัติ: กด AI วิเคราะห์ให้เอง + ⑩ ตรวจข่าวเมื่อราคาขยับแรง + 🏷️ เหตุผลราคาปิด + 🔗 จับคู่ทีม API-Football",
+                  value=on, key="ai_auto_t")
     if t != on:
         stt["ai_auto"] = t
         page_store().save()
@@ -1249,7 +1274,7 @@ def ai_auto_ui():
     d = AIA.load(DATA_DIR)
     now = AIA._now()
     st.caption(f"AI วิเคราะห์อัตโนมัติ {AIA.AIA_WIN[0]}–{AIA.AIA_WIN[1]} นาทีก่อนเตะ (คู่ที่บทสรุปบอกแทง/ตรวจราคา) วันนี้ {AIA._used(d, 'ai', now)}/{AIA.AIA_DAY_MAX} "
-               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
+               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
                f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
                + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
 
@@ -1664,9 +1689,11 @@ try:                                                # ราคาเปิด/�
             pass
         try:                                         # 🤖 AI อัตโนมัติ + ⑩ ข่าวอธิบายราคาขยับ (aiauto.py · 21 ธ.ค. 2026)
             import aiauto as _AIA
-            _AIA.ensure(DATA_DIR, _ls_key(), get_opts(), on=page_store().state.get("ai_auto", True))
+            _AIA.ensure(DATA_DIR, _ls_key(), get_opts(), on=page_store().state.get("ai_auto", True), af_key=secret("APIFOOTBALL_KEY"))
             _AIA.restore(page_store().state, DATA_DIR)
-            if _AIA.mirror(page_store().state, DATA_DIR):
+            import teammap as _TM
+            _TM.restore(page_store().state, DATA_DIR)
+            if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR):
                 page_store().save()
         except Exception:  # noqa
             pass
@@ -1768,6 +1795,23 @@ def gf_acc_view(hist, mark=()):
     st.markdown(html_table(["กฎ", "อ่านจาก CLV Auto (ก่อนแข่ง)", "อ่านจากราคาปิด", "แม่นกว่า (กำไรต่อไม้)"], rows), unsafe_allow_html=True)
     st.caption(f"คู่เดียวกัน {o['N']} คู่ (จบแล้ว มีราคาปิดที่ขยับชัด) · วัดด้วยผลจริงที่น้ำตอนวิเคราะห์ เพราะ CLV ของฝั่งที่ราคาปิดเข้าข้างเป็นบวกเสมอ "
                "· ราคาปิดรู้หลังเตะ แทงจริงไม่ได้ ตัวชี้วัดนี้บอกแค่ว่าทิศราคาก่อนแข่งเชื่อได้แค่ไหนเทียบกับราคาปิด · ดูประกอบ ไม่ใช้ตัดสิน")
+    try:                                               # 🏷️ เหตุผลที่ราคาปิดขยับ x CLV Auto ระบบหลักอ่านถูก/ผิด (aiauto.why_stats)
+        import aiauto as _AIA
+        ws = _AIA.why_stats(hist)
+        if ws:
+            rows = []
+            for k, lab in _AIA.WHY_CATS.items():
+                w = ws.get(k)
+                if not w:
+                    continue
+                m_ = w["ok"] + w["bad"]
+                rows.append([lab, w["n"], w["ok"], w["bad"], w["flat"], f"{w['bad'] / m_:.0%}" if m_ else "—"])
+            st.markdown("**🏷️ เหตุผลที่ราคาปิดขยับ (Gemini ค้นข่าวหลังจบเกม) · CLV Auto ระบบหลักอ่านทิศถูกไหม**")
+            st.markdown(html_table(["เหตุผล", "คู่", "Auto ถูกทิศ", "Auto ผิดทิศ", "Auto แทบไม่ขยับ", "ผิดทิศ %"], rows), unsafe_allow_html=True)
+            st.caption("ถูกทิศ = CLV Auto ของระบบหลัก (ราคาเปิด→ตอนวิเคราะห์) ไหลไปทางเดียวกับราคาปิด · ป้ายข่าวต้องมีแหล่งและวันที่ก่อนเตะ "
+                       "· ไม่พบข่าว = น่าจะเป็นเงิน/ตลาด · ดูประกอบเท่านั้น")
+    except Exception:  # noqa
+        pass
 
 
 def gate_section(store_):
@@ -2045,6 +2089,7 @@ with tab1:
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             isp_probe_ui()
             apifb_probe_ui()
+            team_map_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
             for i, (k, lb) in enumerate(CTX_LABELS):
@@ -2180,6 +2225,12 @@ def clv_lean_view(store_, rec, c=None):
                           + (f" · CLV เฉลี่ย {_o['clv']:+.2%} ({_o['clv_n']} ไม้)" if _o["clv"] is not None else "")
                           if _o["n"] else "ย้อนหลัง: ยังไม่มีคู่"))
         _gl.append("ราคาปิดรู้หลังเตะเท่านั้น จึงใช้ดูย้อนหลัง แทงจริงไม่ได้ · ไม่นับเข้าตัวนับ /60")
+        _wc = rec.get("why_close") or {}
+        if _wc.get("cat"):
+            import aiauto as _AIA
+            _gl.append(f"🏷️ เหตุผลที่ราคาปิดขยับ (Gemini ค้นข่าวหลังจบเกม): **{_AIA.WHY_CATS.get(_wc['cat'], _wc['cat'])}**"
+                       + (f" · {_wc['summary']}" if _wc.get("summary") else "")
+                       + "".join(f"  \n· {x.get('fact', '')} ({x.get('source', '')} {x.get('date', '')})" for x in (_wc.get("facts") or [])[:3]))
         st.info("\n\n".join(_gl))
         with st.expander("📏 ตัวชี้วัด: กฎอ่านจาก CLV Auto หรือราคาปิด แม่นกว่ากัน"):
             _sa = _GF.signal(rec)

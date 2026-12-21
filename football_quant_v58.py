@@ -2647,7 +2647,7 @@ def _hist_sig(history):
     return len(history), hash(tuple(acc))
 
 
-BG_AI_KEYS = ("ai", "api_team")                                # ช่องที่ aiauto (AI อัตโนมัติ) เขียน (Store._keep_new เติมกลับ)
+BG_AI_KEYS = ("ai", "api_team", "why_close")                                # ช่องที่ aiauto (AI อัตโนมัติ) เขียน (Store._keep_new เติมกลับ)
 BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องที่ apiodds.apply เขียนตอนบันทึกราคาปิด (Store._keep_new เติมกลับ)
 
 
