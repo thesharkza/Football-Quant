@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 3                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 4                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -534,6 +534,13 @@ def _loop(data_dir, ver):
                         mod.STATUS["tm"] = tm
                 except Exception as e:  # noqa
                     mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                try:                                   # ⑪ AI ทายทิศราคาปิด (aidir.py)
+                    import aidir as AID
+                    n11 = AID.step(data_dir, opts)
+                    if n11:
+                        mod.STATUS["dir_last"] = f"{_fmt(mod._now())} ถาม {n11} คู่"
+                except Exception as e:  # noqa
+                    mod.STATUS["dir_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # 📰 สรุปรายวัน (daily.py) ครั้งเดียวต่อวันหลัง 08:00
                     import daily as DS
                     ds = DS.step(data_dir, opts)

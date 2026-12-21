@@ -301,6 +301,13 @@ def _sec_systems(history, state=None):
             for k in ("news", "none")) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑪ AI ทายทิศราคาปิด (aidir)
+        import aidir as AID
+        r = AID.stats(state or {})["all"]
+        out.append(f'⑪ AI ทายทิศราคาก่อนเตะ (90–180 นาทีก่อนเตะ): {r["n"]}/{AID.AID_NEED} ไม้'
+                   + (f' CLV {r["mean"] * 100:+.2f}%' if r["mean"] is not None else "") + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
+    except Exception:  # noqa
+        pass
     try:                                                   # กรอบ 🧭 CLV อัตโนมัติ 2 กฎ (greenflow)
         import greenflow as GF
         gs = GF.stats(history)

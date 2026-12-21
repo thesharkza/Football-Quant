@@ -177,6 +177,11 @@ def table(history, state):
         api.append(("⑩ ราคาขยับ + ไม่มีข่าว (API + Gemini)", AIA.AIN_NEED, r["none"]))
     except Exception:  # noqa
         pass
+    try:
+        import aidir as AID
+        api.append(("⑪ AI ทายทิศราคาปิด (API + Gemini)", AID.AID_NEED, AID.stats(state)["all"]))
+    except Exception:  # noqa
+        pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
