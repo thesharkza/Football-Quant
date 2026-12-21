@@ -2059,25 +2059,25 @@ def clv_lean_view(store_, rec, c=None):
                 st.markdown(_CG.bar_html(_cc["info"].get("res")), unsafe_allow_html=True)
     except Exception:  # noqa
         pass
-    try:                                               # ไม้ของกฎกรอบ 🧭 CLV อัตโนมัติ วัดกับราคาปิด (แสดงเท่านั้น · owner 21 ธ.ค. 2026)
+    try:                                               # ตารางกฎกรอบ 🧭 อ่านจากราคาปิด (ผู้ใช้สั่ง 21 ธ.ค. 2026 · แสดงเท่านั้น ไม่นับ)
+        import blend as _BL
         import greenflow as _GF
-        _s = _GF.signal(rec)
-        _gl, _gbad = [], False
-        for _rule, _gm in (_GF.rule_of(_s), _GF.main_rule(_s)):
-            if not _rule:
-                continue
+        _ms2 = q.sys_markets(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
+        _cb = _GF.close_bets(rec, _ms2, ln)
+        _gl = ["🧭 กฎกรอบ CLV อ่านจากราคาปิด (ระบบที่ราคาปิดเข้าข้าง = ✅ · สวน = ⚠️)"]
+        if not _cb:
+            _gl.append("ไม่เข้ากฎข้อไหน (ระบบเลือกคนละตลาด หรือ ✅/⚠️ ไม่เข้ารูปแบบในตาราง)")
+        _cs = _GF.close_stats(stat_hist(store_))
+        for _rule, _gm in _cb:
             _v = _GF.clv_of(rec, _gm)
-            _g = _GF.stats(stat_hist(store_))[_rule]
-            if _v is None:
-                _rv = "ยังวัด CLV ไม่ได้ (ราคาปิดคนละไลน์หรือยังไม่มีราคาปิดของตลาดนี้)"
-            else:
-                _rv = f"{'✅ ราคาปิดเข้าข้าง' if _v > 0 else '⚠️ ราคาปิดสวนทาง'} · CLV ราคาดีสุด {_v:+.2%}"
-                _gbad = _gbad or _v <= 0
-            _gl.append(f"{_GF.RULES[_rule]['name']} **{q._mk_name(rec['features'], _gm)}**: {_rv}  \n"
-                       f"นับแล้ว {_g['n']}/{_GF.GF_NEED} ไม้" + (f" CLV เฉลี่ย {_g['mean']:+.2%}" if _g["mean"] is not None else "")
-                       + " · ไม้ทดสอบ (ไม้กระดาษ)")
-        if _gl:
-            (st.warning if _gbad else st.success)("\n\n".join(["🧭 ไม้ของกฎกรอบ CLV อัตโนมัติ เทียบราคาปิด"] + _gl))
+            _o = _cs[_rule]
+            _gl.append(f"{_GF.RULES[_rule]['name']} → **{q._mk_name(rec['features'], _gm)}**"
+                       + (f" · CLV ราคาดีสุด {_v:+.2%}" if _v is not None else " · CLV ยังวัดไม่ได้") + "  \n"
+                       + (f"ย้อนหลัง (กฎเดียวกันอ่านจากราคาปิด) {_o['n']} ไม้ ชนะ {_o['w']} แพ้ {_o['l']} กำไร {_o['profit']:+.1f} หน่วย"
+                          + (f" · CLV เฉลี่ย {_o['clv']:+.2%} ({_o['clv_n']} ไม้)" if _o["clv"] is not None else "")
+                          if _o["n"] else "ย้อนหลัง: ยังไม่มีคู่"))
+        _gl.append("ราคาปิดรู้หลังเตะเท่านั้น จึงใช้ดูย้อนหลัง แทงจริงไม่ได้ · ไม่นับเข้าตัวนับ /60")
+        st.info("\n\n".join(_gl))
     except Exception:  # noqa
         pass
     try:                                               # แบบจำลองสกอร์ที่ราคาปิด: ทุกคู่ที่มีราคาปิด (ทั้งที่ผ่านและไม่ผ่านเงื่อนไขการ์ด 10 ช่อง) · 13 ธ.ค. 2026

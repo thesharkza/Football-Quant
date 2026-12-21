@@ -166,3 +166,66 @@ def stats(history):
 
 
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
+
+
+def close_signal(r, ms, ln):
+    """ตารางกฎเดียวกัน แต่อ่านจากราคาปิด (การ์ด 🧭 ราคาปิด · ผู้ใช้สั่ง 21 ธ.ค. 2026 · แสดงเท่านั้น ไม่นับ)
+    ระบบในตลาดเดียวกับราคาปิด: ราคาปิดเข้าข้างฝั่งของระบบ = ✅ · เข้าอีกฝั่ง = ⚠️ · แทบไม่ขยับ = ➖ · อีกตลาด = ไม่วัด
+    ms = q.sys_markets(r, ไม้มิกซ์) · ln = q.clv_lean(r) -> โครงเดียวกับ signal() หรือ None"""
+    if not ln or ln.get("suspect"):
+        return None
+    sysm = ln.get("sys") or (r.get("pick") or {}).get("market")
+    rels = []
+    for k, nm in ORDER:
+        mk = ms.get(k)
+        if not mk or mk not in (sysm, q._PAIR4.get(sysm)):
+            continue
+        rels.append((nm, mk, "flat" if not ln.get("market") else "green" if ln["market"] == mk else "yellow"))
+    if not rels:
+        return None
+    return {"color": rels[0][2], "who": rels[0][0], "m": rels[0][1], "warn": [x[0] for x in rels if x[2] == "yellow"], "rels": rels,
+            "mks": [ms.get(k) for k, _ in ORDER if ms.get(k)]}
+
+
+def close_bets(r, ms, ln):
+    """-> [(กฎ, ตลาด)] ตามตารางกฎที่อ่านจากราคาปิด (กฎ 4 ข้อได้ข้อเดียว + กฎระบบหลักได้ข้อเดียว)"""
+    s = close_signal(r, ms, ln)
+    return [(ru, m) for ru, m in (rule_of(s), main_rule(s)) if ru]
+
+
+def close_stats(history):
+    """ย้อนหลังของกฎที่อ่านจากราคาปิด (ดูประกอบ · รู้ราคาปิดหลังเตะเท่านั้น แทงจริงไม่ได้)
+    -> {กฎ: {"n", "w", "l", "profit", "clv_n", "clv"}} · กำไรที่น้ำตอนวิเคราะห์"""
+    def calc():
+        import blend as B
+        try:
+            mm = B.mix_map(history)
+        except Exception:  # noqa
+            mm = {}
+        out = {k: {"n": 0, "w": 0, "l": 0, "profit": 0.0, "cl": []} for k in RULES}
+        for r in history:
+            if r.get("status") != "settled" or not r.get("score") or q.clv_suspect(r):
+                continue
+            try:
+                ln = q.clv_lean(r)
+                if not ln or not ln.get("market"):
+                    continue
+                ms = q.sys_markets(r, mm.get(r.get("id"), False))
+                for ru, m in close_bets(r, ms, ln):
+                    w, _ = q._mk_waters(r.get("features") or {}, m)
+                    p = q.profit(q.settle_all(r, *r["score"])[m][1], w)
+                    o = out[ru]
+                    o["n"] += 1
+                    o["profit"] += p
+                    o["w"] += p > 0
+                    o["l"] += p < 0
+                    v = clv_of(r, m)
+                    if v is not None:
+                        o["cl"].append(v)
+            except Exception:  # noqa
+                continue
+        for o in out.values():
+            cl = o.pop("cl")
+            o["clv_n"], o["clv"] = len(cl), (sum(cl) / len(cl) if cl else None)
+        return out
+    return q._hist_memo("gf_close_stats", history, calc, GF_VER)
