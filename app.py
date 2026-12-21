@@ -2059,6 +2059,27 @@ def clv_lean_view(store_, rec, c=None):
                 st.markdown(_CG.bar_html(_cc["info"].get("res")), unsafe_allow_html=True)
     except Exception:  # noqa
         pass
+    try:                                               # ไม้ของกฎกรอบ 🧭 CLV อัตโนมัติ วัดกับราคาปิด (แสดงเท่านั้น · owner 21 ธ.ค. 2026)
+        import greenflow as _GF
+        _s = _GF.signal(rec)
+        _gl, _gbad = [], False
+        for _rule, _gm in (_GF.rule_of(_s), _GF.main_rule(_s)):
+            if not _rule:
+                continue
+            _v = _GF.clv_of(rec, _gm)
+            _g = _GF.stats(stat_hist(store_))[_rule]
+            if _v is None:
+                _rv = "ยังวัด CLV ไม่ได้ (ราคาปิดคนละไลน์หรือยังไม่มีราคาปิดของตลาดนี้)"
+            else:
+                _rv = f"{'✅ ราคาปิดเข้าข้าง' if _v > 0 else '⚠️ ราคาปิดสวนทาง'} · CLV ราคาดีสุด {_v:+.2%}"
+                _gbad = _gbad or _v <= 0
+            _gl.append(f"{_GF.RULES[_rule]['name']} **{q._mk_name(rec['features'], _gm)}**: {_rv}  \n"
+                       f"นับแล้ว {_g['n']}/{_GF.GF_NEED} ไม้" + (f" CLV เฉลี่ย {_g['mean']:+.2%}" if _g["mean"] is not None else "")
+                       + " · ไม้ทดสอบ (ไม้กระดาษ)")
+        if _gl:
+            (st.warning if _gbad else st.success)("\n\n".join(["🧭 ไม้ของกฎกรอบ CLV อัตโนมัติ เทียบราคาปิด"] + _gl))
+    except Exception:  # noqa
+        pass
     try:                                               # แบบจำลองสกอร์ที่ราคาปิด: ทุกคู่ที่มีราคาปิด (ทั้งที่ผ่านและไม่ผ่านเงื่อนไขการ์ด 10 ช่อง) · 13 ธ.ค. 2026
         import clvgroup as _CG
         _ml, _mb = _CG.model_lines(rec, c)
