@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -902,7 +902,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
         {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
         {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
-        {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
+        {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -999,6 +1000,7 @@ def api_compare_section(store_):
     api_sharp_section(r_sh)
     api_value_section(r_vl)
     api_news_section(store_)
+    api_dir_section(store_)
 
 
 def _mv_line(kind, c):
@@ -1233,6 +1235,51 @@ def api_news_section(store_):
                 for x in ls]), hide_index=True, use_container_width=True)
 
 
+def _dir_verdict(state):
+    try:
+        import aidir as AID
+        return AID.stats(state)["all"]["verdict"]
+    except Exception as e_:  # noqa
+        return f"คำนวณไม่ได้: {type(e_).__name__}"
+
+
+def api_dir_section(store_):
+    """⑪ AI ทายทิศราคาปิด (aidir.py · 21 ธ.ค. 2026)"""
+    import aidir as AID
+    import aiauto as AIA
+    import pandas as pd
+    r = AID.stats(store_.state)
+    with st.expander(f"⑪ AI ทายทิศราคาปิด · {r['all']['verdict']}"):
+        st.caption(f"เริ่มนับคู่ที่เตะตั้งแต่ {AID.AID_FROM} (คุณเลือก 21 ธ.ค. 2026 · เกณฑ์เขียนไว้ก่อนเริ่มนับ) · คู่ในคิว ⚡ วิเคราะห์จาก API "
+                   f"→ {AID.AID_WIN[0]}–{AID.AID_WIN[1]} นาทีก่อนเตะ Gemini + Google Search ทาย 1 ครั้งต่อคู่ (ไม่เกิน {AID.AID_DAY_MAX} คู่/วัน) "
+                   "ว่าราคาแฮนดิแคป/สูงต่ำจะไหลไปฝั่งไหนก่อนเตะ (หรือไม่ทาย) · ราคาเข้า = น้ำดีสุดที่เรตค่ากลางตอนทาย · "
+                   f"ราคาปิด = ชุดสุดท้ายก่อนเตะ ≤ {AID.AID_CLOSE_MAX} นาที เรตเดิม · ผ่านเมื่อครบ {AID.AID_NEED} ไม้: CLV ≥ +1.0% และ z ≥ 2 "
+                   "· แยกตลาด/ทายทิศถูก ดูประกอบเท่านั้น")
+        rows = [{"กลุ่ม": nm, "ไม้ที่มี CLV": f'{g["n"]}/{AID.AID_NEED}', "CLV เฉลี่ย": "—" if g["mean"] is None else f'{g["mean"]:+.2%}',
+                 "z": "—" if g["z"] is None else f'{g["z"]:+.2f}', "ผล": g["verdict"]}
+                for nm, g in (("รวม (ตัดสิน)", r["all"]), ("แฮนดิแคป (ดูประกอบ)", r["hdp"]), ("สูง/ต่ำ (ดูประกอบ)", r["ou"]))]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        h = r["hit"]
+        st.caption(f"ทายทิศถูก {h[0]}/{h[1]}" + (f" ({h[0] / h[1]:.0%})" if h[1] else "")
+                   + f" · เรตเปลี่ยน (ไม่นับ CLV) {r['line']} · ไม่มีราคาปิด {r['noclose']} · รอราคาปิด {r['open']} คู่")
+        d = AIA.load(DATA_DIR)
+        ls = sorted((d.get("dir") or {}).values(), key=lambda x: x.get("at") or "", reverse=True)[:40]
+        if ls:
+            out = []
+            for x in ls:
+                pk, rs = x.get("picks") or {}, x.get("res") or {}
+                tx = []
+                for k in AID.KINDS:
+                    if k in pk:
+                        c = (rs.get(k) or {}).get("clv")
+                        tx.append(f'{AID.KIND_TH[k]}: {AID.side_text(k, pk[k]["side"], x.get("name"))} @{pk[k]["w"]:.2f}'
+                                  + (f" → CLV {c:+.1%}" if c is not None else ""))
+                out.append({"ทาย": (x.get("at") or "")[5:16], "เตะ": (x.get("ko") or "")[5:16], "คู่": x.get("name") or "",
+                            "ทายว่าไหลไป": " · ".join(tx) or "ไม่ทาย", "เหตุผล": x.get("why") or x.get("err") or "",
+                            "ข่าว": " · ".join(f'{f_.get("fact", "")} ({f_.get("source", "")} {f_.get("date", "")})' for f_ in (x.get("facts") or [])[:3])})
+            st.dataframe(pd.DataFrame(out), hide_index=True, use_container_width=True)
+
+
 def team_map_ui():
     """🔗 ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py · 21 ธ.ค. 2026)"""
     try:
@@ -1274,7 +1321,7 @@ def ai_auto_ui():
     d = AIA.load(DATA_DIR)
     now = AIA._now()
     st.caption(f"AI วิเคราะห์อัตโนมัติ {AIA.AIA_WIN[0]}–{AIA.AIA_WIN[1]} นาทีก่อนเตะ (คู่ที่บทสรุปบอกแทง/ตรวจราคา) วันนี้ {AIA._used(d, 'ai', now)}/{AIA.AIA_DAY_MAX} "
-               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
+               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ⑪ ทายทิศราคา วันนี้ {AIA._used(d, 'dir', now)}/40 · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
                f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
                + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
 
@@ -1695,7 +1742,10 @@ try:                                                # ราคาเปิด/�
             _TM.restore(page_store().state, DATA_DIR)
             import daily as _DS
             _DS.restore(page_store().state, DATA_DIR)
-            if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR) | _DS.mirror(page_store().state, DATA_DIR):
+            import aidir as _AID
+            _AID.restore(page_store().state, DATA_DIR)
+            if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR) | _DS.mirror(page_store().state, DATA_DIR) \
+                    | _AID.mirror(page_store().state, DATA_DIR):
                 page_store().save()
         except Exception:  # noqa
             pass

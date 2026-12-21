@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 25                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 26                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 AO_TICK = 60                    # วินาที: เธรดตื่นมาตรวจทุกเท่านี้ (ไม่เรียก API ถ้าไม่ถึงเวลา)
@@ -307,6 +307,17 @@ def cycle(data_dir, key, now=None):
                 kt = _parse_t(k)
                 if kt and 0 < (kt - now).total_seconds() <= VL.VAL_CLOSE_FETCH * 60 and (
                         last is None or (kt - last).total_seconds() > VL.VAL_CLOSE_MAX * 60):
+                    flow_close = True
+                    break
+    except Exception:  # noqa
+        pass
+    try:                                               # ⑪ AI ทายทิศราคาปิด: เหมือน ⑦ ⑧ ⑨ (ดึงครั้งเดียวก่อนเตะ ถ้ายังไม่มีรอบในช่วงปิด)
+        import aidir as AID
+        if not scan_over() and not flow_close:
+            for k in AID.watch_kos(data_dir):
+                kt = _parse_t(k)
+                if kt and 0 < (kt - now).total_seconds() <= AID.AID_CLOSE_FETCH * 60 and (
+                        last is None or (kt - last).total_seconds() > AID.AID_CLOSE_MAX * 60):
                     flow_close = True
                     break
     except Exception:  # noqa
