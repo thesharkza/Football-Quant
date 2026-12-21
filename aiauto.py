@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 1                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 2                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -304,6 +304,141 @@ def step_news(data_dir, opts, now=None):
     return done
 
 
+# ----------------------------------------------------------------------------- ค) 🏷️ เหตุผลที่ราคาปิดขยับ (21 ธ.ค. 2026)
+WHY_FROM = "2026-12-19 00:00"   # ระเบียนที่สร้างตั้งแต่ (ยุคราคา API)
+WHY_DAY_MAX = 40
+WHY_PER_TICK = 3
+WHY_CATS = {"injury": "🩹 ตัวเจ็บ/แบน", "lineup": "📋 ตัวจริง/หมุนทีม", "motivation": "🎯 แรงจูงใจ/โปรแกรม",
+            "coach": "👔 โค้ช/ภายในทีม", "conditions": "🌧️ สนาม/อากาศ/เดินทาง", "other": "📰 ข่าวอื่น",
+            "none": "💰 ไม่พบข่าว (เงิน/ตลาด)", "unclear": "❔ ไม่ชัด"}
+
+WHY_PROMPT = """คุณคือผู้ตรวจข่าวฟุตบอลที่เคร่งครัดเรื่องข้อเท็จจริงและวันที่ ใช้ Google Search ค้นข่าวจริงเท่านั้น
+คู่: @HOME@ (เจ้าบ้าน) v @AWAY@ (ทีมเยือน) · ลีก @LEAGUE@ · เตะ @KO@ (เวลาไทย UTC+7)
+ราคาตอนวิเคราะห์ (@ANA@) → ราคาปิด (ก่อนเตะ): ตลาดไหลไปทาง "@SIDE@" (@MOVE@)
+
+งาน: หาเหตุผลที่ราคาไหลไปทาง "@SIDE@" จากข่าวที่เผยแพร่ระหว่าง @ANA@ ถึงเวลาเตะ (เวลาไทย) เท่านั้น
+ห้ามใช้ผลการแข่งขันหรือเหตุการณ์ในเกม · ห้ามเดา · ข้อเท็จจริงทุกข้อต้องมีแหล่ง (ชื่อเว็บหรือ URL) และวันที่เผยแพร่
+
+ตอบเป็น JSON อย่างเดียว:
+{"cat": "injury" | "lineup" | "motivation" | "coach" | "conditions" | "other" | "none",
+ "facts": [{"fact": "...", "team": "home|away", "source": "...", "date": "YYYY-MM-DD HH:MM หรือ YYYY-MM-DD"}],
+ "summary": "สรุปสั้น ๆ ภาษาไทย 1 ประโยค"}
+cat = เหตุผลหลัก: injury ตัวเจ็บ/แบน/กลับมา · lineup ตัวจริงประกาศ/หลุด/หมุนทีม · motivation แรงจูงใจ/โปรแกรมแน่น/บอลถ้วย
+· coach เปลี่ยนโค้ช/ปัญหาภายใน · conditions สนาม/อากาศ/การเดินทาง · other ข่าวอื่น · none ค้นแล้วไม่พบข่าวที่อธิบาย (น่าจะเป็นเงิน/ตลาด)"""
+
+
+def why_due(r):
+    """ระเบียนที่ควรติดป้าย: จบแล้ว · สร้างตั้งแต่ WHY_FROM · ราคาปิดขยับชัด · ยังไม่มีป้าย -> clv_lean หรือ None"""
+    if r.get("status") != "settled" or r.get("why_close") or str(r.get("created") or "") < WHY_FROM:
+        return None
+    try:
+        ln = q.clv_lean(r)
+    except Exception:  # noqa
+        return None
+    if not ln or ln.get("suspect") or not ln.get("market"):
+        return None
+    return ln
+
+
+def why_judge(raw, res, ko):
+    """คำตอบ -> ป้าย (ต้องมีข้อเท็จจริงที่มีแหล่งและวันที่ไม่หลังเวลาเตะ จึงเชื่อหมวดข่าว)"""
+    if not isinstance(raw, dict):
+        return "unclear", [], "ตอบผิดรูปแบบ"
+    facts = [x for x in (raw.get("facts") or []) if ko is None or _fact_ok(x, ko)]
+    cat = str(raw.get("cat") or "").strip().lower()
+    if not res.get("searched"):
+        cat = "unclear"
+    elif cat not in WHY_CATS or cat == "unclear":
+        cat = "unclear"
+    elif cat != "none" and not facts:
+        cat = "unclear"
+    keep = [{k: str(x.get(k) or "")[:200] for k in ("fact", "team", "source", "date")} for x in facts[:4]]
+    return cat, keep, str(raw.get("summary") or "")[:200]
+
+
+def why_one(r, ln, opts):
+    import askai as A
+    f = r.get("features") or {}
+    ko = A._ko(r)
+    v = ln.get("clv") or 0
+    rep = {"@HOME@": f.get("home"), "@AWAY@": f.get("away"), "@LEAGUE@": f.get("league") or (r.get("match") or {}).get("league") or "ไม่ระบุ",
+           "@KO@": ko.strftime("%Y-%m-%d %H:%M") if ko else "ไม่ทราบ", "@ANA@": str(r.get("created") or "")[:16],
+           "@SIDE@": ln.get("name"), "@MOVE@": f"{ln.get('strength')} · ขยับ {v * 100:+.1f}%"}
+    p = WHY_PROMPT
+    for k, x in rep.items():
+        p = p.replace(k, str(x))
+    res = q.gemini_search(p, opts.get("model_ai") or A.MODEL_AI, opts["api_key"], max_tokens=4096, temperature=0.1)
+    cat, facts, summ = why_judge(q.parse_json_reply(res.get("text") or ""), res, ko)
+    return {"cat": cat, "facts": facts, "summary": summ, "searched": bool(res.get("searched")), "at": _fmt(_now()),
+            "side": ln.get("market"), "n_src": len(res.get("sources") or [])}
+
+
+def step_why(data_dir, opts, now=None):
+    now = now or _now()
+    if not (opts or {}).get("api_key"):
+        return 0
+    with _LOCK:
+        d = load(data_dir)
+    if _used(d, "why", now) >= WHY_DAY_MAX:
+        return 0
+    store = q.Store(data_dir)
+    todo = []
+    for r in store.history:
+        ln = why_due(r)
+        if ln and d.setdefault("why_try", {}).get(r.get("id"), 0) < AIA_TRIES:
+            todo.append((r, ln))
+    todo.sort(key=lambda x: str(x[0].get("created") or ""), reverse=True)    # ใหม่สุดก่อน
+    done = 0
+    for r, ln in todo[:WHY_PER_TICK]:
+        if _used(d, "why", now) >= WHY_DAY_MAX:
+            break
+        _bump(d, "why", now)
+        d["why_try"][r["id"]] = d["why_try"].get(r["id"], 0) + 1
+        try:
+            out = why_one(r, ln, opts)
+        except (SystemExit, Exception):  # noqa
+            out = None
+        if out:
+            st_ = q.Store(data_dir)
+            rr = next((x for x in st_.history if x.get("id") == r["id"]), None)
+            if rr is not None and not rr.get("why_close"):
+                rr["why_close"] = out
+                st_.save()
+                done += 1
+        with _LOCK:
+            dd = load(data_dir)
+            dd["day"], dd["why_try"] = d["day"], d["why_try"]
+            save(data_dir, dd)
+    return done
+
+
+def why_stats(history):
+    """หมวดเหตุผลที่ราคาปิดขยับ x CLV Auto ของระบบหลักอ่านถูก/ผิด (ทิศเดียวกับราคาปิดไหม) -> {หมวด: {...}}"""
+    import greenflow as GF
+    out = {}
+    for r in history:
+        w = r.get("why_close") or {}
+        if not w.get("cat"):
+            continue
+        o = out.setdefault(w["cat"], {"n": 0, "ok": 0, "bad": 0, "flat": 0, "na": 0})
+        o["n"] += 1
+        try:
+            s = GF.signal(r)
+            x = next((x for x in (s or {}).get("rels") or () if x[0] == "ระบบหลัก"), None)
+            ln = q.clv_lean(r)
+        except Exception:  # noqa
+            x, ln = None, None
+        if not x or not ln or not ln.get("market") or x[1] not in (ln.get("sys"), q._PAIR4.get(ln.get("sys"))):
+            o["na"] += 1
+        elif x[2] == "flat":
+            o["flat"] += 1
+        elif (x[2] == "green") == (ln["market"] == x[1]):
+            o["ok"] += 1
+        else:
+            o["bad"] += 1
+    return out
+
+
 # ----------------------------------------------------------------------------- state (ซิงก์ขึ้นชีต) + ผล
 def mirror(state, data_dir, now=None):
     """หน้าเว็บเรียก: ป้ายข่าวแบบย่อ -> state["ai_news"] · ไม้ที่ปิดแล้ว -> state["ai_news_done"] -> True ถ้ามีการเปลี่ยน"""
@@ -391,7 +526,16 @@ def _loop(data_dir, ver):
             try:
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)
-                mod.STATUS.update(state="ทำงานอยู่", err=None, **({"at": _fmt(mod._now()), "last": f"AI {a} · ข่าว {b}"} if a or b else {}))
+                c = mod.step_why(data_dir, opts)
+                try:                                   # ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py)
+                    import teammap as TM
+                    tm = TM.step(data_dir, mod.STATUS.get("_af"), opts)
+                    if tm:
+                        mod.STATUS["tm"] = tm
+                except Exception as e:  # noqa
+                    mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                mod.STATUS.update(state="ทำงานอยู่", err=None,
+                                  **({"at": _fmt(mod._now()), "last": f"AI {a} · ข่าว {b} · เหตุผลราคาปิด {c}"} if a or b or c else {}))
             except Exception as e:  # noqa
                 mod.STATUS.update(state="ผิดพลาด", at=_fmt(mod._now()), err=f"{type(e).__name__}: {str(e)[:160]}")
         elif not on:
@@ -399,10 +543,12 @@ def _loop(data_dir, ver):
         time.sleep(AIA_TICK)
 
 
-def ensure(data_dir, key, opts=None, on=True):
+def ensure(data_dir, key, opts=None, on=True, af_key=None):
     """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดตค่าตั้ง Gemini/คีย์/สวิตช์ทุกครั้งที่หน้าเว็บโหลด (แอดมิน)"""
     STATUS["_key"] = key
     STATUS["_on"] = bool(on)
+    if af_key:
+        STATUS["_af"] = af_key
     if opts and opts.get("api_key"):
         STATUS["_opts"] = {k: opts.get(k) for k in ("api_key", "model_ai")}
     name = f"{_THREAD_NAME}-{AIA_VER}"
