@@ -440,6 +440,16 @@ def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
             for m in (_CACHE.get(d) or (0, []))[1]:
                 if str(m.get("matchId")) == str(ls["mid"]) and finished(m):
                     return [(99.0, m)], m
+    cpool = {}                                         # ทางลัด 2 (21 ธ.ค. 2026): ตารางในแคช (อายุเท่าไรก็ได้ · เธรดเบื้องหลังดึงเตรียมไว้ = prefetch)
+    for d in days:                                     #   จับคู่ได้ชัดและจบแล้ว -> ไม่ต้องเรียก API (คู่ที่จบแล้วสกอร์ไม่เปลี่ยน)
+        for m in (_CACHE.get(d) or (0, []))[1]:
+            k = kick(m)
+            if k and abs((k - ko).total_seconds()) <= LS_WIN * 60 and m.get("status") not in (-10, -14):
+                cpool[m["matchId"]] = m
+    if cpool:
+        c_out, c_auto = _rank(rec, cpool, ko, tmap, f, ls, sc)
+        if c_auto is not None and finished(c_auto):
+            return [(s_, m_) for s_, m_, _ in c_out], c_auto
     days.sort(key=lambda d: d != (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
     for d in days:                                     # วันหลักก่อน · วันข้างเคียงดึงเฉพาะเมื่อยังเลือกไม่ได้ (ประหยัดโควตา)
         for m in fetch_day(d, key, ttl):
@@ -473,6 +483,53 @@ def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
                 auto = far[0][1]
             out = far + out
     return out, auto
+
+
+PF_AFTER = 110                     # นาทีหลังเตะ: เริ่มดึงตารางเตรียมไว้ให้ปุ่มดึงสกอร์ (เกมน่าจะจบแล้ว)
+PF_UNTIL = 6 * 60                  # นาทีหลังเตะ: เลิกดึงเตรียม
+PF_TTL = 20 * 60                   # วินาที: ตารางวันเดียวกันดึงเตรียมซ้ำไม่บ่อยกว่านี้
+PF_DAY_MAX = 30                    # ครั้งต่อวันสูงสุดที่ดึงเตรียม
+_PF = globals().get("_PF", {})     # วัน -> จำนวนครั้งที่ดึงเตรียม
+
+
+def prefetch(history, key, now=None, budget=None):
+    """เธรดเบื้องหลัง (apiodds._loop · 21 ธ.ค. 2026 ผู้ใช้บอกปุ่มดึงสกอร์ยังช้า): คู่ที่ยังไม่บันทึกผลและน่าจะจบแล้ว
+    -> ดึงตารางวันนั้นเก็บแคชไว้ก่อน ปุ่มดึงสกอร์จึงได้ผลทันทีโดยไม่ต้องรอคิว API · ดึงไม่เกิน 1 วันต่อรอบ -> จำนวนครั้งที่ดึง"""
+    import rank
+    if not key or quota_out() or (budget is not None and calls_today() >= budget) or _PF.get(_day(), 0) >= PF_DAY_MAX:
+        return 0
+    now = now or datetime.strptime(_now().strftime("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
+    tmap = None
+    need = {}
+    for r in history:
+        if r.get("status") != "pending":
+            continue
+        ko = rank.kickoff(r)
+        if ko is None or not (PF_AFTER <= (now - ko).total_seconds() / 60 <= PF_UNTIL):
+            continue
+        day = (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d")
+        hit = _CACHE.get(day)
+        if hit and time.time() - hit[0] < PF_TTL:
+            continue
+        if hit:                                        # แคชบอกว่าคู่นี้จบแล้ว -> ไม่ต้องดึงอีก
+            tmap = tmap if tmap is not None else team_map(history)
+            f, ls = r.get("features") or {}, dict(r.get("ls") or {})
+            aa = str((r.get("api_auto") or {}).get("mid") or "")
+            if not ls.get("mid") and aa.isdigit():
+                ls["mid"] = int(aa)
+            pool = {m["matchId"]: m for m in hit[1] if kick(m) and abs((kick(m) - ko).total_seconds()) <= LS_WIN * 60}
+            _o, auto = _rank(r, pool, ko, tmap, f, ls, None)
+            if auto is not None and finished(auto):
+                continue
+        need[day] = min(need.get(day, ko), ko)
+    for day in sorted(need, key=lambda d: need[d])[:1]:
+        _PF[_day()] = _PF.get(_day(), 0) + 1
+        try:
+            fetch_day(day, key, ttl=1)
+            return 1
+        except LSError:
+            return 0
+    return 0
 
 
 def link(rec, m):
