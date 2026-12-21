@@ -2647,6 +2647,9 @@ def _hist_sig(history):
     return len(history), hash(tuple(acc))
 
 
+BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องที่ apiodds.apply เขียนตอนบันทึกราคาปิด (Store._keep_new เติมกลับ)
+
+
 class ScopedHist(list):
     """ประวัติที่กรองไว้สำหรับนับสถิติ (เช่น เฉพาะคู่จาก API) · .full = ประวัติทั้งหมด
     ตัวเดินตามเวลา (walk/mix_map/combo_walk) ใช้ .full เสมอ เพื่อให้ไม้ของแต่ละระบบเหมือนตอนใช้ประวัติทั้งหมด"""
@@ -5196,10 +5199,19 @@ class Store:
                 disk = json.load(fh)
         except (OSError, ValueError, UnicodeDecodeError):
             return
-        have = {r.get("id") for r in self.history if isinstance(r, dict)}
+        have = {r.get("id"): r for r in self.history if isinstance(r, dict)}
         for r in disk if isinstance(disk, list) else []:
-            if isinstance(r, dict) and r.get("id") not in have and str(r.get("created") or "") >= t0:
-                self.history.append(r)
+            if not isinstance(r, dict):
+                continue
+            if r.get("id") not in have:
+                if str(r.get("created") or "") >= t0:
+                    self.history.append(r)
+                continue
+            m = have[r.get("id")]                       # ราคาปิดที่เธรดเบื้องหลังบันทึกหลัง Store นี้โหลด (apiodds.bg_close) -> ไม่เขียนทับด้วยของเก่า
+            if r.get("api_odds") and not m.get("api_odds"):
+                for k in BG_CLOSE_KEYS:
+                    if r.get(k) is not None and m.get(k) is None:
+                        m[k] = r[k]
 
     def save(self, push=True):
         with SAVE_LOCK:                                 # หลายเธรดในเซิร์ฟเวอร์เดียว: บันทึกทีละครั้ง (อ่านของใหม่จากไฟล์ + เขียน ไม่สลับกัน)
