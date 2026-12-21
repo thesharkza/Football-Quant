@@ -761,6 +761,86 @@ def isp_probe_ui():
                 st.code(x["sample"], language="json", wrap_lines=True)
 
 
+def _fx_ln(x):
+    return "-" if x is None else f"{x:+g}" if isinstance(x, (int, float)) and x else str(x)
+
+
+def apifb_probe_ui():
+    """ตั้งค่าขั้นสูง: ทดสอบ API-Football (21 ธ.ค. 2026 เจ้าของขอ) · key จาก Secrets APIFOOTBALL_KEY · โควตาของ API-Football เอง"""
+    import apifootball as AF
+    key = secret(AF.AF_KEY_NAME)
+    if not key:
+        st.caption(f"🧪 ทดสอบ API-Football: ใส่ key ใน Streamlit Secrets ชื่อ `{AF.AF_KEY_NAME}` แล้วโหลดหน้าใหม่")
+    if st.button(f"🧪 ทดสอบ API-Football (ใช้โควตา API-Football ไม่เกิน {AF.AF_CALLS} ครั้ง · ไม่แตะโควตา iSports)",
+                 key="afb_go", disabled=not key):
+        import livescore as LS
+        import rank as RK
+        from datetime import timedelta as _td, timezone as _tz
+        now = LS._now()
+        ours = []
+        for r_ in page_store().history:
+            try:
+                ko = RK.kickoff(r_)
+            except Exception:  # noqa
+                ko = None
+            if ko is not None and now - _td(hours=12) <= ko <= now + _td(hours=24):
+                ours.append((r_, (ko - _td(hours=7)).replace(tzinfo=_tz.utc).timestamp()))
+        try:
+            import apiodds as AO
+            snaps = (AO.LAST_SNAPS or {}).get("snaps") or {}
+        except Exception:  # noqa
+            snaps = {}
+        with st.spinner("กำลังเรียก API-Football (~15 วินาที)..."):
+            res = AF.probe(key, now.strftime("%Y-%m-%d"), ours, LS.sim, snaps)
+        ss["afb_res"] = res
+        try:
+            store_ = page_store()
+            store_.state["apifb_probe"] = AF.summary(res, now.strftime("%Y-%m-%d %H:%M"))
+            store_.save()
+        except Exception:  # noqa
+            pass
+    res = ss.get("afb_res")
+    if not res:
+        last = page_store().state.get("apifb_probe")
+        if last:
+            st.caption(f"ทดสอบ API-Football ล่าสุด {last.get('at')} · แพ็กเกจ {last.get('plan')} · ใช้ไป {last.get('req')}")
+        return
+    st.markdown("**🧪 ผลทดสอบ API-Football** (v3.football.api-sports.io)")
+    for x in res["steps"]:
+        st.markdown(f'{"✅" if x["ok"] else "❌"} **{x["name"]}** `{x["path"]}` · {x["note"]}'
+                    + (f' · {x["n"]} รายการ' if x["ok"] and x["n"] is not None else ""))
+    if res.get("plan") is not None or res.get("req"):
+        rq = res.get("req") or (None, None)
+        st.caption(f"แพ็กเกจ **{res.get('plan')}** (หมดอายุ {res.get('end') or '-'}) · วันนี้ใช้ไป {rq[0]}/{rq[1]} ครั้ง · ปุ่มนี้ใช้ {res['calls']} ครั้ง")
+    if "fixtures" in res:
+        st.caption(f"ตารางวันนี้ {res['fixtures']} คู่ · {res['leagues']} ลีก · สถานะ {res['status']}"
+                   f" · จบแล้ว {res['ft_n']} คู่ มีสกอร์ครึ่งแรก {res['ht_ok']} คู่"
+                   f" · คู่ของเรา (เตะใน −12..+24 ชม.) จับคู่ได้ {res['ours_hit']}/{res['ours']}")
+    if res.get("bookmakers") is not None:
+        st.caption(f"เจ้ามือที่ API-Football มีราคา {res['bookmakers']} เจ้า · เจ้าที่เราสนใจ: {', '.join(res.get('bk_sharp') or []) or 'ไม่มี'}")
+    for p_ in res.get("pairs") or []:
+        isp = p_.get("isp")
+        st.markdown(f"**ราคา {p_['name']}** ({p_['league']}, เตะ {str(p_['ko'])[:16].replace('T', ' ')})"
+                    + (" · คู่ที่เราวิเคราะห์" if p_["ours"] else " · ไม่ใช่คู่ของเรา"))
+        st.caption(f"API-Football: {p_['books']} เจ้า · แฮนดิแคป {p_['ah_n']} เจ้า เส้นส่วนใหญ่ {_fx_ln(p_['ah_line'])}"
+                   f" · สูงต่ำ {p_['ou_n']} เจ้า เส้นส่วนใหญ่ {p_['ou_line'] if p_['ou_line'] is not None else '-'}"
+                   f" · Pinnacle/Sbobet ฯลฯ: {', '.join(p_['sharp']) or 'ไม่มี'} · อัปเดต {p_['upd'] or '-'}")
+        st.caption("iSports ที่ใช้อยู่ (ชุดล่าสุดในหน่วยความจำ): "
+                   + (f"แฮนดิแคป {isp[0]} เจ้า เส้น {_fx_ln(isp[1])} · สูงต่ำ {isp[2]} เจ้า เส้น {isp[3] if isp[3] is not None else '-'}"
+                      if isp else "ไม่มีข้อมูลเทียบ (ไม่ใช่คู่ของเรา หรือยังไม่ได้ดึงราคารอบล่าสุด)"))
+        if p_["ah"]:
+            st.caption("แฮนดิแคปรายเจ้า (เส้นมุมเจ้าบ้าน · น้ำ HK เจ้าบ้าน/เยือน): "
+                       + " · ".join(f"{a[0]} {_fx_ln(a[1])} {a[2]:.2f}/{a[3]:.2f}" for a in p_["ah"]))
+        if p_["bets"]:
+            st.caption("ตลาดที่มี: " + ", ".join(p_["bets"]))
+    if res.get("injuries") is not None:
+        st.caption("ผู้เล่นเจ็บ/แบน (คู่ราคาที่ 1): " + ("; ".join(res["injuries"]) if res["injuries"] else "ไม่มีรายการ"))
+    lu = res.get("lineup")
+    if lu:
+        st.caption(f"ตัวจริง {lu['name']}: " + (" · ".join(f"{t['team']} {t['formation'] or '-'} ตัวจริง {t['xi']} สำรอง {t['sub']}"
+                                                         for t in lu["teams"]) if lu.get("teams") else "ยังไม่มี"))
+
+
 def _crit_df(crit):
     import pandas as pd
     return pd.DataFrame([{"เกณฑ์": a, "ต้องได้": b, "ตอนนี้": c or "—", "ผล": "—" if d is None else ("✅" if d else "❌")}
@@ -1853,6 +1933,7 @@ with tab1:
             if not secret("THSCORE_API_KEY"):
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             isp_probe_ui()
+            apifb_probe_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
             for i, (k, lb) in enumerate(CTX_LABELS):
