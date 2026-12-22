@@ -2171,7 +2171,7 @@ def gate_section(store_):
             gf_acc_view(stat_hist(store_))
         except Exception as e_:  # noqa
             st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
-    with st.expander("🗓️ AI ทบทวนรายสัปดาห์ ④ ⑦ ⑬ ⑫ (หาสาเหตุแพ้ชนะ · ลงแท็บ \"สรุปรายสัปดาห์\" บนชีต)"):
+    with st.expander("🗓️ AI ทบทวนรายสัปดาห์ (เลือกระบบได้) (หาสาเหตุแพ้ชนะ · ลงแท็บ \"สรุปรายสัปดาห์\" บนชีต)"):
         try:
             weekly_view(store_)
         except Exception as e_:  # noqa
@@ -2190,8 +2190,21 @@ def weekly_view(store_):
     ws = store_.state.get("weekly_sum") or {}
     model = get_opts()["model_ai"]
     st.caption(f"ทำให้เองทุกวันจันทร์หลัง {WK.WK_HOUR:02d}:00 (สัปดาห์ที่แล้ว จันทร์-อาทิตย์ ตามเวลาเตะ) · โมเดล {model} ไม่ค้นเว็บ "
-               "· อ่านไม้ที่นับของ ④ ⑦ ⑬ ⑫ แยกฝีมือ (CLV) ออกจากดวง (ผลสกอร์) และหารูปแบบแพ้ชนะ · ส่งเข้า Telegram ด้วยถ้าตั้งบอทไว้ "
+               "· อ่านไม้ที่นับของระบบที่เลือก แยกฝีมือ (CLV) ออกจากดวง (ผลสกอร์) และหารูปแบบแพ้ชนะ · ส่งเข้า Telegram ด้วยถ้าตั้งบอทไว้ "
                "· ข้อเสนอเป็นสมมติฐานเท่านั้น ไม่เปลี่ยนกฎหรือเกณฑ์ของระบบใด")
+    opts_ = WK.options(store_.history)
+    sel_ = [k for k in WK.sel_of(store_.state) if k in opts_]
+    if IS_ADMIN:
+        new_ = st.multiselect("ระบบที่ให้ AI ทบทวน (เลือกได้หลายรายการ · บันทึกไว้ใช้กับรอบอัตโนมัติวันจันทร์ด้วย)", list(opts_),
+                              default=sel_, format_func=lambda k: opts_.get(k, k), key="wk_sel")
+        if new_ and new_ != sel_:
+            store_.state["weekly_sel"] = new_
+            store_.save()
+            sel_ = new_
+        elif not new_:
+            st.caption("ยังไม่ได้เลือก → ใช้ค่าเริ่มต้น ④ ⑦ ⑬ ⑫")
+    else:
+        st.caption("ระบบที่ทบทวน: " + " · ".join(opts_.get(k, k) for k in sel_))
     if IS_ADMIN:
         now = WK._now()
         last = WK.week_of((now - timedelta(days=7)).strftime("%Y-%m-%d"))
@@ -2205,10 +2218,10 @@ def weekly_view(store_):
         if pick:
             with st.spinner(f"{model} กำลังวิเคราะห์..."):
                 try:
-                    it = WK.make(store_.state, pick, get_opts())
+                    it = WK.make(store_.state, pick, get_opts(), sel=sel_ or None, history=store_.history)
                 except Exception as e_:  # noqa
                     st.error(f"AI ไม่สำเร็จ ({type(e_).__name__}: {str(e_)[:160]}) · แสดงสรุปแบบตารางแทน")
-                    it = WK.make(store_.state, pick, None, force_plain=True)
+                    it = WK.make(store_.state, pick, None, force_plain=True, sel=sel_ or None, history=store_.history)
             WK.put(store_.state, DATA_DIR, pick, it)
             store_.save()
             ws = store_.state["weekly_sum"]
@@ -2220,7 +2233,8 @@ def weekly_view(store_):
     wk = st.selectbox("สัปดาห์ (วันจันทร์)", weeks, key="wk_pick", format_func=lambda k: f"{k} ถึง {WK.week_end(k)}")
     v = ws[wk]
     st.caption(f'สร้างเมื่อ {v.get("at", "")} · ' + (f'วิเคราะห์โดย {v.get("model") or "Gemini"}' if v.get("ai") else "สรุปแบบตาราง (ไม่ใช้ AI)")
-               + (" · ⏳ สัปดาห์ยังไม่จบ (ตัวเลขถึงเวลาที่สร้าง)" if v.get("partial") else "") + f' · {v.get("n", 0)} ไม้')
+               + (" · ⏳ สัปดาห์ยังไม่จบ (ตัวเลขถึงเวลาที่สร้าง)" if v.get("partial") else "") + f' · {v.get("n", 0)} ไม้'
+               + (" · ระบบ: " + " · ".join(v["sys"]) if v.get("sys") else ""))
     if v.get("text"):
         st.markdown(v["text"])
         with st.expander("ตัวเลขดิบ (ไม่ใช้ AI)"):

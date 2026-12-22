@@ -1,4 +1,4 @@
-"""🗓️ AI ทบทวนรายสัปดาห์ ④ ⑦ ⑬ ⑫ (22 ธ.ค. 2026 เจ้าของขอ: ให้ gemini-4-neon วิเคราะห์ย้อนหลังทุกสัปดาห์ หาสาเหตุแพ้ชนะ และสรุปผล)
+"""🗓️ AI ทบทวนรายสัปดาห์ (ค่าเริ่มต้น ④ ⑦ ⑬ ⑫ · เลือกระบบได้จากสถิติทั้งหมด state["weekly_sel"]) (22 ธ.ค. 2026 เจ้าของขอ: ให้ gemini-4-neon วิเคราะห์ย้อนหลังทุกสัปดาห์ หาสาเหตุแพ้ชนะ และสรุปผล)
 
 · ทุกวันจันทร์หลัง WK_HOUR (เวลาไทย) เธรด aiauto สรุป "สัปดาห์ที่แล้ว" (จันทร์-อาทิตย์ ตามเวลาเตะ) ครั้งเดียว
 · ไม้ = ไม้ที่นับของกฎรุ่นปัจจุบันที่เตะแล้ว: ④ state["api_scan"] · ⑦ state["api_flow"] · ⑬ state["api_trend"] · ⑫ state["fh_auto"]
@@ -25,8 +25,6 @@ WK_TEXT_MAX = 7000                # ตัวอักษร (state ซิงก
 WK_RETRY_MIN = 30                 # นาทีระหว่างการลอง Gemini ใหม่
 WK_ROWS_MAX = 250                 # ไม้ต่อระบบที่ส่งให้ AI (ที่เหลือมีในผลรวม/การแยกกลุ่ม)
 SHEET_TAB = "สรุปรายสัปดาห์"
-SYS = (("scan", "④ ราคาหลุด", "api_scan"), ("flow", "⑦ ทฤษฎีราคาไหล", "api_flow"),
-       ("trend", "⑬ ราคาไหลต่อเนื่อง", "api_trend"), ("fh", "⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto"))
 
 _LOCK = globals().get("_LOCK") or threading.Lock()
 
@@ -64,7 +62,7 @@ def week_end(wk):
     return (datetime.strptime(wk, "%Y-%m-%d") + timedelta(days=6)).strftime("%Y-%m-%d")
 
 
-# ----------------------------------------------------------------------------- facts
+# ----------------------------------------------------------------------------- ระบบที่เลือกได้ (22 ธ.ค. 2026 เจ้าของขอ: เลือกหลายรายการจากสถิติทั้งหมด)
 def _calc(xs):
     n = len(xs)
     mean = sum(xs) / n if n else None
@@ -73,56 +71,62 @@ def _calc(xs):
     return {"n": n, "mean": None if mean is None else round(mean, 4), "z": None if z is None else round(z, 2)}
 
 
-def _mods():
+def _flag_sys():
+    """ระบบที่เก็บเป็นไม้ใน state: key -> (ชื่อ, คีย์ state, นับไหม(f), (ตลาด, เรต)(f) หรือ None = ⑫, ป้ายกฎ(f))"""
     import apiflow as FL
-    import apiscan as SC
-    import apitrend as TR
-    import fhauto as FA
-    return SC, FL, TR, FA
-
-
-def _outcome(sys_, f):
-    """-> (ผล "W"/"D"/"L", กำไรต่อหน่วย) หรือ (None, None) ถ้ายังไม่มีผล/ยกเลิก"""
+    import apimove as MV
     import apiresult as AR
-    SC, FL, TR, FA = _mods()
-    if not isinstance(f.get("res"), list):
-        return None, None
+    import apiscan as SC
+    import apisharp as SH
+    import apitrend as TR
+    import apivalue as VL
+    import fhauto as FA
+    out = {
+        "scan": ("④ ราคาหลุดทั้งตลาด", "api_scan", SC.counted, AR.line_scan, lambda f: "ราคาหลุด ≥ 4% + เรตขยับทางเรา"),
+        "move": ("⑤ ตามราคาขยับแรง", "api_move", MV.counted, AR.line_move, lambda f: "ตามฝั่งที่ราคาขยับแรง"),
+        "flow": ("⑦ ทฤษฎีราคาไหล", "api_flow", FL.counted, FL.line_flow, lambda f: FL.RULE_TH.get(f.get("rule"), f.get("rule"))),
+        "trend": ("⑬ ราคาไหลต่อเนื่อง", "api_trend", TR.counted, TR.line_of, lambda f: TR.RULE_TH.get(f.get("rule"), f.get("rule"))),
+        "value": ("⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "api_value", VL.counted, VL.line_value, lambda f: "น้ำ Sbobet ≥ ราคายุติธรรม +2%"),
+        "value365": ("⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "api_value365", VL.counted, VL.line_value, lambda f: "น้ำ Bet365 ≥ ราคายุติธรรม +2%"),
+        "fh": ("⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto", FA.counted, None, lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
+    }
+    for b, bn in SH.SH_BOOKS.items():
+        out["sharp" + b] = (f"⑧ เจ้าคมนำตลาด · {bn}", "api_sharp", (lambda f, b=b: SH.counted(f) and str(f.get("book")) == b),
+                            SH.line_sharp, lambda f: "เจ้าคมขยับก่อน ตลาดยังไม่ตาม")
+    return out
+
+
+COMPACT = {"news_news": "⑩ ราคาขยับ + มีข่าวหนุน", "news_none": "⑩ ราคาขยับ + ไม่มีข่าว", "dir": "⑪ AI ทายทิศราคาปิด"}
+REC_MAIN, REC_VERD = "ระบบหลัก · วิเคราะห์จาก API", "📌 บทสรุป"
+DEFAULT_SEL = ["scan", "flow", "trend", "fh"]
+
+
+def options(history=None):
+    """ระบบทั้งหมดที่เลือกได้ -> {key: ชื่อ} (ระบบไม้จาก API · ⑩ ⑪ · ระบบวิเคราะห์ในบทสรุปทุกตัวที่เคยมีไม้)"""
+    out = {k: v[0] for k, v in _flag_sys().items()}
+    out.update(COMPACT)
+    out["r:" + REC_VERD] = REC_VERD
+    out["r:" + REC_MAIN] = REC_MAIN
     try:
-        if sys_ == "fh":
-            b = FA.bet(f)
-        else:
-            b = AR.bet(f, {"scan": AR.line_scan, "flow": FL.line_flow, "trend": TR.line_of}[sys_](f))
+        import gate as G
+        for nm in list(G.systems(history or [])) + list(G.SKIP_SRC):   # + กฎกรอบ CLV 🟩/🟨/🧭 และ AI วิเคราะห์ (แถวของตัวเองใน 🏁)
+            out.setdefault("r:" + nm, nm)
     except Exception:  # noqa
-        b = None
-    if not b:
-        return None, None
-    hv, p = b
-    r = sum(hv) / len(hv)
-    return ("W" if r > 0 else "D" if r == 0 else "L"), round(p, 3)
+        pass
+    return out
 
 
-def _counted(sys_, f):
-    SC, FL, TR, FA = _mods()
-    return {"scan": SC.counted, "flow": FL.counted, "trend": TR.counted, "fh": FA.counted}[sys_](f)
+def sel_of(state):
+    v = (state or {}).get("weekly_sel")
+    return list(v) if v else list(DEFAULT_SEL)
 
 
-def _rule(sys_, f):
-    SC, FL, TR, FA = _mods()
-    if sys_ == "flow":
-        return FL.RULE_TH.get(f.get("rule"), f.get("rule"))
-    if sys_ == "trend":
-        return TR.RULE_TH.get(f.get("rule"), f.get("rule"))
-    if sys_ == "scan":
-        return "ราคาหลุด ≥ 4% + เรตขยับทางเรา"
-    return "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"
-
-
-def _side(sys_, f):
-    if sys_ == "fh":
+def _side(kind, side, half=False):
+    if half:
         return "สูงครึ่งแรก"
-    if f.get("kind") == "hdp":
-        return "เจ้าบ้าน" if f.get("side") == "a" else "ทีมเยือน"
-    return "สูง" if f.get("side") == "a" else "ต่ำ"
+    if kind == "hdp":
+        return "เจ้าบ้าน" if side == "a" else "ทีมเยือน"
+    return "สูง" if side == "a" else "ต่ำ"
 
 
 def _wbucket(w):
@@ -131,42 +135,133 @@ def _wbucket(w):
     return "< 0.85" if w < 0.85 else "0.85-0.95" if w < 0.95 else "0.95-1.05" if w < 1.05 else "≥ 1.05"
 
 
-def _row(sys_, f):
+def _res(hv, w):
+    r = sum(hv) / len(hv)
+    return ("W" if r > 0 else "D" if r == 0 else "L"), round(q.profit(hv, w), 3)
+
+
+def _flag_row(key, f, spec):
+    import apiresult as AR
+    import fhauto as FA
+    _, _, _, line_fn, rule_fn = spec
     cl = f.get("close") or {}
-    res, pf = _outcome(sys_, f)
     op = f.get("open") or [None]
+    res = pf = None
+    if isinstance(f.get("res"), list):
+        try:
+            b = FA.bet(f) if line_fn is None else AR.bet(f, line_fn(f))
+        except Exception:  # noqa
+            b = None
+        if b:
+            res, pf = ("W" if sum(b[0]) / len(b[0]) > 0 else "D" if sum(b[0]) == 0 else "L"), round(b[1], 3)
+    half = line_fn is None
     r = {"ko": str(f.get("ko"))[5:16], "match": f.get("name"), "league": f.get("league"),
-         "market": "ครึ่งแรก สูง/ต่ำ" if sys_ == "fh" else ("แฮนดิแคป" if f.get("kind") == "hdp" else "สูง/ต่ำ"),
-         "bet": _side(sys_, f), "line_home_view": f.get("line"), "open_line": op[0] if op else None, "water": f.get("w"),
-         "rule": _rule(sys_, f), "score": f.get("res") if isinstance(f.get("res"), list) else f.get("res"),
-         "result": res, "profit": pf}
-    if sys_ != "fh":
+         "market": "ครึ่งแรก สูง/ต่ำ" if half else ("แฮนดิแคป" if f.get("kind") == "hdp" else "สูง/ต่ำ"),
+         "bet": _side(f.get("kind"), f.get("side"), half), "line_home_view": f.get("line"),
+         "open_line": op[0] if isinstance(op, list) and op else None, "water": f.get("w"), "rule": rule_fn(f),
+         "score": f.get("res"), "result": res, "profit": pf, "ft": f.get("ft") if half else None}
+    if not half:
         r["clv"] = cl.get("clv")
         r["close_line"] = cl.get("line")
         r["close_moved"] = {"for": "ตามเรา", "against": "สวนเรา"}.get(cl.get("dir"), cl.get("dir"))
         if not cl:
             r["close_note"] = "ไม่มีราคาปิด"
-    if sys_ == "scan":
-        r["edge_vs_fair"] = f.get("ev")
-    if sys_ == "trend":
-        r["steps"] = f.get("steps")
+    for k_, n_ in (("ev", "edge_vs_fair"), ("steps", "steps"), ("lead", "minutes_before_ko")):
+        if f.get(k_) is not None:
+            r[n_] = f[k_]
+    if f.get("w_open") is not None:
         r["water_open_now"] = [f.get("w_open"), f.get("w_now")]
-    if sys_ == "flow":
-        r["water_open_now"] = [f.get("w_open"), f.get("w_now")]
-    if sys_ == "fh":
-        r["open_over_under_water"] = op[1:3] if len(op) >= 3 else None
+    if half:
+        r["open_over_under_water"] = op[1:3] if isinstance(op, list) and len(op) >= 3 else None
         r["close_over_under_water"] = [f.get("w"), f.get("wu")]
-        r["ft"] = f.get("ft")
     return {k: v for k, v in r.items() if v is not None}
+
+
+def _rows_flag(key, spec, state, wk, end):
+    _, skey, counted, _, _ = spec
+    fl = [f for f in (state.get(skey) or []) if counted(f) and wk <= str(f.get("ko", ""))[:10] <= end]
+    fl.sort(key=lambda f: f.get("ko", ""))
+    return [_flag_row(key, f, spec) for f in fl]
+
+
+def _rows_compact(key, state, wk, end):
+    out = []
+    if key == "dir":
+        for x in state.get("ai_dir_done") or []:
+            ko = str(x[5] or "")
+            if not (wk <= ko[:10] <= end):
+                continue
+            kind = str(x[0]).split("|")[-1]
+            out.append({k: v for k, v in {"ko": ko[5:16], "match": x[6] if len(x) > 6 else None,
+                                          "market": "แฮนดิแคป" if kind == "hdp" else "สูง/ต่ำ", "bet": x[1], "clv": x[2],
+                                          "direction_hit": x[4]}.items() if v is not None})
+    else:
+        lab = key.split("_", 1)[1]
+        for x in state.get("ai_news_done") or []:
+            seen = str(x[3] if len(x) > 3 else "")
+            if x[1] != lab or not (wk <= seen[:10] <= end):
+                continue
+            out.append({"seen": seen[5:16], "unit": str(x[0]), "label": x[1], "clv": x[2]})
+    return out
+
+
+def _rows_rec(names, history, wk, end):
+    """ระบบวิเคราะห์จากระเบียน (src=api, เตะในสัปดาห์) -> {ชื่อ: [แถว]} · CLV ราคาดีสุด (gate.clv_best) + ผลที่ราคาดีสุด"""
+    import blend as B
+    import gate as G
+    import rank
+    import verdict as V
+    out = {n: [] for n in names}
+    for r in history:
+        if r.get("src") != "api" or r.get("status") not in ("pending", "settled"):
+            continue
+        ko = rank.kickoff(r)
+        if not ko or not (wk <= ko.strftime("%Y-%m-%d") <= end):
+            continue
+        try:
+            d = V.decide(r)
+        except Exception:  # noqa
+            continue
+        picks = {}
+        if d.get("act") == "bet" and d.get("m"):
+            picks[REC_VERD] = d["m"]
+        pk = r.get("pick") or {}
+        if not pk.get("skip") and pk.get("market"):
+            picks[REC_MAIN] = pk["market"]
+        for s in d.get("sources") or []:
+            if s.get("name") and s.get("m"):
+                picks.setdefault(s["name"], s["m"])
+        fe = r.get("features") or {}
+        for nm in names:
+            m = picks.get(nm)
+            if not m:
+                continue
+            row = {"ko": ko.strftime("%m-%d %H:%M"), "match": f'{fe.get("home", "")} v {fe.get("away", "")}',
+                   "league": fe.get("league") or "", "market": str(m), "clv": G.clv_best(r, m)}
+            if r.get("status") == "settled" and r.get("score"):
+                try:
+                    it = B._item_best(r, m, q.settle_all(r, *r["score"]))
+                except Exception:  # noqa
+                    it = None
+                if it:
+                    row["water"] = it[1]
+                    row["result"], row["profit"] = _res(it[0], it[1])
+                row["score"] = r.get("score")
+            out[nm].append({k: v for k, v in row.items() if v is not None})
+    return out
 
 
 def _agg(rows):
     done = [r for r in rows if r.get("result")]
     clv = [r["clv"] for r in rows if r.get("clv") is not None]
-    return {"bets": len(rows), "settled": len(done), "W": sum(r["result"] == "W" for r in done),
-            "D": sum(r["result"] == "D" for r in done), "L": sum(r["result"] == "L" for r in done),
-            "profit": round(sum(r["profit"] for r in done), 2), "roi": round(sum(r["profit"] for r in done) / len(done), 4) if done else None,
-            "clv": _calc(clv), "no_result": len(rows) - len(done)}
+    out = {"bets": len(rows), "settled": len(done), "W": sum(r["result"] == "W" for r in done),
+           "D": sum(r["result"] == "D" for r in done), "L": sum(r["result"] == "L" for r in done),
+           "profit": round(sum(r["profit"] for r in done), 2), "roi": round(sum(r["profit"] for r in done) / len(done), 4) if done else None,
+           "clv": _calc(clv), "no_result": len(rows) - len(done)}
+    hits = [r["direction_hit"] for r in rows if r.get("direction_hit") is not None]
+    if hits:
+        out["direction_hit"] = [sum(1 for h in hits if h), len(hits)]
+    return out
 
 
 def _split(rows, key):
@@ -176,47 +271,61 @@ def _split(rows, key):
     return {k: _agg(v) for k, v in sorted(g.items(), key=lambda x: -len(x[1]))}
 
 
-def _cum(sys_, state):
-    """สถิติสะสมตามเกณฑ์ที่ลงทะเบียนไว้ (ไว้ให้ AI รู้ว่าระบบอยู่ตรงไหนของการทดสอบ)"""
-    SC, FL, TR, FA = _mods()
+def _splits(rows):
+    sp = {"by_market": _split(rows, lambda r: r.get("market") or "-")}
+    if any("rule" in r for r in rows):
+        sp["by_rule"] = _split(rows, lambda r: r.get("rule") or "-")
+    if any("water" in r for r in rows):
+        sp["by_water"] = _split(rows, lambda r: _wbucket(r.get("water")))
+    if any(r.get("league") for r in rows):
+        sp["by_league_top"] = dict(list(_split(rows, lambda r: r.get("league") or "-").items())[:6])
+    if any(len(r.get("ko", "")) >= 8 for r in rows):
+        sp["by_kickoff_hour"] = _split(rows, lambda r: (r["ko"][6:8] + ":00") if len(r.get("ko", "")) >= 8 else "-")
+    if any("close_moved" in r or "close_note" in r for r in rows):
+        sp["by_close_move"] = _split(rows, lambda r: r.get("close_moved") or r.get("close_note") or "-")
+    cr = [r for r in rows if r.get("result") and r.get("clv") is not None]
+    if cr:
+        sp["clv_sign_x_result"] = _split(cr, lambda r: ("CLV+" if r["clv"] > 0 else "CLV-") + " / " + r["result"])
+    if any("steps" in r for r in rows):
+        sp["by_steps"] = _split(rows, lambda r: "1 ช่วง" if (r.get("steps") or 1) <= 1 else "≥ 2 ช่วง")
+    return sp
+
+
+def _gate_rows(history, state):
+    """สถานะการทดสอบสะสมของทุกระบบในตาราง 🏁 (ชื่อ -> สถานะ/ไม้/CLV/z)"""
     try:
-        if sys_ == "scan":
-            s = SC.stats(state.get("api_scan") or [])
-            return {"verdict": s.get("verdict"), "n": s.get("n"), "mean_clv": s.get("mean"), "z": s.get("z")}
-        if sys_ == "flow":
-            s = FL.stats(state.get("api_flow") or [])
-            return {k: {"verdict": s[k].get("verdict"), "n": s[k].get("n"), "mean_clv": s[k].get("mean"), "z": s[k].get("z")}
-                    for k in ("hdp", "ou") if k in s}
-        if sys_ == "trend":
-            s = TR.stats(state.get("api_trend") or [])
-            return {k: {"verdict": s[k]["verdict"], "n": s[k]["n"], "mean_clv": s[k]["mean"], "z": None if s[k]["z"] is None else round(s[k]["z"], 2)}
-                    for k in ("hdp", "ou")}
-        s = FA.stats(state.get("fh_auto") or [])
-        return {"verdict": s["verdict"], "n": s["n"], "profit": round(s["profit"], 2), "z": s["z"]}
-    except Exception as e:  # noqa
-        return {"err": f"{type(e).__name__}"}
+        import gate as G
+        return {x["name"]: {"status": x["status"], "n": x["n"], "need": x["need"],
+                            "mean_clv": None if x["mean"] is None else round(x["mean"], 4),
+                            "z": None if x["z"] is None else round(x["z"], 2)} for x in G.table(q.stat_history(history, state), state)}
+    except Exception:  # noqa
+        return {}
 
 
-def facts(state, wk, now=None):
+def facts(state, wk, now=None, sel=None, history=None):
     now = now or _now()
     end = week_end(wk)
+    sel = list(sel or sel_of(state))
+    opts = options(history)
+    fs = _flag_sys()
+    rec_names = [k[2:] for k in sel if k.startswith("r:")]
+    rec_rows = _rows_rec(rec_names, history or [], wk, end) if rec_names else {}
+    cap = max(40, 1500 // max(1, len(sel)))
+    gate_rows = _gate_rows(history or [], state)
     out = {"week": f"{wk} ถึง {end}", "made": now.strftime("%Y-%m-%d %H:%M"), "systems": {}}
-    for sys_, name, key in SYS:
-        fl = [f for f in (state.get(key) or []) if _counted(sys_, f) and wk <= str(f.get("ko", ""))[:10] <= end]
-        fl.sort(key=lambda f: f.get("ko", ""))
-        rows = [_row(sys_, f) for f in fl]
-        sp = {"by_market": _split(rows, lambda r: r["market"]), "by_rule": _split(rows, lambda r: r["rule"]),
-              "by_water": _split(rows, lambda r: _wbucket(r.get("water"))),
-              "by_league_top": dict(list(_split(rows, lambda r: r.get("league") or "-").items())[:6]),
-              "by_kickoff_hour": _split(rows, lambda r: (r["ko"][6:8] + ":00") if len(r["ko"]) >= 8 else "-")}
-        if sys_ != "fh":
-            sp["by_close_move"] = _split(rows, lambda r: r.get("close_moved") or r.get("close_note") or "-")
-            sp["clv_sign_x_result"] = _split([r for r in rows if r.get("result") and r.get("clv") is not None],
-                                             lambda r: ("CLV+" if r["clv"] > 0 else "CLV-") + " / " + r["result"])
-        if sys_ == "trend":
-            sp["by_steps"] = _split(rows, lambda r: "1 ช่วง" if (r.get("steps") or 1) <= 1 else "≥ 2 ช่วง")
-        out["systems"][name] = {"total": _agg(rows), "splits": sp, "cumulative_test": _cum(sys_, state),
-                                "rows": rows[:WK_ROWS_MAX], "rows_cut": max(0, len(rows) - WK_ROWS_MAX)}
+    for k in sel:
+        name = opts.get(k) or (k[2:] if k.startswith("r:") else k)
+        if k in fs:
+            rows = _rows_flag(k, fs[k], state, wk, end)
+        elif k in COMPACT:
+            rows = _rows_compact(k, state, wk, end)
+        elif k.startswith("r:"):
+            rows = rec_rows.get(k[2:], [])
+        else:
+            continue
+        cum = next((v for g, v in gate_rows.items() if g == name or g.startswith(name)), None)
+        out["systems"][name] = {"total": _agg(rows), "splits": _splits(rows), "cumulative_test": cum,
+                                "rows": rows[:cap], "rows_cut": max(0, len(rows) - cap)}
     try:
         import gate as G
         out["paper"] = not ((G.STATE or {}).get("passed"))
@@ -227,13 +336,16 @@ def facts(state, wk, now=None):
 
 # ----------------------------------------------------------------------------- ข้อความ
 PROMPT = """คุณคือนักวิเคราะห์ราคาฟุตบอลของแอปนี้ (เน้นราคาและ CLV ไม่ใช่อัตราชนะ)
-ทบทวนไม้ของสัปดาห์ {week} ของ 4 ระบบ: ④ ราคาหลุด, ⑦ ทฤษฎีราคาไหล, ⑬ ราคาไหลต่อเนื่อง, ⑫ สูงครึ่งแรกอัตโนมัติ
+ทบทวนไม้ของสัปดาห์ {week} ของ {k} ระบบที่เจ้าของเลือก: {names}
 จากข้อมูล JSON ด้านล่างเท่านั้น (ไม่มีการค้นเว็บ)
 
 ความหมายข้อมูล:
 - clv = ราคาที่ได้เทียบราคายุติธรรมตอนปิด (0.012 = +1.2%) · บวก = ได้ราคาดีกว่าตลาดตอนปิด = การตัดสินใจดี ไม่ว่าผลจะแพ้หรือชนะ
 - result W/D/L และ profit (หน่วย) = ผลสกอร์จริง ซึ่งมีดวงปนอยู่มาก · line_home_view = เรตมุมเจ้าบ้าน (ลบ = เจ้าบ้านต่อ)
 - close_moved ตามเรา/สวนเรา = เรตปิดขยับไปทางฝั่งที่แทงหรือไม่ · ⑫ ไม่มี CLV เพราะแทงที่ราคาปิดอยู่แล้ว วัดด้วยกำไรอย่างเดียว
+- ⑪ direction_hit = AI ทายทิศราคาปิดถูกไหม · ⑩ label = มีข่าวหนุน/ไม่มีข่าว (หน่วย = คู่+ตลาด+ฝั่ง) ไม่มีผลสกอร์
+- ระบบวิเคราะห์จากระเบียน (บทสรุป/ระบบหลัก/แหล่งในบทสรุป/กฎกรอบ CLV): clv = CLV ที่ราคาดีสุด, profit = ที่ราคาดีสุด, market = ตลาด/ฝั่งที่ระบบเลือก
+- rows_cut = จำนวนไม้ที่ตัดออกจากรายการ (ยังอยู่ใน total/splits)
 - cumulative_test = สถานะการทดสอบสะสมตามเกณฑ์ที่ลงทะเบียนไว้ล่วงหน้า · splits = ตัวเลขที่แอปแยกกลุ่มให้แล้ว
 
 สิ่งที่ต้องทำ:
@@ -249,8 +361,8 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - ห้ามแนะนำให้เปลี่ยนกฎหรือเกณฑ์ผ่านของระบบที่กำลังทดสอบ · ห้ามแนะนำให้แทงคู่ไหน
 - ถ้า paper เป็น true ให้เตือนสั้น ๆ ว่ายังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ
 - ระบบที่ไม่มีไม้ในสัปดาห์นี้ ให้เขียนบรรทัดเดียวว่าไม่มีไม้
-- ภาษาไทย ไม่เกิน 700 คำ ข้อความธรรมดา ใช้หัวข้อ:
-  📊 ภาพรวมสัปดาห์ / 🔎 ④ / 🌊 ⑦ / 🌊 ⑬ / 🤖 ⑫ / 🧪 สมมติฐานที่ควรทดสอบ / ⚠️ ข้อควรระวัง
+- ภาษาไทย ไม่เกิน {words} คำ ข้อความธรรมดา ใช้หัวข้อ:
+  📊 ภาพรวมสัปดาห์ / หัวข้อละระบบตามชื่อในข้อมูล / 🧪 สมมติฐานที่ควรทดสอบ / ⚠️ ข้อควรระวัง
 
 ข้อมูล:
 {data}
@@ -269,39 +381,47 @@ def plain(f):
         if not t["bets"]:
             L.append(f"{name}: ไม่มีไม้")
             continue
-        line = (f'{name}: {t["bets"]} ไม้ · จบ {t["settled"]} (ได้ {t["W"]} เสมอ {t["D"]} เสีย {t["L"]}) · กำไร {t["profit"]:+.2f} หน่วย'
-                + (f' (ROI {t["roi"]:+.1%})' if t["roi"] is not None else ""))
+        line = f'{name}: {t["bets"]} ไม้' + (f' · จบ {t["settled"]} (ได้ {t["W"]} เสมอ {t["D"]} เสีย {t["L"]}) · กำไร {t["profit"]:+.2f} หน่วย'
+                                             + (f' (ROI {t["roi"]:+.1%})' if t["roi"] is not None else "") if t["settled"] else "")
+        if t.get("direction_hit"):
+            line += f' · ทายทิศถูก {t["direction_hit"][0]}/{t["direction_hit"][1]}'
         if t["clv"]["n"]:
             line += f' · CLV {_pct(t["clv"]["mean"])} ({t["clv"]["n"]} ไม้' + (f', z {t["clv"]["z"]:+.1f}' if t["clv"]["z"] is not None else "") + ")"
         L.append(line)
-        for k, v in s["splits"]["by_rule"].items():
+        for k, v in (s["splits"].get("by_rule") or {}).items():
             L.append(f'   · {k}: {v["bets"]} ไม้ กำไร {v["profit"]:+.2f}' + (f' CLV {_pct(v["clv"]["mean"])}' if v["clv"]["n"] else ""))
     L.append("🧻 ยังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ" if f.get("paper") else "")
     return "\n".join(x for x in L if x)
+
+
+def _prompt(f):
+    names = list(f["systems"])
+    return PROMPT.format(week=f["week"], k=len(names), names=", ".join(names), words=min(1500, 400 + 120 * len(names)),
+                         data=json.dumps(f, ensure_ascii=False))
 
 
 def gemini_text(f, opts):
     import askai as A
     model = opts.get("model_ai") or A.MODEL_AI
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
-                        {"contents": [{"role": "user", "parts": [{"text": PROMPT.format(week=f["week"], data=json.dumps(f, ensure_ascii=False))}]}],
+                        {"contents": [{"role": "user", "parts": [{"text": _prompt(f)}]}],
                          "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.2}}, tries=2)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(pt.get("text", "") for pt in (cand.get("content") or {}).get("parts", []) if not pt.get("thought")).strip()
     return (text[:WK_TEXT_MAX] if text else None), model
 
 
-def make(state, wk, opts, now=None, force_plain=False):
-    """-> {"at", "ai", "model", "text", "plain", "partial", "n"}"""
+def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
+    """-> {"at", "ai", "model", "text", "plain", "partial", "n", "sys"}"""
     now = now or _now()
-    f = facts(state, wk, now)
+    f = facts(state, wk, now, sel, history)
     txt, ai, model = None, False, None
     n = sum(s["total"]["bets"] for s in f["systems"].values())
     if n and not force_plain and (opts or {}).get("api_key"):
         txt, model = gemini_text(f, opts)
         ai = bool(txt)
     return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX],
-            "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n}
+            "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n, "sys": list(f["systems"])}
 
 
 def due_week(now):
@@ -317,7 +437,7 @@ def _telegram(wk, it):
         if not TB.ready():
             return
         body = it.get("text") or it.get("plain") or ""
-        head = f"🗓️ AI ทบทวนรายสัปดาห์ ④ ⑦ ⑬ ⑫ · {wk} ถึง {week_end(wk)}\n\n"
+        head = f"🗓️ AI ทบทวนรายสัปดาห์ · {wk} ถึง {week_end(wk)}\n" + (" · ".join(it.get("sys") or []) + "\n\n")
         msg = head + body
         for i in range(0, len(msg), 3900):
             TB.send(msg[i:i + 3900])
@@ -346,12 +466,13 @@ def step(data_dir, opts, now=None):
     tries = d["tries"].get(wk, 0) + 1
     it = None
     try:
-        it = make(st.state, wk, opts, now, force_plain=tries > WK_TRIES)
+        hist = st.history
+        it = make(st.state, wk, opts, now, force_plain=tries > WK_TRIES, history=hist)
         if it["n"] and not it["ai"] and tries <= WK_TRIES:
             it = None                                   # Gemini ไม่ตอบ -> ลองใหม่รอบหน้า
     except Exception:  # noqa
         if tries >= WK_TRIES:
-            it = make(st.state, wk, None, now, force_plain=True)
+            it = make(st.state, wk, None, now, force_plain=True, history=st.history)
     with _LOCK:
         dd = load(data_dir)
         dd["tries"][wk] = tries
