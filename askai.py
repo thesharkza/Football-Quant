@@ -331,6 +331,14 @@ def _sec_systems(history, state=None):
                    + (f' CLV {r["mean"] * 100:+.2f}%' if r["mean"] is not None else "") + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑬ ราคาไหลต่อเนื่อง (22 ธ.ค. 2026)
+        import apitrend as TR
+        r = TR.stats((state or {}).get("api_trend") or [])
+        out.append("⑬ ราคาไหลต่อเนื่อง ≥ 1 ช่วง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด → แทงฝั่งนั้น: " + " · ".join(
+            f'{nm} {r[k]["n"]}/{TR.TR_NEED} ไม้' + (f' CLV {r[k]["mean"] * 100:+.2f}%' if r[k]["mean"] is not None else "")
+            for k, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ"))) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2 ต่อตลาด")
+    except Exception:  # noqa
+        pass
     try:                                                   # ⑫ สูงครึ่งแรกอัตโนมัติ (21 ธ.ค. 2026)
         import fhauto as FA
         r = FA.stats((state or {}).get("fh_auto") or [])

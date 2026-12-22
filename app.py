@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -940,6 +940,8 @@ def api_compare_section(store_):
     import apivalue as VL
     r_vl = VL.stats(store_.state.get("api_value") or [])
     r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
+    import apitrend as TR
+    r_tr = TR.stats(store_.state.get("api_trend") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
     refresh_button(store_, "ps")
@@ -956,7 +958,8 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
         {"การทดสอบ": "⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_v3["verdict"]},
         {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
-        {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)},
+        {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]), hide_index=True, use_container_width=True)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
@@ -1050,6 +1053,7 @@ def api_compare_section(store_):
                                        for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
+    api_trend_section(r_tr, store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
     api_value_section(r_v3, "Bet365", "⑨b")
@@ -1431,6 +1435,64 @@ def api_flow_section(r_fl, state=None):
                 st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
             st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], FL.line_flow)))
         api_flow_all(state)
+
+
+def api_trend_section(r_tr, state):
+    """⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด (apitrend · 22 ธ.ค. 2026 เจ้าของขอ)"""
+    import apitrend as TR
+    import apiodds as AO
+    import apiresult as AR
+    import pandas as pd
+    with st.expander(f"⑬ ราคาไหลต่อเนื่อง · {r_tr['verdict']}"):
+        st.caption(f"กฎของคุณ (22 ธ.ค. 2026 · เขียนไว้ก่อนเริ่มนับ) ทุกคู่ใน API · นับไม้ที่ตัดสินตั้งแต่ {TR.TR_FROM} · ตัดสินที่รอบดึงราคา "
+                   f"{TR.TR_DEC[0]}–{TR.TR_DEC[1]} นาทีก่อนเตะ: เรตไหลต่อเนื่องจากเรตเปิด ≥ {TR.TR_STEP} ช่วง (0.25) ไม่เคยถอยกลับ "
+                   "และน้ำตอนนี้ของฝั่งที่ราคาไหลไปต่ำกว่าน้ำเปิดของฝั่งนั้น → แฮนดิแคปไหลลง = ทีมรอง · ไหลขึ้น = ทีมต่อ · "
+                   "สูง/ต่ำไหลลง = ต่ำ · ไหลขึ้น = สูง · เจ้าน้อยกว่า "
+                   f"{TR.TR_MIN_BOOKS} → ข้าม · แทงราคาดีที่สุดในเรตนั้น วัดกับราคายุติธรรมตอนปิด (≤ {TR.TR_CLOSE_MAX} นาทีก่อนเตะ) "
+                   f"· ตัดสินแยกแต่ละตลาดเมื่อครบ {TR.TR_NEED} ไม้ที่ราคาปิดเรตเดิม: CLV ≥ {TR.TR_CLV:+.0%} และ z ≥ {TR.TR_Z:g}")
+        f_ = lambda x: "—" if x is None else f"{x:+.2%}"
+        for kind, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ")):
+            r = r_tr[kind]
+            st.markdown(f"**{nm}** · {r['verdict']}")
+            st.dataframe(_crit_df(r["crit"]), hide_index=True, use_container_width=True)
+            st.caption("แยกตามกฎ (ดูประกอบ): " + " · ".join(f"{TR.RULE_TH[k]} {v[0]} ไม้ CLV {f_(v[1])}" for k, v in r["by_rule"].items())
+                       + (" · แยกตามจำนวนช่วง: " + " · ".join(f"{k} {v[0]} ไม้ CLV {f_(v[1])}" for k, v in r["by_step"].items()) if r["by_step"] else ""))
+            fo, ag = r["moved"]
+            if fo or ag:
+                st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
+            st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], TR.line_of)))
+        try:
+            tr = AO.load(DATA_DIR).get("trend") or {}
+        except Exception:  # noqa
+            tr = {}
+        sk = TR.skip_counts(tr)
+        if sk:
+            st.caption("ข้ามช่วง 2 วันล่าสุด: " + " · ".join(f"{TR.SKIP_TH.get(k, k)} {n}" for k, n in sorted(sk.items(), key=lambda x: -x[1])))
+        sd = dict(state.get("api_trend_skip") or {})
+        if sd:
+            st.caption("รายวัน (ไม้ที่แทง / ข้าม): " + " · ".join(
+                f'{d[5:]}: ' + " / ".join(f'{"HDP" if kd == "hdp" else "O/U"} แทง {c.get("bet", 0)} ข้าม {sum(v for k, v in c.items() if k != "bet")}'
+                                          for kd, c in sorted(v.items())) for d, v in sorted(sd.items())[-7:]))
+        rows = TR.all_flags(state, tr)[:200]
+        if rows:
+            def _ln(f):
+                return _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}"
+
+            def _cl(f):
+                c = f.get("close")
+                if not c:
+                    return "ไม่มีราคาปิด" if f.get("close_final") or f.get("noclose") else "รอปิด"
+                return f"{c['clv']:+.1%}" if c.get("clv") is not None else ("เรตขยับเข้าข้าง" if c.get("dir") == "for" else "เรตขยับสวน")
+            st.dataframe(pd.DataFrame([{
+                "เตะ": (f.get("ko") or "")[5:], "คู่": f.get("name"), "ลีก": f.get("league"),
+                "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ", "กฎ": TR.RULE_TH.get(f.get("rule"), f.get("rule")),
+                "ฝั่ง": TR.SIDE_TH.get((f["kind"], f["side"])), "ช่วง": f.get("steps"), "เรต": _ln(f), "น้ำที่แทง": f"{f['w']:.2f}",
+                "เจ้า": AO.book_label(f.get("book")) if f.get("book") is not None else "",
+                "น้ำเปิด → ตอนนี้": f'{(f.get("w_open") or 0):.2f} → {(f.get("w_now") or 0):.2f}',
+                "CLV": _cl(f), "ผลจริง": AR.cell(f, TR.line_of), "นับ": "✅" if TR.counted(f) else "—"} for f in rows]),
+                hide_index=True, use_container_width=True)
+        else:
+            st.caption("ยังไม่มีไม้ (ระบบตัดสินที่รอบดึงราคา 30–90 นาทีก่อนเตะ)")
 
 
 def api_flow_all(state):
