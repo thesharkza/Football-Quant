@@ -2176,7 +2176,7 @@ def gate_section(store_):
             gf_acc_view(stat_hist(store_))
         except Exception as e_:  # noqa
             st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
-    with st.expander("🔬 AI วิเคราะห์ระบบที่เลือก (เลือกกี่ระบบก็ได้ · ส่ง Telegram/อีเมล)"):
+    with st.expander("🔬 AI วิเคราะห์ระบบที่เลือก (เลือกกี่ระบบก็ได้ · ส่งเข้า Telegram)"):
         try:
             ai_report_view(store_)
         except Exception as e_:  # noqa
@@ -2221,14 +2221,9 @@ def ai_report_view(store_):
             c1, c2 = st.columns(2)
             a_ = c1.date_input("ตั้งแต่", today - timedelta(days=6), key="rp_a")
             b_ = c2.date_input("ถึง", today, key="rp_b")
-        c1, c2 = st.columns(2)
-        tg_ = c1.checkbox("ส่งเข้า Telegram", value=TB.ready(), disabled=not TB.ready(), key="rp_tg",
+        tg_ = st.checkbox("ส่งผลเข้า Telegram", value=TB.ready(), disabled=not TB.ready(), key="rp_tg",
                           help=None if TB.ready() else "ยังไม่ได้ตั้งค่าบอท (ตั้งค่าขั้นสูง)")
-        ml_ = c2.checkbox("ส่งอีเมล", value=WK.mail_ready(), disabled=not WK.mail_ready(), key="rp_ml",
-                          help=None if WK.mail_ready() else "ใส่ SMTP_USER และ SMTP_PASSWORD (App Password ของ Gmail) ใน Streamlit Secrets ก่อน")
-        if not WK.mail_ready():
-            st.caption("📧 อีเมลยังไม่พร้อม: ใส่ `SMTP_USER` (อีเมล Gmail ผู้ส่ง), `SMTP_PASSWORD` (App Password 16 ตัว) "
-                       "และถ้าต้องการส่งไปที่อื่น `REPORT_EMAIL_TO` ใน Streamlit Secrets")
+        ml_ = WK.mail_ready() and st.checkbox("ส่งอีเมลด้วย", value=False, key="rp_ml")   # อีเมลแสดงเฉพาะเมื่อใส่ SMTP ใน Secrets
         if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_, use_container_width=True):
             store_.state["rp_sel"] = sel_
             with st.spinner(f"{model} กำลังวิเคราะห์..."):
@@ -2266,11 +2261,10 @@ def ai_report_view(store_):
     else:
         st.text(v.get("plain", ""))
     if IS_ADMIN:
-        c1, c2 = st.columns(2)
-        if c1.button("📨 ส่งผลนี้เข้า Telegram อีกครั้ง", key="rp_rtg", disabled=not TB.ready()):
+        if st.button("📨 ส่งผลนี้เข้า Telegram อีกครั้ง", key="rp_rtg", disabled=not TB.ready()):
             n_, err_ = WK.send_telegram(v)
             st.success(f"ส่งแล้ว {n_} แชท") if n_ else st.error(f"ส่งไม่สำเร็จ: {err_}")
-        if c2.button("📧 ส่งผลนี้ทางอีเมลอีกครั้ง", key="rp_rml", disabled=not WK.mail_ready()):
+        if WK.mail_ready() and st.button("📧 ส่งผลนี้ทางอีเมลอีกครั้ง", key="rp_rml"):
             ok_, err_ = WK.send_email(v)
             st.success("ส่งอีเมลแล้ว") if ok_ else st.error(f"ส่งไม่สำเร็จ: {err_}")
 
