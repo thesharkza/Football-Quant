@@ -1053,6 +1053,10 @@ def api_compare_section(store_):
                                        for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
+    try:
+        trend_now("ps")
+    except Exception as e_:  # noqa
+        st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
     api_trend_section(r_tr, store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
@@ -1435,6 +1439,35 @@ def api_flow_section(r_fl, state=None):
                 st.caption(f"เรตเปลี่ยนก่อนปิด: เข้าข้าง {fo} · สวน {ag} (ดูประกอบ)")
             st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์): " + AR.text(AR.summary(r["rows"], FL.line_flow)))
         api_flow_all(state)
+
+
+def trend_now(key):
+    """🌊 ⑬ คู่ที่เข้าเกณฑ์ตอนนี้ (ยังไม่เตะ · ใกล้เตะก่อน) · 22 ธ.ค. 2026 เจ้าของขอให้เห็นโดยไม่ต้องเปิดกล่อง"""
+    import apitrend as TR
+    import apiodds as AO
+    import pandas as pd
+    t = AO._fmt(AO._now())
+    try:
+        tr = AO.load(DATA_DIR).get("trend") or {}
+    except Exception:  # noqa
+        tr = {}
+    fs = _by_ko([f for f in (tr.get("flags") or {}).values() if f.get("ko", "") > t])
+    st.markdown(f"#### 🌊 ⑬ ราคาไหลต่อเนื่อง · คู่ที่เข้าเกณฑ์ตอนนี้ ({len(fs)})")
+    st.caption(f"เรตไหลจากเรตเปิด ≥ {TR.TR_STEP} ช่วงไม่เคยถอยกลับ + น้ำฝั่งที่ไหลไปต่ำกว่าน้ำเปิด → แทงฝั่งนั้น · ตัดสินตอน "
+               f"{TR.TR_DEC[0]}–{TR.TR_DEC[1]} นาทีก่อนเตะ (ก่อนหน้านั้นยังไม่ขึ้น) · ข้อมูลช้า 2 นาที ตรวจน้ำจริงก่อนทุกครั้ง "
+               "· ไม้กระดาษจนกว่า ⑬ จะผ่านเกณฑ์ · ผลและคู่ที่เตะแล้วอยู่ในกล่อง ⑬ แท็บราคา")
+    if not fs:
+        st.caption("ยังไม่มีคู่ที่เข้าเกณฑ์ตอนนี้")
+        return
+    st.dataframe(pd.DataFrame([{
+        "เตะ": f["ko"][11:] if f["ko"][:10] == t[:10] else f["ko"][5:], "คู่": f.get("name"), "ลีก": f.get("league"),
+        "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ", "แทง": TR.SIDE_TH.get((f["kind"], f["side"])),
+        "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
+        "น้ำดีสุด": f"{f['w']:.2f}", "เจ้า": AO.book_label(f.get("book")) if f.get("book") is not None else "",
+        "เรตเปิด": (_hdp_txt(f["open"][0] if f["side"] == "a" else -f["open"][0]) if f["kind"] == "hdp" else f"{f['open'][0]:g}") if f.get("open") else "",
+        "ไหล (ช่วง)": f.get("steps"), "น้ำเปิด → ตอนนี้": f'{(f.get("w_open") or 0):.2f} → {(f.get("w_now") or 0):.2f}',
+        "กฎ": TR.RULE_TH.get(f.get("rule"), f.get("rule")), "นับ": "✅" if TR.counted(f) else "—"} for f in fs]),
+        hide_index=True, use_container_width=True)
 
 
 def api_trend_section(r_tr, state):
@@ -2230,6 +2263,10 @@ with tab1:
                 value_panel(page_store())
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
                 st.warning(f"ส่วนราคาดีกว่าเจ้าคมมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+            try:
+                trend_now("an")
+            except Exception as e_:  # noqa
+                st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
             _lg = st.toggle("แสดงระบบวิเคราะห์เดิม (ส่งรูป · ⚡ วิเคราะห์จาก API)", value=legacy_on(), key="legacy_ui_t",
                             help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 (ระบบหลักไม่ผ่านเกณฑ์) · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
                                  "ซ่อนอยู่ = หยุดวิเคราะห์คิวอัตโนมัติ (คิวยังอยู่)")
