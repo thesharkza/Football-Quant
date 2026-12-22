@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 31                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 32                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -313,6 +313,17 @@ def cycle(data_dir, key, now=None):
                     break
     except Exception:  # noqa
         pass
+    try:                                               # ⑬ ราคาไหลต่อเนื่อง: เหมือน ⑦ (ดึงครั้งเดียวก่อนเตะ ถ้ายังไม่มีรอบในช่วงปิด)
+        import apitrend as TR
+        if not scan_over() and not flow_close:
+            for k in TR.watch_kos(db.get("trend") or {}, now):
+                kt = _parse_t(k)
+                if kt and 0 < (kt - now).total_seconds() <= TR.TR_CLOSE_FETCH * 60 and (
+                        last is None or (kt - last).total_seconds() > TR.TR_CLOSE_MAX * 60):
+                    flow_close = True
+                    break
+    except Exception:  # noqa
+        pass
     try:                                               # ⑫ สูงครึ่งแรกอัตโนมัติ: คู่ที่รอบล่าสุดเข้าเงื่อนไข -> ดึงราคาปิดครั้งเดียวก่อนเตะ
         import fhauto as FA
         if not scan_over() and not flow_close:
@@ -390,6 +401,11 @@ def cycle(data_dir, key, now=None):
             FA.update(db.setdefault("fhauto", {}), snaps, sched, now)
         except Exception:  # noqa
             pass
+        try:                                           # ⑬ ราคาไหลต่อเนื่อง (apitrend · ไม่ใช้โควตาเพิ่ม)
+            import apitrend as TR
+            TR.update(db.setdefault("trend", {}), snaps, sched, now)
+        except Exception:  # noqa
+            pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
         import apiresult as AR
         if not scan_over():
@@ -398,7 +414,8 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("sharp") or {}).get("flags") or {}).values())
                     + list(((db.get("value") or {}).get("flags") or {}).values())
                     + list(((db.get("value365") or {}).get("flags") or {}).values())
-                    + list(((db.get("fhauto") or {}).get("flags") or {}).values()), key, now)
+                    + list(((db.get("fhauto") or {}).get("flags") or {}).values())
+                    + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now)
     except Exception:  # noqa
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
@@ -422,7 +439,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -591,6 +608,7 @@ def open_snapshot(db, now):
     import apimove as MV
     import apisharp as SH
     import apivalue as VL
+    import apitrend as TR
     t = _fmt(now)
     sc, mv, fw = db.get("scan") or {}, db.get("move") or {}, db.get("flow") or {}
     sh, vl, v3 = db.get("sharp") or {}, db.get("value") or {}, db.get("value365") or {}
@@ -606,6 +624,7 @@ def open_snapshot(db, now):
             "value_day": {d: n for d, n in (vl.get("day") or {}).items() if d[:10] >= t[:10]},
             "value365": {k: _strip(f) for k, f in (v3.get("flags") or {}).items() if f.get("ko", "") > t and VL.counted(f)},
             "value365_day": {d: n for d, n in (v3.get("day") or {}).items() if d[:10] >= t[:10]},
+            "trend": {k: _strip(f) for k, f in (((db.get("trend") or {}).get("flags")) or {}).items() if f.get("ko", "") > t and TR.counted(f)},
             "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t}}
 
 
@@ -625,7 +644,8 @@ def restore_open(state, db, now):
                                     ("sharp", "sharp", lambda f: f'{f["mid"]}|{f["kind"]}|{f["bid"]}', state.get("api_sharp") or []),
                                     ("value", "value", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value") or []),
                                     ("value365", "value365", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value365") or []),
-                                    ("fhauto", "fhauto", lambda f: f["mid"], state.get("fh_auto") or [])):
+                                    ("fhauto", "fhauto", lambda f: f["mid"], state.get("fh_auto") or []),
+                                    ("trend", "trend", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_trend") or [])):
         part = db.setdefault(kind, {})
         flags = part.setdefault("flags", {})
         for k, f in (op.get(tag) or {}).items():
@@ -638,7 +658,7 @@ def restore_open(state, db, now):
             except KeyError:
                 continue
             if k not in flags and f.get("res") is None and lim <= f.get("ko", "") <= t:
-                flags[k] = dict(f, **({"close_final": True} if kind in ("move", "flow", "sharp", "value", "value365") else {}))
+                flags[k] = dict(f, **({"close_final": True} if kind in ("move", "flow", "sharp", "value", "value365", "trend") else {}))
                 n += 1
         dd = part.setdefault("day", {})
         for d, c in (op.get(f"{tag}_day") or {}).items():
@@ -720,7 +740,8 @@ def cache_snapshot(db, now):
             "calls_by": {day: dict((db.get("calls_by") or {}).get(day) or {})},
             "move_prev": prev_of("move"), "sharp_prev": prev_of("sharp"), "ats": ats,
             "flow_path": {k: v for k, v in (fl.get("path") or {}).items() if v.get("ko", "") > t},
-            "flow_reset": fl.get("reset")}
+            "flow_reset": fl.get("reset"),
+            "trend_path": {k: v for k, v in (((db.get("trend") or {}).get("path")) or {}).items() if v.get("ko", "") > t}}
 
 
 def restore_cache(state, db, now):
@@ -756,6 +777,12 @@ def restore_cache(state, db, now):
                     n += 1
                 except (TypeError, IndexError, AttributeError):
                     continue
+    tr = db.setdefault("trend", {})                       # เส้นทางเรต ⑬ (ใช้ตรวจ "ไหลต่อเนื่อง")
+    tpath, tdec = tr.setdefault("path", {}), set(tr.get("flags") or {}) | set(tr.get("skips") or {})
+    for k, v in (ac.get("trend_path") or {}).items():
+        if k not in tpath and k not in tdec and v.get("ko", "") > t:
+            tpath[k] = v
+            n += 1
     fl = db.setdefault("flow", {})
     try:
         import apiflow as FL
@@ -808,7 +835,7 @@ def apply(store, now=None):
             n_ += restore_cache(store.state, db, now)      # ข้อมูลชั่วคราว (ตัวนับ call · รอบก่อน ④⑤⑧ · เส้นทาง ⑦) จากชีต
             if n_:
                 cur = load(store.dir)
-                for k in ("scan", "move", "flow", "sharp", "value", "value365", "fhauto", "calls", "calls_k", "calls_by"):
+                for k in ("scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend", "calls", "calls_k", "calls_by"):
                     if k in db:
                         cur[k] = db[k]
                 save(store.dir, cur)
@@ -906,6 +933,12 @@ def apply(store, now=None):
         if VL.keep(store.state, db.get("value") or {}):
             dirty = True
         if VL.keep(store.state, db.get("value365") or {}, "api_value365"):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⑬ ราคาไหลต่อเนื่องที่เตะแล้ว -> state (apitrend)
+        import apitrend as TR
+        if TR.keep(store.state, db.get("trend") or {}):
             dirty = True
     except Exception:  # noqa
         pass

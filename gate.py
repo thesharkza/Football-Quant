@@ -159,6 +159,13 @@ def table(history, state):
     except Exception:  # noqa
         pass
     try:
+        import apitrend as TR
+        r = TR.stats(state.get("api_trend") or [])
+        api.append(("⑬ ราคาไหลต่อเนื่อง · แฮนดิแคป (API)", TR.TR_NEED, r["hdp"]))
+        api.append(("⑬ ราคาไหลต่อเนื่อง · สูง/ต่ำ (API)", TR.TR_NEED, r["ou"]))
+    except Exception:  # noqa
+        pass
+    try:
         import apisharp as SH
         r = SH.stats(state.get("api_sharp") or [])
         for b in SH.SH_BOOKS:
