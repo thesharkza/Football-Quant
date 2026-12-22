@@ -2653,7 +2653,7 @@ BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องท�
 # Store ของหน้าเว็บที่โหลดก่อนเธรดเขียน เคยบันทึกค่าเก่าทับ -> Store._keep_state รวมของในไฟล์กลับก่อนเขียน
 BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
                  "api_value", "api_value365", "fh_auto", "fh_auto_skip", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
-                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip")
+                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent")
 
 
 def _jkey(v):

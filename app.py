@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -271,6 +271,19 @@ def _auth_configured():
 
 
 AUTH_ON = _auth_configured()
+try:                                                # 🤖 บอทเบื้องหลัง (22 ธ.ค. 2026): เริ่มเธรดตั้งแต่หน้าแรก (รวมหน้าล็อกอิน) หลังเซิร์ฟเวอร์รีบูต
+    import telebot as _TB                           # ไม่ต้องรอ admin เปิดหน้า · Telegram token/chat จาก Secrets (หน่วยความจำเท่านั้น)
+    _TB.set_conf(secret("TELEGRAM_BOT_TOKEN"), secret("TELEGRAM_CHAT_ID"))
+    import apiodds as _AO0
+    import livescore as _LS0
+    _k0 = [k for k in (secret(n) for n in _LS0.KEY_NAMES) if k]
+    if _k0:
+        _LS0.set_keys(_k0)
+        if not os.path.exists(os.path.join(DATA_DIR, "state.json")):
+            q.Store(DATA_DIR)                       # รีบูต: ดึงข้อมูลจากชีตในหน้านี้ก่อน (กันเธรดกับหน้าเว็บดึงชนกัน)
+        _AO0.ensure(DATA_DIR, _k0[0])
+except Exception:  # noqa
+    pass
 ADMINS = access.admin_emails(secret)
 ROLE, EMAIL = "admin", None
 _GKEY = None
@@ -813,6 +826,36 @@ def isp_probe_ui():
 
 def _fx_ln(x):
     return "-" if x is None else f"{x:+g}" if isinstance(x, (int, float)) and x else str(x)
+
+
+def telegram_ui():
+    """ตั้งค่าขั้นสูง: 📨 แจ้งเตือน Telegram (telebot · 22 ธ.ค. 2026 เจ้าของขอ)"""
+    import telebot as TB
+    import apiodds as AO
+    tok, chats = TB.conf()
+    st.markdown("**📨 แจ้งเตือน Telegram** · 🔎 ราคาหลุด ④ · 🌊 ราคาไหล ⑦ · 🌊 ⑬ ราคาไหลต่อเนื่อง · ⑫ สูงครึ่งแรก (หลังมีราคาปิด) "
+                "· ส่งจากเธรดเบื้องหลัง ไม่ต้องเปิดแอป (ต้องให้เซิร์ฟเวอร์ตื่นอยู่)")
+    if not tok:
+        st.caption("ยังไม่ได้ตั้งค่า: สร้างบอทกับ @BotFather ใน Telegram แล้วใส่ token ใน Streamlit Secrets ชื่อ `TELEGRAM_BOT_TOKEN` "
+                   "· ส่งข้อความหาบอท 1 ครั้ง แล้วกด “🔍 หา chat id” · ใส่ค่าที่ได้ใน Secrets ชื่อ `TELEGRAM_CHAT_ID` (หลายห้องคั่นด้วย ,)")
+        return
+    sent = len(((AO.load(DATA_DIR).get("tg") or {}).get("sent")) or {})
+    st.caption(f'token ✓ · ห้อง: {", ".join(chats) if chats else "ยังไม่ได้ตั้ง TELEGRAM_CHAT_ID"} · สถานะ: {TB.STATUS.get("state", "-")} '
+               f'· ส่งไปแล้ว (36 ชม.) {sent} คู่' + (f' · ล่าสุด {TB.STATUS["last"]}' if TB.STATUS.get("last") else "")
+               + (f' · ⚠️ {TB.STATUS["err"]}' if TB.STATUS.get("err") else ""))
+    a_, b_ = st.columns(2)
+    if a_.button("🔍 หา chat id", key="tg_find", use_container_width=True, help="อ่านข้อความล่าสุดที่ส่งหาบอท (getUpdates)"):
+        try:
+            cs = TB.find_chats()
+            if cs:
+                st.success("ห้องที่พบ: " + " · ".join(f"`{i}` {n}" for i, n in cs) + " → ใส่เลขใน Secrets `TELEGRAM_CHAT_ID`")
+            else:
+                st.info("ยังไม่พบ: ส่งข้อความอะไรก็ได้หาบอท (หรือเพิ่มบอทเข้ากลุ่มแล้วพิมพ์ในกลุ่ม) แล้วกดอีกครั้ง")
+        except Exception as e:  # noqa
+            st.error(f"ไม่สำเร็จ: {str(e)[:200]}")
+    if b_.button("📨 ส่งข้อความทดสอบ", key="tg_test", use_container_width=True, disabled=not chats):
+        n_ = TB.send("✅ ทดสอบจาก Football Quant · บอทแจ้งเตือนพร้อมทำงาน")
+        (st.success if n_ else st.error)(f"ส่งสำเร็จ {n_}/{len(chats)} ห้อง" + ("" if n_ else f' · {TB.STATUS.get("err", "")}'))
 
 
 def apifb_probe_ui():
@@ -2402,6 +2445,7 @@ with tab1:
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             isp_probe_ui()
             apifb_probe_ui()
+            telegram_ui()
             team_map_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")
             cols = st.columns(2)
