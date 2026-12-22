@@ -80,7 +80,7 @@ After each settled match, `review.review()` separates decision quality from luck
 
 ## AI analysis button (askai.py)
 
-Matches where the verdict says bet get a "🤖 AI วิเคราะห์" button (admin only) on the analysis card and in the settle dialog. One Gemini call with Google Search (`askai.MODEL_AI`, owner chose `gemini-3.8-flash`) searches for team news, lineups, schedule, motivation, form and news behind price moves, then decides: bet the verdict side, bet the other side of the same market, or skip. `askai.context()` sends everything on the card as data.
+Matches where the verdict says bet get a "🤖 AI วิเคราะห์" button (admin only) on the analysis card and in the settle dialog. One Gemini call with Google Search (`askai.MODEL_AI`, owner chose `gemini-3.8-flash`, changed to `gemini-4-neon` on 22 Dec 2026) searches for team news, lineups, schedule, motivation, form and news behind price moves, then decides: bet the verdict side, bet the other side of the same market, or skip. `askai.context()` sends everything on the card as data.
 
 - Verdicts "ตรวจราคาก่อนแทง" (`act="check"`, a side exists but data checks flagged) also get the button (`askai.AI_ACTS`, owner asked 19 Dec 2026). The prompt lists the checks and tells the AI to skip if they likely make the price/side wrong; `rec["ai"]["v_act"]` records which. The AI test criteria are unchanged.
 - Facts without a source are dropped. The button works once per match and only before kickoff, so the search can't see the result.
