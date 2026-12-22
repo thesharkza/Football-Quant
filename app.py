@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1971,8 +1971,10 @@ try:                                                # ราคาเปิด/�
             _DS.restore(page_store().state, DATA_DIR)
             import aidir as _AID
             _AID.restore(page_store().state, DATA_DIR)
+            import weekly as _WK
+            _WK.restore(page_store().state, DATA_DIR)
             if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR) | _DS.mirror(page_store().state, DATA_DIR) \
-                    | _AID.mirror(page_store().state, DATA_DIR):
+                    | _AID.mirror(page_store().state, DATA_DIR) | _WK.mirror(page_store().state, DATA_DIR):
                 page_store().save()
         except Exception:  # noqa
             pass
@@ -2194,11 +2196,62 @@ def gate_section(store_):
             gf_acc_view(stat_hist(store_))
         except Exception as e_:  # noqa
             st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
+    with st.expander("🗓️ AI ทบทวนรายสัปดาห์ ④ ⑦ ⑬ ⑫ (หาสาเหตุแพ้ชนะ · ลงแท็บ \"สรุปรายสัปดาห์\" บนชีต)"):
+        try:
+            weekly_view(store_)
+        except Exception as e_:  # noqa
+            st.caption(f"แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
     with st.expander("📰 สรุปรายวัน (Gemini เรียบเรียงจากตัวเลขในแอป · ลงแท็บ \"สรุปรายวัน\" บนชีต)"):
         try:
             daily_view(store_)
         except Exception as e_:  # noqa
             st.caption(f"แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
+
+
+def weekly_view(store_):
+    """🗓️ AI ทบทวนรายสัปดาห์ (weekly.py · 22 ธ.ค. 2026 เจ้าของขอ)"""
+    from datetime import timedelta
+    import weekly as WK
+    ws = store_.state.get("weekly_sum") or {}
+    model = get_opts()["model_ai"]
+    st.caption(f"ทำให้เองทุกวันจันทร์หลัง {WK.WK_HOUR:02d}:00 (สัปดาห์ที่แล้ว จันทร์-อาทิตย์ ตามเวลาเตะ) · โมเดล {model} ไม่ค้นเว็บ "
+               "· อ่านไม้ที่นับของ ④ ⑦ ⑬ ⑫ แยกฝีมือ (CLV) ออกจากดวง (ผลสกอร์) และหารูปแบบแพ้ชนะ · ส่งเข้า Telegram ด้วยถ้าตั้งบอทไว้ "
+               "· ข้อเสนอเป็นสมมติฐานเท่านั้น ไม่เปลี่ยนกฎหรือเกณฑ์ของระบบใด")
+    if IS_ADMIN:
+        now = WK._now()
+        last = WK.week_of((now - timedelta(days=7)).strftime("%Y-%m-%d"))
+        cur = WK.week_of(now.strftime("%Y-%m-%d"))
+        a_, b_ = st.columns(2)
+        pick = None
+        if a_.button(f"🔄 สัปดาห์ที่แล้ว ({last})" + (" ทำใหม่" if last in ws else ""), key="wk_last", use_container_width=True):
+            pick = last
+        if b_.button(f"🔄 สัปดาห์นี้ถึงตอนนี้ ({cur})", key="wk_cur", use_container_width=True):
+            pick = cur
+        if pick:
+            with st.spinner(f"{model} กำลังวิเคราะห์..."):
+                try:
+                    it = WK.make(store_.state, pick, get_opts())
+                except Exception as e_:  # noqa
+                    st.error(f"AI ไม่สำเร็จ ({type(e_).__name__}: {str(e_)[:160]}) · แสดงสรุปแบบตารางแทน")
+                    it = WK.make(store_.state, pick, None, force_plain=True)
+            WK.put(store_.state, DATA_DIR, pick, it)
+            store_.save()
+            ws = store_.state["weekly_sum"]
+            st.session_state["wk_pick"] = pick
+    if not ws:
+        st.info("ยังไม่มีสรุป")
+        return
+    weeks = sorted(ws, reverse=True)
+    wk = st.selectbox("สัปดาห์ (วันจันทร์)", weeks, key="wk_pick", format_func=lambda k: f"{k} ถึง {WK.week_end(k)}")
+    v = ws[wk]
+    st.caption(f'สร้างเมื่อ {v.get("at", "")} · ' + (f'วิเคราะห์โดย {v.get("model") or "Gemini"}' if v.get("ai") else "สรุปแบบตาราง (ไม่ใช้ AI)")
+               + (" · ⏳ สัปดาห์ยังไม่จบ (ตัวเลขถึงเวลาที่สร้าง)" if v.get("partial") else "") + f' · {v.get("n", 0)} ไม้')
+    if v.get("text"):
+        st.markdown(v["text"])
+        with st.expander("ตัวเลขดิบ (ไม่ใช้ AI)"):
+            st.text(v.get("plain", ""))
+    else:
+        st.text(v.get("plain", ""))
 
 
 def daily_view(store_):
