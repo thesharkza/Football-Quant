@@ -410,12 +410,42 @@ elif _pw:
 
 
 # ---------------------------------------------------------------- ตัวประมวลผลหลัก
+MODEL_KEYS = ("opt_model", "opt_model_ctx", "opt_model_clv", "opt_model_ai")
+
+
+def _model_saved(k, default):
+    """ชื่อโมเดลที่บันทึกถาวร (state["models"] · ซิงก์ชีต) > ค่าเริ่มต้นในโค้ด (22 ธ.ค. 2026 เจ้าของขอ)"""
+    try:
+        v = ((page_store().state.get("models") or {}).get(k) or "").strip()
+    except Exception:  # noqa
+        v = ""
+    return v or default
+
+
+def _model_save(k):
+    """on_change ของช่องโมเดล -> บันทึกถาวร (ช่องว่าง = กลับไปใช้ค่าเริ่มต้น)"""
+    v = (ss.get(k) or "").strip()
+    stt = page_store().state
+    m = dict(stt.get("models") or {})
+    if v:
+        m[k] = v
+    else:
+        m.pop(k, None)
+    if m != (stt.get("models") or {}):
+        stt["models"] = m
+        page_store().save()
+
+
+def _model(k, default):
+    return ((ss.get(k) or "").strip() or _model_saved(k, default)).strip()
+
+
 def get_opts():
     ctx = {k: bool(ss.get("opt_" + k)) for k, _ in CTX_LABELS}
-    return {"model": (ss.get("opt_model") or q.MODEL_IMAGES).strip(),
-            "model_ctx": (ss.get("opt_model_ctx") or q.MODEL_CONTEXT).strip(),
-            "model_clv": (ss.get("opt_model_clv") or q.MODEL_CLV).strip(),
-            "model_ai": (ss.get("opt_model_ai") or _askai_model()).strip(),
+    return {"model": _model("opt_model", q.MODEL_IMAGES),
+            "model_ctx": _model("opt_model_ctx", q.MODEL_CONTEXT),
+            "model_clv": _model("opt_model_clv", q.MODEL_CLV),
+            "model_ai": _model("opt_model_ai", _askai_model()),
             "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
             "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
             "desp": ss.get("opt_desp") or "ไม่มี",
@@ -2432,10 +2462,16 @@ with tab1:
     if _tab_open(tab1) and IS_ADMIN:
         with st.expander("ตั้งค่าขั้นสูง"):
             mc1, mc2, mc3 = st.columns(3)
-            mc1.text_input("โมเดลอ่านรูป", value=q.MODEL_IMAGES, key="opt_model")
-            mc2.text_input("โมเดลค้นบริบท", value=q.MODEL_CONTEXT, key="opt_model_ctx")
-            mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=q.MODEL_CLV, key="opt_model_clv")
-            st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_askai_model(), key="opt_model_ai")
+            mc1.text_input("โมเดลอ่านรูป", value=_model_saved("opt_model", q.MODEL_IMAGES), key="opt_model",
+                           on_change=_model_save, args=("opt_model",))
+            mc2.text_input("โมเดลค้นบริบท", value=_model_saved("opt_model_ctx", q.MODEL_CONTEXT), key="opt_model_ctx",
+                           on_change=_model_save, args=("opt_model_ctx",))
+            mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=_model_saved("opt_model_clv", q.MODEL_CLV), key="opt_model_clv",
+                           on_change=_model_save, args=("opt_model_clv",))
+            st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_model_saved("opt_model_ai", _askai_model()), key="opt_model_ai",
+                          on_change=_model_save, args=("opt_model_ai",))
+            if (page_store().state.get("models") or {}):
+                st.caption("💾 บันทึกชื่อโมเดลถาวรแล้ว (ซิงก์ชีต) · ลบข้อความในช่องให้ว่าง = กลับไปใช้ค่าเริ่มต้น")
             ai_auto_ui()
             if not q.get_api_key(secret):
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
