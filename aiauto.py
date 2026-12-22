@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 6                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 7                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -527,7 +527,7 @@ def bg_mirror(data_dir):
     STATUS["_bgm_t"] = time.time()
     st_ = q.Store(data_dir)
     ch = mirror(st_.state, data_dir)
-    for name in ("teammap", "daily", "aidir", "apiauto"):
+    for name in ("teammap", "daily", "aidir", "apiauto", "weekly"):
         try:
             ch = bool(__import__(name).mirror(st_.state, data_dir)) | ch
         except Exception:  # noqa
@@ -570,6 +570,13 @@ def _loop(data_dir, ver):
                         mod.STATUS["ds"] = ds
                 except Exception as e:  # noqa
                     mod.STATUS["ds_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                try:                                   # 🗓️ AI ทบทวนรายสัปดาห์ (weekly.py) วันจันทร์หลัง 09:00
+                    import weekly as WK
+                    wk = WK.step(data_dir, opts)
+                    if wk:
+                        mod.STATUS["wk"] = wk
+                except Exception as e:  # noqa
+                    mod.STATUS["wk_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # สำรองผลขึ้น state + ชีตเอง ไม่ต้องรอเปิดแอป (22 ธ.ค. 2026)
                     mod.bg_mirror(data_dir)
                 except Exception as e:  # noqa
