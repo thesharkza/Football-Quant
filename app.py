@@ -1009,6 +1009,10 @@ def api_compare_section(store_):
         pass
 
     api_flow_now()
+    try:                                               # ⑬ ต่อจาก ⑦ (22 ธ.ค. 2026 เจ้าของขอ)
+        trend_now("ps")
+    except Exception as e_:  # noqa
+        st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
 
     with st.expander(f"① ราคาปิด API เทียบกับรูป · {r_close['verdict']}"):
         st.caption(f"นับไม้แฮนดิแคป/สูงต่ำที่เตะตั้งแต่ {AO.AOC_FROM[:10]} · ตัดสินเมื่อมีคู่ที่มีราคาปิดทั้งจากรูปและจาก API ครบ {AO.AOC_NEED} คู่ "
@@ -1053,10 +1057,6 @@ def api_compare_section(store_):
                                        for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
-    try:
-        trend_now("ps")
-    except Exception as e_:  # noqa
-        st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
     api_trend_section(r_tr, store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
@@ -1452,7 +1452,8 @@ def trend_now(key):
     except Exception:  # noqa
         tr = {}
     fs = _by_ko([f for f in (tr.get("flags") or {}).values() if f.get("ko", "") > t])
-    st.markdown(f"#### 🌊 ⑬ ราคาไหลต่อเนื่อง · คู่ที่เข้าเกณฑ์ตอนนี้ ({len(fs)})")
+    head = f"🌊 ⑬ ราคาไหลต่อเนื่อง · คู่ที่เข้าเกณฑ์ตอนนี้ ({len(fs)})"
+    st.markdown(f"**{head}**" if key == "ps" else f"#### {head}")    # แท็บราคา: หัวขนาดเดียวกับ ⑦
     st.caption(f"เรตไหลจากเรตเปิด ≥ {TR.TR_STEP} ช่วงไม่เคยถอยกลับ + น้ำฝั่งที่ไหลไปต่ำกว่าน้ำเปิด → แทงฝั่งนั้น · ตัดสินตอน "
                f"{TR.TR_DEC[0]}–{TR.TR_DEC[1]} นาทีก่อนเตะ (ก่อนหน้านั้นยังไม่ขึ้น) · ข้อมูลช้า 2 นาที ตรวจน้ำจริงก่อนทุกครั้ง "
                "· ไม้กระดาษจนกว่า ⑬ จะผ่านเกณฑ์ · ผลและคู่ที่เตะแล้วอยู่ในกล่อง ⑬ แท็บราคา")
