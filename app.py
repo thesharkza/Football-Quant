@@ -436,6 +436,30 @@ def _model_save(k):
         page_store().save()
 
 
+MODEL_DEF = {"opt_model": lambda: q.MODEL_IMAGES, "opt_model_ctx": lambda: q.MODEL_CONTEXT,
+             "opt_model_clv": lambda: q.MODEL_CLV, "opt_model_ai": lambda: _askai_model()}
+
+
+def _model_sync():
+    """บันทึกช่องโมเดลที่ต่างจากค่าที่บันทึกไว้ (on_change ไม่ทำงานถ้าค่าในช่องไม่เปลี่ยน เช่น พิมพ์ไว้ก่อนอัปเดต) + แสดงสถานะ"""
+    stt = page_store().state
+    m = dict(stt.get("models") or {})
+    for k, df in MODEL_DEF.items():
+        v = (ss.get(k) or "").strip()
+        if not v:
+            continue
+        if v != m.get(k, df()):
+            m[k] = v
+    if m != (stt.get("models") or {}):
+        stt["models"] = m
+        page_store().save()
+    if m:
+        st.caption("💾 บันทึกชื่อโมเดลถาวรแล้ว (ซิงก์ชีต): " + " · ".join(f"`{v}`" for v in m.values())
+                   + " · ลบข้อความในช่องให้ว่างแล้วกด Enter = กลับไปใช้ค่าเริ่มต้น")
+    else:
+        st.caption("ใช้ชื่อโมเดลค่าเริ่มต้นทั้งหมด · แก้ชื่อในช่องแล้วกด Enter = บันทึกถาวร")
+
+
 def _model(k, default):
     return ((ss.get(k) or "").strip() or _model_saved(k, default)).strip()
 
@@ -2523,8 +2547,7 @@ with tab1:
                            on_change=_model_save, args=("opt_model_clv",))
             st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_model_saved("opt_model_ai", _askai_model()), key="opt_model_ai",
                           on_change=_model_save, args=("opt_model_ai",))
-            if (page_store().state.get("models") or {}):
-                st.caption("💾 บันทึกชื่อโมเดลถาวรแล้ว (ซิงก์ชีต) · ลบข้อความในช่องให้ว่าง = กลับไปใช้ค่าเริ่มต้น")
+            _model_sync()
             ai_auto_ui()
             if not q.get_api_key(secret):
                 st.text_input("GEMINI_API_KEY", type="password", key="opt_key", help="ใช้อ่านรูปเท่านั้น ไม่ถูกบันทึก")
