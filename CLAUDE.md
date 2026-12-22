@@ -68,6 +68,7 @@ The owner wants the app to run like a bot in the background and send Telegram al
 - `telebot.step` runs in the `apiodds` loop after each cycle (no page needed), ≤ `TG_MAX_STEP` 15 messages per round, `TG_GAP` 1.1 s apart. Sent keys live in `api_odds.json` `tg.sent` (pruned `TG_KEEP_H` 36 h after kickoff), mirrored to `state["tg_sent"]` by `apiodds.apply` (in `BG_STATE_KEYS`); after a reboot the first step reads `tg_sent` from `state.json` so nothing is sent twice.
 - Config from Streamlit Secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (comma-separated), passed by `app` on every page load via `set_conf` (memory only, never stored). Not configured → nothing is sent or marked.
 - Advanced settings (`app.telegram_ui`): status, "🔍 หา chat id" (getUpdates) and a test message.
+- Per-system send switches (owner, 22 Dec 2026): `telebot.SYSTEMS` (s ④, f ⑦, t ⑬, h ⑫) shown as toggles in `telegram_ui`; the switched-off list is `state["tg_off"]` (`off_of`; missing = `TG_OFF_DEFAULT` ["t"]: ⑬ paused until the owner trusts its back-end data). `step` reads it from `state.json` and skips those keys without marking them sent, so switching back on sends flags that haven't kicked off. Switches only stop sending; every system keeps collecting and counting.
 - The apiodds thread now starts on any page load, including the login screen (`app` top, after `AUTH_ON`; pulls from the sheet first when `state.json` is missing), so the bot resumes after a reboot without an admin page. The server must still be awake. `AO_VER` 33.
 
 ## Login stays on (21 Dec 2026)

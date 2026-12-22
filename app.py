@@ -902,6 +902,17 @@ def telegram_ui():
     st.caption(f'token ✓ · ห้อง: {", ".join(chats) if chats else "ยังไม่ได้ตั้ง TELEGRAM_CHAT_ID"} · สถานะ: {TB.STATUS.get("state", "-")} '
                f'· ส่งไปแล้ว (36 ชม.) {sent} คู่' + (f' · ล่าสุด {TB.STATUS["last"]}' if TB.STATUS.get("last") else "")
                + (f' · ⚠️ {TB.STATUS["err"]}' if TB.STATUS.get("err") else ""))
+    stt = page_store().state
+    off = TB.off_of(stt)
+    st.caption("ระบบที่ส่งแจ้งเตือน (ปิด = ระงับการส่งเท่านั้น ระบบยังเก็บไม้และนับผลตามปกติ · เปิดกลับแล้วคู่ที่ยังไม่เตะจะถูกส่ง):")
+    cols_ = st.columns(len(TB.SYSTEMS))
+    new_off = []
+    for i_, (k_, lb_) in enumerate(TB.SYSTEMS.items()):
+        if not cols_[i_].toggle(lb_, value=k_ not in off, key=f"tg_on_{k_}"):
+            new_off.append(k_)
+    if new_off != off:
+        stt["tg_off"] = new_off
+        page_store().save()
     a_, b_ = st.columns(2)
     if a_.button("🔍 หา chat id", key="tg_find", use_container_width=True, help="อ่านข้อความล่าสุดที่ส่งหาบอท (getUpdates)"):
         try:

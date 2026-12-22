@@ -188,6 +188,24 @@ def items(db, now):
 
 
 # ---------------------------------------------------------------- รอบทำงาน (apiodds loop)
+SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎีราคาไหล ⑦", "t": "🌊 ⑬ ราคาไหลต่อเนื่อง", "h": "🤖 ⑫ สูงครึ่งแรก (หลังมีราคาปิด)"}
+TG_OFF_DEFAULT = ["t"]            # ⑬ ระงับไว้ก่อน (เจ้าของสั่ง 22 ธ.ค. 2026: เก็บข้อมูลหลังบ้านให้ชัวร์ก่อน) · ระบบยังเก็บไม้ตามปกติ
+
+
+def off_of(state):
+    """ระบบที่ระงับการส่ง (state["tg_off"] ตั้งในหน้าตั้งค่า · ไม่มีค่า = TG_OFF_DEFAULT)"""
+    v = (state or {}).get("tg_off")
+    return list(TG_OFF_DEFAULT) if v is None else [x for x in v if x in SYSTEMS]
+
+
+def _state_off(data_dir):
+    try:
+        with open(os.path.join(data_dir, "state.json"), "r", encoding="utf-8") as fh:
+            return off_of(json.load(fh))
+    except (OSError, ValueError, AttributeError):
+        return list(TG_OFF_DEFAULT)
+
+
 def _state_sent(data_dir):
     try:
         with open(os.path.join(data_dir, "state.json"), "r", encoding="utf-8") as fh:
@@ -211,7 +229,8 @@ def step(data_dir, now=None):
             for k, v in _state_sent(data_dir).items():
                 sent.setdefault(k, v)
             tg["init"] = True
-        new = [(k, v) for k, v in items(db, now).items() if k not in sent]
+        off = set(_state_off(data_dir))
+        new = [(k, v) for k, v in items(db, now).items() if k not in sent and k.split("|", 1)[0] not in off]
     new.sort(key=lambda x: x[1][0])
     done = {}
     for k, (ko, txt) in new[:TG_MAX_STEP]:
