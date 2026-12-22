@@ -274,6 +274,11 @@ AUTH_ON = _auth_configured()
 try:                                                # 🤖 บอทเบื้องหลัง (22 ธ.ค. 2026): เริ่มเธรดตั้งแต่หน้าแรก (รวมหน้าล็อกอิน) หลังเซิร์ฟเวอร์รีบูต
     import telebot as _TB                           # ไม่ต้องรอ admin เปิดหน้า · Telegram token/chat จาก Secrets (หน่วยความจำเท่านั้น)
     _TB.set_conf(secret("TELEGRAM_BOT_TOKEN"), secret("TELEGRAM_CHAT_ID"))
+    try:
+        import weekly as _WK0
+        _WK0.set_mail(secret("SMTP_USER"), secret("SMTP_PASSWORD"), secret("REPORT_EMAIL_TO"), secret("SMTP_HOST"), secret("SMTP_PORT"))
+    except Exception:  # noqa
+        pass
     import apiodds as _AO0
     import livescore as _LS0
     _k0 = [k for k in (secret(n) for n in _LS0.KEY_NAMES) if k]
@@ -2171,6 +2176,11 @@ def gate_section(store_):
             gf_acc_view(stat_hist(store_))
         except Exception as e_:  # noqa
             st.caption(f"คำนวณไม่ได้: {type(e_).__name__}")
+    with st.expander("🔬 AI วิเคราะห์ระบบที่เลือก (เลือกกี่ระบบก็ได้ · ส่ง Telegram/อีเมล)"):
+        try:
+            ai_report_view(store_)
+        except Exception as e_:  # noqa
+            st.caption(f"แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
     with st.expander("🗓️ AI ทบทวนรายสัปดาห์ (เลือกระบบได้) (หาสาเหตุแพ้ชนะ · ลงแท็บ \"สรุปรายสัปดาห์\" บนชีต)"):
         try:
             weekly_view(store_)
@@ -2181,6 +2191,88 @@ def gate_section(store_):
             daily_view(store_)
         except Exception as e_:  # noqa
             st.caption(f"แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
+
+
+def ai_report_view(store_):
+    """🔬 AI วิเคราะห์ตามสั่ง (weekly.report · 22 ธ.ค. 2026 เจ้าของขอ)"""
+    from datetime import date, timedelta
+    import telebot as TB
+    import weekly as WK
+    model = get_opts()["model_ai"]
+    st.caption(f"เลือกระบบกี่อันก็ได้ + ช่วงวันเตะ → แอปดึงไม้ทั้งหมดของระบบเหล่านั้น คำนวณตัวเลข (ผลรวม แยกกลุ่ม สถานะการทดสอบ รายการไม้) "
+               f"แล้วให้ {model} วิเคราะห์ฝีมือ (CLV) vs ดวง และหาสาเหตุแพ้ชนะ · ข้อเสนอเป็นสมมติฐานเท่านั้น ไม่เปลี่ยนกฎหรือเกณฑ์")
+    rs = store_.state.get("ai_reports") or []
+    if IS_ADMIN:
+        opts_ = WK.options(store_.history)
+        sel0 = [k for k in (store_.state.get("rp_sel") or WK.sel_of(store_.state)) if k in opts_]
+        sel_ = st.multiselect("ระบบที่ต้องการวิเคราะห์", list(opts_), default=sel0, format_func=lambda k: opts_.get(k, k), key="rp_sel_w")
+        today = WK._now().date()
+        rng = st.radio("ช่วงวันเตะ", ["7 วันล่าสุด", "สัปดาห์นี้", "สัปดาห์ที่แล้ว", "ทั้งหมด (ตั้งแต่ 14 ธ.ค.)", "กำหนดเอง"], horizontal=True, key="rp_rng")
+        mon = today - timedelta(days=today.weekday())
+        if rng == "7 วันล่าสุด":
+            a_, b_ = today - timedelta(days=6), today
+        elif rng == "สัปดาห์นี้":
+            a_, b_ = mon, today
+        elif rng == "สัปดาห์ที่แล้ว":
+            a_, b_ = mon - timedelta(days=7), mon - timedelta(days=1)
+        elif rng.startswith("ทั้งหมด"):
+            a_, b_ = date.fromisoformat(WK.RP_FROM), today
+        else:
+            c1, c2 = st.columns(2)
+            a_ = c1.date_input("ตั้งแต่", today - timedelta(days=6), key="rp_a")
+            b_ = c2.date_input("ถึง", today, key="rp_b")
+        c1, c2 = st.columns(2)
+        tg_ = c1.checkbox("ส่งเข้า Telegram", value=TB.ready(), disabled=not TB.ready(), key="rp_tg",
+                          help=None if TB.ready() else "ยังไม่ได้ตั้งค่าบอท (ตั้งค่าขั้นสูง)")
+        ml_ = c2.checkbox("ส่งอีเมล", value=WK.mail_ready(), disabled=not WK.mail_ready(), key="rp_ml",
+                          help=None if WK.mail_ready() else "ใส่ SMTP_USER และ SMTP_PASSWORD (App Password ของ Gmail) ใน Streamlit Secrets ก่อน")
+        if not WK.mail_ready():
+            st.caption("📧 อีเมลยังไม่พร้อม: ใส่ `SMTP_USER` (อีเมล Gmail ผู้ส่ง), `SMTP_PASSWORD` (App Password 16 ตัว) "
+                       "และถ้าต้องการส่งไปที่อื่น `REPORT_EMAIL_TO` ใน Streamlit Secrets")
+        if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_, use_container_width=True):
+            store_.state["rp_sel"] = sel_
+            with st.spinner(f"{model} กำลังวิเคราะห์..."):
+                try:
+                    it = WK.report(store_.state, str(a_), str(b_), get_opts(), sel_, store_.history)
+                except Exception as e_:  # noqa
+                    st.error(f"AI ไม่สำเร็จ ({type(e_).__name__}: {str(e_)[:160]}) · แสดงสรุปแบบตารางแทน")
+                    it = WK.report(store_.state, str(a_), str(b_), None, sel_, store_.history, force_plain=True)
+            if not it["n"]:
+                st.warning("ระบบที่เลือกไม่มีไม้ในช่วงนี้ (ระบบอาจเริ่มนับหลังช่วงที่เลือก) · ลองเลือก \"ทั้งหมด\" หรือระบบอื่น")
+            sent = []
+            if tg_:
+                n_, err_ = WK.send_telegram(it)
+                sent.append(f"Telegram {n_} แชท" if n_ else f"Telegram ไม่สำเร็จ ({err_})")
+            if ml_:
+                ok_, err_ = WK.send_email(it)
+                sent.append("อีเมลส่งแล้ว" if ok_ else f"อีเมลไม่สำเร็จ ({err_})")
+            it["sent"] = " · ".join(sent)
+            WK.put_report(store_.state, it)
+            store_.save()
+            rs = store_.state["ai_reports"]
+            st.session_state["rp_pick"] = 0
+    if not rs:
+        st.info("ยังไม่มีผลวิเคราะห์")
+        return
+    i = st.selectbox("ผลวิเคราะห์", list(range(len(rs))), key="rp_pick",
+                     format_func=lambda j: f'{rs[j]["at"]} · {rs[j]["from"]} ถึง {rs[j]["to"]} · {len(rs[j].get("sys") or [])} ระบบ · {rs[j]["n"]} ไม้')
+    v = rs[min(i, len(rs) - 1)]
+    st.caption((f'วิเคราะห์โดย {v.get("model") or "Gemini"}' if v.get("ai") else "สรุปแบบตาราง (ไม่ใช้ AI)")
+               + " · ระบบ: " + " · ".join(v.get("sys") or []) + (f' · ส่ง: {v["sent"]}' if v.get("sent") else ""))
+    if v.get("text"):
+        st.markdown(v["text"])
+        with st.expander("ตัวเลขดิบ (ไม่ใช้ AI)"):
+            st.text(v.get("plain", ""))
+    else:
+        st.text(v.get("plain", ""))
+    if IS_ADMIN:
+        c1, c2 = st.columns(2)
+        if c1.button("📨 ส่งผลนี้เข้า Telegram อีกครั้ง", key="rp_rtg", disabled=not TB.ready()):
+            n_, err_ = WK.send_telegram(v)
+            st.success(f"ส่งแล้ว {n_} แชท") if n_ else st.error(f"ส่งไม่สำเร็จ: {err_}")
+        if c2.button("📧 ส่งผลนี้ทางอีเมลอีกครั้ง", key="rp_rml", disabled=not WK.mail_ready()):
+            ok_, err_ = WK.send_email(v)
+            st.success("ส่งอีเมลแล้ว") if ok_ else st.error(f"ส่งไม่สำเร็จ: {err_}")
 
 
 def weekly_view(store_):

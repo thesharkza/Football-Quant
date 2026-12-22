@@ -302,9 +302,10 @@ def _gate_rows(history, state):
         return {}
 
 
-def facts(state, wk, now=None, sel=None, history=None):
+def facts(state, wk, now=None, sel=None, history=None, end=None):
+    """ไม้ที่เตะระหว่าง wk..end (YYYY-MM-DD รวมปลาย) · end ว่าง = ทั้งสัปดาห์ของ wk"""
     now = now or _now()
-    end = week_end(wk)
+    end = end or week_end(wk)
     sel = list(sel or sel_of(state))
     opts = options(history)
     fs = _flag_sys()
@@ -336,7 +337,7 @@ def facts(state, wk, now=None, sel=None, history=None):
 
 # ----------------------------------------------------------------------------- ข้อความ
 PROMPT = """คุณคือนักวิเคราะห์ราคาฟุตบอลของแอปนี้ (เน้นราคาและ CLV ไม่ใช่อัตราชนะ)
-ทบทวนไม้ของสัปดาห์ {week} ของ {k} ระบบที่เจ้าของเลือก: {names}
+ทบทวนไม้ช่วง {week} ของ {k} ระบบที่เจ้าของเลือก: {names}
 จากข้อมูล JSON ด้านล่างเท่านั้น (ไม่มีการค้นเว็บ)
 
 ความหมายข้อมูล:
@@ -422,6 +423,82 @@ def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
         ai = bool(txt)
     return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX],
             "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n, "sys": list(f["systems"])}
+
+
+# ----------------------------------------------------------------------------- 🔬 วิเคราะห์ตามสั่ง (22 ธ.ค. 2026 เจ้าของขอ: เลือกระบบกี่อันก็ได้ ให้ AI วิเคราะห์ แล้วส่ง Telegram/อีเมล)
+RP_KEEP = 5                       # รายงานล่าสุดที่เก็บใน state["ai_reports"]
+RP_FROM = "2026-12-14"            # ช่วง "ทั้งหมด" เริ่มวันนี้ (ยุคราคา API)
+_MAIL = globals().get("_MAIL") or {}
+
+
+def report(state, start, end, opts, sel, history=None, now=None, force_plain=False):
+    """-> {"at", "from", "to", "sys", "ai", "model", "text", "plain", "n"}"""
+    now = now or _now()
+    f = facts(state, start, now, sel, history, end=end)
+    n = sum(s["total"]["bets"] for s in f["systems"].values())
+    txt, model = None, None
+    if n and not force_plain and (opts or {}).get("api_key"):
+        txt, model = gemini_text(f, opts)
+    return {"at": f["made"], "from": start, "to": end, "sys": list(f["systems"]), "ai": bool(txt), "model": model if txt else None,
+            "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n}
+
+
+def put_report(state, it):
+    rs = [it] + list(state.get("ai_reports") or [])
+    state["ai_reports"] = rs[:RP_KEEP]
+
+
+def _body(it):
+    head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n\n"
+    return head + (it.get("text") or it.get("plain") or "")
+
+
+def send_telegram(it):
+    """-> (ส่งได้กี่แชท, ข้อความผิดพลาด)"""
+    import telebot as TB
+    if not TB.ready():
+        return 0, "ยังไม่ได้ตั้งค่าบอท Telegram"
+    msg, ok = _body(it), 0
+    for i in range(0, len(msg), 3900):
+        ok = TB.send(msg[i:i + 3900])
+    return ok, (TB.STATUS.get("err") if not ok else None)
+
+
+def set_mail(user, password, to=None, host=None, port=None):
+    """จาก Streamlit Secrets ทุกครั้งที่โหลดหน้า (เก็บในหน่วยความจำเท่านั้น)"""
+    _MAIL.clear()
+    if user and password:
+        _MAIL.update({"user": str(user).strip(), "pw": str(password).replace(" ", ""), "to": [x.strip() for x in str(to or user).split(",") if x.strip()],
+                      "host": host or "smtp.gmail.com", "port": int(port or 465)})
+
+
+def mail_ready():
+    return bool(_MAIL.get("user") and _MAIL.get("pw") and _MAIL.get("to"))
+
+
+def send_email(it):
+    """-> (สำเร็จ, ข้อความผิดพลาด)"""
+    if not mail_ready():
+        return False, "ยังไม่ได้ตั้งค่าอีเมล (Secrets SMTP_USER / SMTP_PASSWORD)"
+    import smtplib
+    import ssl
+    from email.mime.text import MIMEText
+    m = MIMEText(_body(it), "plain", "utf-8")
+    m["Subject"] = f'🔬 Football-Quant · AI วิเคราะห์ {it["from"]} ถึง {it["to"]}'
+    m["From"], m["To"] = _MAIL["user"], ", ".join(_MAIL["to"])
+    try:
+        if _MAIL["port"] == 465:
+            with smtplib.SMTP_SSL(_MAIL["host"], 465, context=ssl.create_default_context(), timeout=30) as sv:
+                sv.login(_MAIL["user"], _MAIL["pw"])
+                sv.sendmail(_MAIL["user"], _MAIL["to"], m.as_string())
+        else:
+            with smtplib.SMTP(_MAIL["host"], _MAIL["port"], timeout=30) as sv:
+                sv.starttls(context=ssl.create_default_context())
+                sv.login(_MAIL["user"], _MAIL["pw"])
+                sv.sendmail(_MAIL["user"], _MAIL["to"], m.as_string())
+        return True, None
+    except Exception as e:  # noqa
+        return False, f"{type(e).__name__}: {str(e)[:160]}"
 
 
 def due_week(now):
