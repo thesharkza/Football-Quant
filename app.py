@@ -280,7 +280,12 @@ try:                                                # 🤖 บอทเบื้
     if _k0:
         _LS0.set_keys(_k0)
         if not os.path.exists(os.path.join(DATA_DIR, "state.json")):
-            q.Store(DATA_DIR)                       # รีบูต: ดึงข้อมูลจากชีตในหน้านี้ก่อน (กันเธรดกับหน้าเว็บดึงชนกัน)
+            _boot0 = st.empty()                     # รีบูต: ดึงข้อมูลจากชีตก่อน (กันเธรดกับหน้าเว็บดึงชนกัน) · แสดงข้อความแทนจอดำ
+            _boot0.info("กำลังโหลดข้อมูลจากชีต... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+            try:
+                q.Store(DATA_DIR)
+            finally:
+                _boot0.empty()
         _AO0.ensure(DATA_DIR, _k0[0])
 except Exception:  # noqa
     pass
