@@ -1113,9 +1113,10 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]
         + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()]),
         hide_index=True, use_container_width=True)
-    with st.expander("⑤w ⑤n ⑬n ตัวนับคู่ขนาน กรองระดับน้ำ (เริ่มนับ " + SV.SV_FROM + ")"):
+    with st.expander("⑤w ⑤n ⑬n ⑫h ตัวนับคู่ขนาน (เริ่มนับ 23 ธ.ค. 2026)"):
         st.caption("ลงทะเบียน 23 ธ.ค. 2026 ก่อนเริ่มนับ · ใช้ไม้ของ ⑤/⑬ เดิม กรองด้วยน้ำตอนเข้า (เท่าเกณฑ์พอดี = ผ่าน) · "
-                   "ระบบเดิมนับต่อตามปกติ · ผ่าน = ครบ 60 ไม้ที่ราคาปิดเรตเดิม · CLV ≥ +1% · z ≥ 2 (⑬n แยกตลาด)")
+                   "ระบบเดิมนับต่อตามปกติ · ผ่าน = ครบ 60 ไม้ที่ราคาปิดเรตเดิม · CLV ≥ +1% · z ≥ 2 (⑬n แยกตลาด) · "
+                   "⑫h = ไม้ ⑫ ที่น้ำแฮนดิแคปครึ่งแรกฝั่งต่อปิดต่ำกว่าเปิด และฝั่งรองปิดสูงกว่าเปิด (เกณฑ์เดียวกับ ⑫)")
         for ln_ in SV.lines(store_.state):
             st.markdown("- " + ln_)
 
@@ -3648,6 +3649,7 @@ def fh_auto_section(store_):
     import apiodds as AO
     import fhauto as FA
     import pandas as pd
+    import shadow as SV
     r_ = FA.stats(store_.state.get("fh_auto") or [])
     try:
         fa = AO.load(DATA_DIR).get("fhauto") or {}
@@ -3685,14 +3687,27 @@ def fh_auto_section(store_):
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เปิด": pr(f.get("open")),
                                         "ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
                                         "น้ำสูงดีสุด": f'{f["best"][0]:.2f}' if f.get("best") else "",
-                                        "ครึ่งแรก · กำไร": _res(f)} for f in rows[:300]]),
+                                        "ครึ่งแรก · กำไร": _res(f), "แฮนดิแคปครึ่งแรก เปิด → ปิด": _hh_txt(f.get("hh")),
+                                        "⑫h": {True: "✅", False: "—", None: ""}[SV.hh_ok(f)]} for f in rows[:300]]),
                          hide_index=True, use_container_width=True)
+        r_h = SV.stats("fhh", store_.state)
+        st.caption(f'⑫h ตัวนับคู่ขนาน (คุณสั่ง 23 ธ.ค. 2026 · นับคู่ที่เตะตั้งแต่ {SV.SVH_FROM}): ไม้ ⑫ ที่น้ำแฮนดิแคปครึ่งแรกฝั่งต่อปิดต่ำกว่าเปิด '
+                   f'และฝั่งรองปิดสูงกว่าเปิด · เกณฑ์เดียวกับ ⑫ · {r_h["verdict"]}'
+                   + (f' · ได้ {r_h["w"]} เสีย {r_h["l"]} · กำไร {r_h["profit"]:+.2f} หน่วย' if r_h["n"] else ""))
         sk = dict(store_.state.get("fh_auto_skip") or {})
         for d, v in (fa.get("skip") or {}).items():
             sk.setdefault(d, v)
         if sk:
             st.caption("ข้ามรายวัน: " + " · ".join(f'{d[5:]}: ' + ", ".join(f"{FA.SKIP_TH.get(k, k)} {n}" for k, n in sorted(v.items()))
                                                     for d, v in sorted(sk.items(), reverse=True)[:7]))
+
+
+def _hh_txt(h):
+    """แฮนดิแคปครึ่งแรก {"o","c"} -> 'เรต น้ำเหย้า/น้ำเยือน → ...' (เรตมุมเจ้าบ้าน)"""
+    if not h or not h.get("o") or not h.get("c"):
+        return ""
+    f_ = lambda x: f'{_hdp_txt(x[0])} {x[1]:.2f}/{x[2]:.2f}'
+    return f_(h["o"]) + " → " + f_(h["c"])
 
 
 def fh_tab(store_):

@@ -52,6 +52,14 @@ def judge(rows):
     return True, "", op, cl, best
 
 
+def _hcp(rows):
+    """แฮนดิแคปทุกเจ้า -> {"o": [เรต, น้ำเหย้า, น้ำเยือน, เจ้า], "c": [...]} (เรตมุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ) หรือ None
+    · 23 ธ.ค. 2026 เจ้าของสั่ง: เก็บไว้ดูเทียบ + ตัวนับคู่ขนาน ⑫h (shadow.py) · ไม่เปลี่ยนกฎ ⑫"""
+    import apiodds as AO
+    sm = AO.summary(rows or [])
+    return {"o": sm["open"], "c": sm["close"]} if sm.get("open") and sm.get("close") else None
+
+
 def update(fa, snaps, sched, now):
     """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fa (dict ใน api_odds.json) {"cand", "flags", "skip"}"""
     import livescore as LS
@@ -70,6 +78,7 @@ def update(fa, snaps, sched, now):
             continue
         ok, why, op, cl, best = judge(rows)
         cand[mid] = {"mid": mid, "ko": _t(ko), "at": t, "ok": ok, "why": why, "open": op, "close": cl, "best": best,
+                     "hh": _hcp(s.get("hdph")), "hf": _hcp(s.get("hdp")),
                      "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                      "league": m.get("leagueShortName") or m.get("leagueName") or ""}
     finalize(fa, now)
@@ -91,7 +100,7 @@ def finalize(fa, now):
             op, cl = c["open"], c["close"]
             flags[mid] = {"rv": FHA_RV, "mid": mid, "ko": c["ko"], "at": c["at"], "name": c["name"], "league": c["league"],
                           "open": op, "line": cl[0], "w": cl[1], "wu": cl[2], "n": cl[3], "best": c.get("best"),
-                          "kind": "ou", "side": "a", "half": True}
+                          "kind": "ou", "side": "a", "half": True, "hh": c.get("hh"), "hf": c.get("hf")}
         else:
             d = skip.setdefault(c["ko"][:10], {})
             d[why] = d.get(why, 0) + 1
@@ -120,7 +129,7 @@ def watch_kos(fa, now):
     return sorted(out)
 
 
-KEEP_KEYS = ("rv", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft")
+KEEP_KEYS = ("rv", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft", "hh", "hf")
 
 
 def keep(state, fa, now=None):
