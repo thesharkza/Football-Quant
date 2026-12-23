@@ -92,7 +92,7 @@ def _flag_sys():
         "value365": ("⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "api_value365", VL.counted, VL.line_value, lambda f: "น้ำ Bet365 ≥ ราคายุติธรรม +2%"),
         "fh": ("⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto", FA.counted, None,
                lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น + แฮนดิแคปครึ่งแรกน้ำฝั่งต่อลด/ฝั่งรองขึ้น"),
-        "fhb": ("⑫b สูงครึ่งแรก ต่อ 1.5 + สูง 3.5", "fh_auto", (lambda f: FA.counted(f, "b")), None,
+        "fhb": ("⑫b สูงครึ่งแรก ต่อ ≥ 1.5 + สูง ≥ 3.5", "fh_auto", (lambda f: FA.counted(f, "b")), None,
                 lambda f: "สูงครึ่งแรก: ราคาปิดเต็มเวลา ทีมต่อ ≥ 1.5 และสูง/ต่ำ ≥ 3.5"),
         "fh1": ("⑫ v1 กฎเดิม (ไม่นับแล้ว)", "fh_auto", (lambda f: FA.counted(f, 1)), None,
                 lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
