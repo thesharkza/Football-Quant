@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 4                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 5                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -540,6 +540,7 @@ def step(data_dir, key, opts, now=None):
             rid = analyse(data_dir, it, snap, raw, opts, _now(), sat)
             _upd(data_dir, it["mid"], st="done", rid=rid, at=_fmt(_now()), err=None)
             done += 1
+            _tg(data_dir, it["mid"], rid)
         except Exception as e:  # noqa
             _upd(data_dir, it["mid"], st="err", err=f"{type(e).__name__}: {str(e)[:160]}", **{"try": _fmt(now)})
     with _LOCK:                                         # ล้างคิวเก่า
@@ -555,6 +556,20 @@ def step(data_dir, key, opts, now=None):
                 g.pop(k)
             save(data_dir, d)
     return done
+
+
+def _tg(data_dir, mid, rid):
+    """📋 ส่งผลวิเคราะห์คู่นี้เข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง) · ครั้งเดียวต่อคู่ · ส่งไม่ได้ไม่กระทบการวิเคราะห์"""
+    try:
+        import football_quant_v58 as q
+        import telebot as TB
+        rec = next((r for r in q.Store(data_dir).history if r.get("id") == rid), None)
+        if rec:
+            ok = TB.send_rec(data_dir, rec)
+            if ok is not None:
+                _upd(data_dir, mid, tg=bool(ok))
+    except Exception:  # noqa
+        pass
 
 
 def _loop(data_dir, ver):

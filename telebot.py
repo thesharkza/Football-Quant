@@ -188,7 +188,8 @@ def items(db, now):
 
 
 # ---------------------------------------------------------------- รอบทำงาน (apiodds loop)
-SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎีราคาไหล ⑦", "t": "🌊 ⑬ ราคาไหลต่อเนื่อง", "h": "🤖 ⑫ สูงครึ่งแรก (หลังมีราคาปิด)"}
+SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎีราคาไหล ⑦", "t": "🌊 ⑬ ราคาไหลต่อเนื่อง", "h": "🤖 ⑫ สูงครึ่งแรก (หลังมีราคาปิด)",
+           "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่"}
 TG_OFF_DEFAULT = ["t"]            # ⑬ ระงับไว้ก่อน (เจ้าของสั่ง 22 ธ.ค. 2026: เก็บข้อมูลหลังบ้านให้ชัวร์ก่อน) · ระบบยังเก็บไม้ตามปกติ
 
 
@@ -252,6 +253,54 @@ def step(data_dir, now=None):
     if done:
         STATUS["n"] = STATUS.get("n", 0) + len(done)
     return len(done)
+
+
+# ---------------------------------------------------------------- 📋 ผลวิเคราะห์อัตโนมัติรายคู่ (23 ธ.ค. 2026 เจ้าของสั่ง)
+# apiauto เรียกหลังวิเคราะห์คู่เสร็จ (ครั้งเดียวต่อคู่) · ดูอย่างเดียว ไม่เปลี่ยนไม้หรือการนับใด ๆ
+def rec_text(rec):
+    """ระเบียนที่วิเคราะห์จาก API -> ข้อความสรุปสั้น"""
+    import verdict as V
+    fe, pk, m_ = rec.get("features") or {}, rec.get("pick") or {}, rec.get("match") or {}
+    ko = str((rec.get("api_auto") or {}).get("ko") or fe.get("kickoff_th") or "")
+    d = V.decide(rec)
+    if d["act"] == "bet":
+        vd = f"✅ แทง {d['label']}" + (f" @{d['price']:.2f}" if d.get("price") else "") + (f" ({_book(d['book'])})" if d.get("book") else "")
+    elif d["act"] == "check":
+        vd = f"⚠️ ตรวจราคาก่อนแทง: {d['label']}"
+    else:
+        vd = "⏭️ ข้าม"
+    lines = [f"📋 วิเคราะห์อัตโนมัติ · {ko[5:16]}", f"🏆 {m_.get('league') or ''}".rstrip(),
+             f"⚽ {fe.get('home', '')} v {fe.get('away', '')}", f"📌 บทสรุป: {vd}"]
+    if d["act"] != "skip" and d.get("ev") is not None:
+        lines.append(f"EV ที่ราคาดีสุด {d['ev']:+.1%}")
+    lines.append(f"ระบบหลัก: {pk.get('label', '-')}" + (" (ไม้ข้าม)" if pk.get("skip") else ""))
+    why = [w for w in (d.get("why") or []) if w][:2]
+    if why:
+        lines.append("เหตุผล: " + " · ".join(why))
+    if d.get("checks"):
+        lines.append("ตรวจ: " + " · ".join(str(x) for x in d["checks"][:2]))
+    try:
+        import gate as GT
+        pn = GT.paper_note()
+        if pn and pn[1] == "paper":
+            lines.append("🧻 ไม้กระดาษ: ยังไม่มีระบบผ่านเกณฑ์ราคาปิด")
+    except Exception:  # noqa
+        pass
+    return "\n".join(x for x in lines if x)
+
+
+def send_rec(data_dir, rec):
+    """ส่งผลวิเคราะห์ 1 คู่ -> True (ส่งแล้ว) / False (ส่งไม่สำเร็จ) / None (ไม่ได้ตั้งค่า หรือปิดระบบ "a")"""
+    if not ready() or "a" in _state_off(data_dir):
+        return None
+    try:
+        ok = bool(send(rec_text(rec)))
+    except Exception as e:  # noqa
+        STATUS["err"] = f"{type(e).__name__}: {str(e)[:160]}"
+        ok = False
+    if ok:
+        STATUS["n"] = STATUS.get("n", 0) + 1
+    return ok
 
 
 def keep(state, db):
