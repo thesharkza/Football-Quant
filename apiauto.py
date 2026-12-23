@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 3                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 4                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -30,6 +30,9 @@ AA_RETRY = 20                   # นาที: รอราคา/ดึงไ�
 AA_STOP = 175                   # ไม่เริ่มคู่ใหม่เมื่อวันนี้เรียก API ครบเท่านี้ (ราคาปิดของไม้เราได้ถึง apiodds.BG_BUDGET · เหลือให้ปุ่มกดเอง)
 AA_LIST_H = 24                  # รายการให้เลือก: คู่ที่จะเตะภายในกี่ชั่วโมง
 AA_TICK = 60
+AA_PICK_GAP = 30                # นาที: เลือกคู่อัตโนมัติทุกเท่านี้ (23 ธ.ค. 2026 เจ้าของสั่ง)
+AA_PICK_AHEAD = 6 * 60          # นาที: เลือกเฉพาะคู่ที่จะเตะภายในเท่านี้
+AA_HIST_MIN = 5                 # ลีกที่เคยวิเคราะห์อย่างน้อยเท่านี้คู่ = เข้าเกณฑ์ (เจ้าของเลือก 23 ธ.ค. 2026)
 AA_KEEP = 3                     # วัน: เก็บคิวที่เสร็จแล้วไว้แสดง
 ISP = "https://api.isportsapi.com/sport/football/"
 
@@ -168,6 +171,90 @@ def clear_done(data_dir):
         if ks:
             save(data_dir, d)
         return len(ks)
+
+
+# ---------------------------------------------------------------- เลือกคู่อัตโนมัติ (23 ธ.ค. 2026 เจ้าของสั่ง: ลีกใหญ่ + ลีกที่เคยวิเคราะห์)
+_DEM = {"english": "england", "spanish": "spain", "italian": "italy", "german": "germany", "french": "france",
+        "dutch": "netherlands", "holland": "netherlands", "portuguese": "portugal", "turkish": "turkey", "japanese": "japan",
+        "korean": "korea", "chinese": "china", "australian": "australia", "brazilian": "brazil", "argentine": "argentina",
+        "argentinian": "argentina", "scottish": "scotland", "belgian": "belgium", "danish": "denmark", "swedish": "sweden",
+        "norwegian": "norway", "polish": "poland", "romanian": "romania", "russian": "russia", "ukrainian": "ukraine",
+        "greek": "greece", "austrian": "austria", "swiss": "switzerland", "croatian": "croatia", "serbian": "serbia",
+        "egyptian": "egypt", "mexican": "mexico", "american": "usa", "thai": "thailand", "vietnamese": "vietnam",
+        "indonesian": "indonesia", "indian": "india", "emirati": "uae", "qatari": "qatar", "iranian": "iran", "israeli": "israel",
+        "finnish": "finland", "irish": "ireland", "welsh": "wales", "chilean": "chile", "colombian": "colombia",
+        "uruguayan": "uruguay", "peruvian": "peru", "paraguayan": "paraguay", "ecuadorian": "ecuador", "hungarian": "hungary",
+        "bulgarian": "bulgaria", "kuwaiti": "kuwait", "malaysian": "malaysia", "singaporean": "singapore", "czech": "czech"}
+_DROP = {"league", "football", "the", "of", "fc"}
+_YOUTH = re.compile(r"^(u\d{2}|women|womens|w|youth|reserve|reserves)$")
+BIG = ["England Premier League", "England Championship", "English Football League Championship", "Spain La Liga",
+       "Spain Primera Division", "Spain Segunda Division", "Italy Serie A", "Italy Serie B", "Germany Bundesliga", "Bundesliga",
+       "Germany Bundesliga 2", "Germany 2 Bundesliga", "France Ligue 1", "France Ligue 2", "UEFA Champions League",
+       "UEFA Europa League", "UEFA Europa Conference League", "UEFA Conference League", "Netherlands Eredivisie",
+       "Portugal Primeira Liga", "Portugal Liga Portugal", "Portugal Liga NOS", "Turkey Super Lig", "Turkey Super League",
+       "Belgium Pro League", "Belgium First Division A", "Scotland Premiership", "Saudi Professional League", "Saudi Pro League",
+       "Japan J1 League", "Japan J League", "Korea K League 1", "Korea K1 League", "USA Major League Soccer", "Major League Soccer",
+       "Brazil Serie A", "Argentina Primera Division", "Argentina Liga Profesional", "Australia A-League",
+       "AFC Champions League Elite", "AFC Champions League", "Mexico Liga MX", "Denmark Superliga", "Switzerland Super League",
+       "Austria Bundesliga", "Greece Super League", "Thailand League 1", "Thai League 1", "China Super League"]
+
+
+def lg_key(name):
+    """ชื่อลีก (รูป/API สะกดต่างกัน) -> คีย์เทียบ: ตัดส่วนหลัง " - ", แปลงชื่อชาติเป็นประเทศ, ตัดคำทั่วไป"""
+    t = str(name or "").lower().split(" - ")[0]
+    for a, b in (("united states", "usa"), ("south korea", "korea"), ("korea republic", "korea"), ("saudi arabia", "saudi"),
+                 ("a-league", "aleague"), ("liga mx", "ligamx")):
+        t = t.replace(a, b)
+    toks = [_DEM.get(w, w) for w in re.findall(r"[a-z0-9]+", t)]
+    return tuple(sorted({w for w in toks if w not in _DROP}))
+
+
+_BIG_KEYS = {lg_key(x) for x in BIG}
+
+
+def hist_keys(history, nmin=AA_HIST_MIN):
+    """ลีกที่เคยวิเคราะห์ ≥ nmin คู่ -> {คีย์: จำนวน}"""
+    c = {}
+    for r in history or []:
+        k = lg_key((r.get("match") or {}).get("league"))
+        if k:
+            c[k] = c.get(k, 0) + 1
+    return {k: n for k, n in c.items() if n >= nmin}
+
+
+def pick_reason(lg, keys, cfg=None):
+    """ลีกนี้เข้าเกณฑ์ไหม -> "big" / "hist" / "add" / None (คำที่ไม่เอาชนะทุกอย่าง)"""
+    cfg = cfg or {}
+    low = str(lg or "").lower()
+    if any(w and w in low for w in cfg.get("block") or []):
+        return None
+    k = lg_key(lg)
+    if k in _BIG_KEYS and not any(_YOUTH.match(w) for w in k):
+        return "big"
+    if k in (keys or ()):
+        return "hist"
+    if any(w and w in low for w in cfg.get("add") or []):
+        return "add"
+    return None
+
+
+def auto_pick(data_dir, key, cfg, now=None):
+    """เลือกคู่ที่จะเตะภายใน AA_PICK_AHEAD จากลีกที่เข้าเกณฑ์ -> คิว (เพดานวันเดียวกับที่ติ๊กเอง) -> (เพิ่ม, เกินเพดาน, ที่เข้าเกณฑ์)"""
+    now = now or _now()
+    items, _ = choices(key, now)
+    keys = set(map(tuple, cfg.get("keys") or ()))
+    cand = []
+    for it in items:
+        ko = _pt(it.get("ko"))
+        if not ko or (ko - now).total_seconds() / 60 > AA_PICK_AHEAD:
+            continue
+        why = pick_reason(it.get("lg"), keys, cfg)
+        if not why or (it.get("nb") is not None and it["nb"] < AA_MIN_BOOKS):
+            continue
+        cand.append(dict(it, auto=why))
+    cand.sort(key=lambda x: (x["auto"] != "big", x["ko"]))
+    added, over = add(data_dir, cand, now)
+    return added, over, len(cand)
 
 
 def day_count(d, dy):
@@ -477,6 +564,15 @@ def _loop(data_dir, ver):
             return
         key, opts = mod.STATUS.get("_key"), mod.STATUS.get("_opts")
         if key:
+            cfg = mod.STATUS.get("_auto") or {}
+            lp = mod.STATUS.get("pick_t") or 0
+            if cfg.get("on") and time.time() - lp >= AA_PICK_GAP * 60:
+                mod.STATUS["pick_t"] = time.time()
+                try:
+                    a, o, nc = mod.auto_pick(data_dir, key, cfg)
+                    mod.STATUS["pick"] = {"at": _fmt(mod._now()), "added": a, "over": len(o), "cand": nc, "err": None}
+                except Exception as e:  # noqa
+                    mod.STATUS["pick"] = {"at": _fmt(mod._now()), "err": f"{type(e).__name__}: {str(e)[:160]}"}
             try:
                 n = mod.step(data_dir, key, opts)
                 mod.STATUS.update(state="ทำงานอยู่", err=None, **({"at": _fmt(mod._now()), "last_n": n} if n else {}))
@@ -485,11 +581,13 @@ def _loop(data_dir, ver):
         time.sleep(AA_TICK)
 
 
-def ensure(data_dir, key, opts=None):
-    """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key และค่าตั้ง Gemini ทุกครั้งที่เรียก"""
+def ensure(data_dir, key, opts=None, auto=None):
+    """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key ค่าตั้ง Gemini และค่าเลือกคู่อัตโนมัติ ทุกครั้งที่เรียก"""
     if not key:
         return
     STATUS["_key"] = key
+    if auto is not None:
+        STATUS["_auto"] = auto
     if opts and opts.get("api_key"):
         STATUS["_opts"] = {k: opts.get(k) for k in ("api_key", "model_ctx", "team_news")}
     name = f"{_THREAD_NAME}-{AA_VER}"

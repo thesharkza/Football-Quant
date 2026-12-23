@@ -808,6 +808,23 @@ def legacy_on():
     return bool(page_store().state.get("legacy_ui"))
 
 
+def aa_auto_on():
+    return page_store().state.get("aa_auto", True) is not False
+
+
+def _kw_list(txt):
+    import re
+    return [w.strip().lower() for w in re.split(r"[,\n]", str(txt or "")) if w.strip()]
+
+
+def aa_auto_cfg():
+    """ค่าเลือกคู่อัตโนมัติสำหรับเธรด apiauto: ลีกที่เคยวิเคราะห์ ≥ AA_HIST_MIN คู่ + คำเพิ่ม/คำไม่เอา"""
+    import apiauto as AA
+    st_ = page_store().state
+    return {"on": aa_auto_on(), "keys": list(AA.hist_keys(page_store().history)),
+            "add": _kw_list(st_.get("aa_lg_add")), "block": _kw_list(st_.get("aa_lg_block"))}
+
+
 def _ls_key():
     """key หลักของ API สกอร์ (livescore.py) · ตั้งรายการ key ทั้งหมด (หลัก + THSCORE_API_KEY_2) ให้ livescore สลับเองเมื่อโควตาใกล้หมด"""
     import livescore as LS
@@ -2039,9 +2056,10 @@ try:                                                # ราคาเปิด/�
     if IS_ADMIN:                                     # วิเคราะห์อัตโนมัติจาก API (apiauto.py · 19 ธ.ค. 2026): เธรด + คิวกันรีบูต
         try:
             import apiauto as _AA
-            _AA.set_paused(DATA_DIR, not legacy_on())   # ซ่อนระบบเดิม (20 ธ.ค. 2026) = หยุดวิเคราะห์คิว
-            if legacy_on():
-                _AA.ensure(DATA_DIR, _ls_key(), get_opts())
+            _aa_on = aa_auto_on()                       # เลือกคู่อัตโนมัติ (23 ธ.ค. 2026): คิวทำงานแม้ซ่อนระบบส่งรูป
+            _AA.set_paused(DATA_DIR, not (legacy_on() or _aa_on))
+            if legacy_on() or _aa_on:
+                _AA.ensure(DATA_DIR, _ls_key(), get_opts(), aa_auto_cfg())
             _AA.restore(page_store().state, DATA_DIR)
             if _AA.mirror(page_store().state, DATA_DIR):
                 page_store().save()
@@ -2437,6 +2455,51 @@ def daily_view(store_):
         st.text(v.get("plain", ""))
 
 
+def auto_pick_panel():
+    """🤖 เลือกคู่อัตโนมัติ (23 ธ.ค. 2026 เจ้าของสั่ง แทนกล่อง 💰 ⑨): ลีกใหญ่ + ลีกที่เคยวิเคราะห์ -> คิววิเคราะห์ -> แท็บบันทึกผล"""
+    import apiauto as AA
+    store_ = page_store()
+    st_ = store_.state
+    st.markdown("#### 🤖 วิเคราะห์อัตโนมัติจาก API · ลีกใหญ่ + ลีกที่เคยวิเคราะห์")
+    on = st.toggle("เลือกคู่ให้อัตโนมัติ", value=aa_auto_on(), key="aa_auto_t")
+    if on != aa_auto_on():
+        st_["aa_auto"] = on
+        store_.save()
+        st.rerun()
+    hk = AA.hist_keys(store_.history)
+    st.caption(f"ทุก {AA.AA_PICK_GAP} นาที ระบบหาคู่ที่จะเตะภายใน {AA.AA_PICK_AHEAD // 60} ชม. จากลีกใหญ่ ({len(AA.BIG)} ชื่อ ไม่รวมเยาวชน/หญิง) "
+               f"และลีกที่เคยวิเคราะห์ ≥ {AA.AA_HIST_MIN} คู่ ({len(hk)} ลีก) · ต้องมีราคาแฮนดิแคป ≥ {AA.AA_MIN_BOOKS} เจ้า · "
+               f"รวมกับที่ติ๊กเองไม่เกิน {AA.AA_DAY_MAX} คู่/วัน (ลีกใหญ่ก่อน) · วิเคราะห์ช่วง {AA.AA_WIN[1]} นาทีก่อนเตะ · "
+               "ไม้ที่ได้ไปอยู่ในแท็บบันทึกผล")
+    pk = AA.STATUS.get("pick")
+    if not on:
+        st.caption("ปิดอยู่: ไม่เลือกคู่ใหม่ (คู่ที่อยู่ในคิวยังวิเคราะห์ต่อ)")
+    elif pk:
+        st.caption(f"เลือกล่าสุด {pk.get('at')} · " + (f"ผิดพลาด: {pk['err']}" if pk.get("err") else
+                   f"เข้าเกณฑ์ {pk.get('cand', 0)} คู่ · เพิ่มเข้าคิว {pk.get('added', 0)} · เกินเพดาน {pk.get('over', 0)}"))
+    else:
+        st.caption("รอรอบเลือกคู่แรกของเธรด")
+    with st.expander("⚙️ ลีกที่ให้เลือก"):
+        a_ = st.text_area("คำเพิ่ม (ชื่อลีกที่มีคำนี้ = เลือกด้วย · คั่นด้วย , หรือขึ้นบรรทัดใหม่)", value=st_.get("aa_lg_add") or "",
+                          key="aa_lg_add_t", height=70)
+        b_ = st.text_area("คำที่ไม่เอา (ชื่อลีกที่มีคำนี้ = ไม่เลือก ชนะทุกข้อ)", value=st_.get("aa_lg_block") or "",
+                          key="aa_lg_block_t", height=70)
+        if st.button("บันทึกคำ", key="aa_lg_save"):
+            st_["aa_lg_add"], st_["aa_lg_block"] = a_.strip(), b_.strip()
+            store_.save()
+            st.toast("บันทึกแล้ว · ใช้ในรอบเลือกคู่ถัดไป")
+        st.caption("ลีกใหญ่: " + " · ".join(AA.BIG))
+        names = {}
+        for r in store_.history:
+            nm = (r.get("match") or {}).get("league")
+            k = AA.lg_key(nm)
+            if k in hk:
+                names.setdefault(k, {}).setdefault(nm, 0)
+                names[k][nm] += 1
+        st.caption(f"ลีกที่เคยวิเคราะห์ ≥ {AA.AA_HIST_MIN} คู่: " + " · ".join(
+            f"{max(names[k], key=names[k].get)} ({n})" for k, n in sorted(hk.items(), key=lambda x: -x[1]) if k in names))
+
+
 _AA_ST = {"wait": "⏳ รอ", "run": "🔄 กำลังวิเคราะห์", "done": "✅ เสร็จ", "err": "⚠️ มีปัญหา (จะลองใหม่)", "late": "⏰ ไม่ทัน"}
 
 
@@ -2469,7 +2532,8 @@ def api_auto_panel():
                 stt += f" · วิเคราะห์ราว {max(ko - timedelta(minutes=AA.AA_WIN[1]), now).strftime('%H:%M')}"
             if x.get("st") in ("err", "late") and x.get("err"):
                 stt += f" · {x['err']}"
-            rows.append([(x.get("ko") or "")[5:16], f'{x.get("home", "")} v {x.get("away", "")}', x.get("lg", ""), stt])
+            rows.append([(x.get("ko") or "")[5:16], ("🤖 " if x.get("auto") else "") + f'{x.get("home", "")} v {x.get("away", "")}',
+                         x.get("lg", ""), stt])
         n_ = {k: sum(1 for x in qq if x.get("st") == k) for k in _AA_ST}
         st.markdown("**คิว** · " + " · ".join(f"{_AA_ST[k]} {v}" for k, v in n_.items() if v))
         st.markdown(html_table(["เตะ", "คู่", "ลีก", "สถานะ"], rows), unsafe_allow_html=True)
@@ -2536,26 +2600,23 @@ with tab1:
         risk_banner(page_store())
         if IS_ADMIN:
             paper_banner()
-            try:
-                value_panel(page_store())
+            try:                                    # 💰 ⑨ ยกเลิก 23 ธ.ค. 2026 -> เลือกคู่อัตโนมัติ + คิววิเคราะห์
+                auto_pick_panel()
+                api_auto_panel()
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
-                st.warning(f"ส่วนราคาดีกว่าเจ้าคมมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+                st.warning(f"ส่วนวิเคราะห์อัตโนมัติมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
             try:
                 trend_now("an")
             except Exception as e_:  # noqa
                 st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
-            _lg = st.toggle("แสดงระบบวิเคราะห์เดิม (ส่งรูป · ⚡ วิเคราะห์จาก API)", value=legacy_on(), key="legacy_ui_t",
-                            help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 (ระบบหลักไม่ผ่านเกณฑ์) · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
-                                 "ซ่อนอยู่ = หยุดวิเคราะห์คิวอัตโนมัติ (คิวยังอยู่)")
+            _lg = st.toggle("แสดงระบบส่งรูปแบบเดิม", value=legacy_on(), key="legacy_ui_t",
+                            help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
+                                 "คิววิเคราะห์จาก API ทำงานเมื่อเปิดเลือกคู่อัตโนมัติหรือเปิดระบบเดิม")
             if _lg != legacy_on():
                 page_store().state["legacy_ui"] = _lg
                 page_store().save()
                 st.rerun()
             if _lg:
-                try:
-                    api_auto_panel()
-                except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
-                    st.warning(f"ส่วนวิเคราะห์จาก API มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
                 st.markdown("#### 🖼️ หรือส่งรูปแบบเดิม")
     if _tab_open(tab1) and (not IS_ADMIN or legacy_on()):   # ระบบวิเคราะห์เดิม (ผู้ดูแลซ่อนได้ · ผู้ใช้ทั่วไปเห็นตามเดิม)
         ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
