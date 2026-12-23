@@ -96,7 +96,11 @@ def _flag_sys():
                 lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }
     import shadow as SV
-    for k, (nm, sk, src, _) in SV.SETS.items():         # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
+    for k, (nm, sk, src, _) in SV.SETS.items():         # ⑤w ⑤n ⑬n ⑤r ตัวนับคู่ขนาน (23 ธ.ค. 2026)
+        if src == "move_rev":                            # ⑤r: ไม้ ⑤ กลับด้าน (SV.src_rows)
+            out[k] = (nm, (lambda st, k=k: SV.src_rows(k, st)), (lambda f, k=k: SV.counted(k, f)), AR.line_move,
+                      lambda f: "สวนฝั่งที่ราคาขยับแรง")
+            continue
         b = out[src]
         out[k] = (nm, sk, (lambda f, k=k: SV.counted(k, f)), b[3], b[4])
     for b, bn in SH.SH_BOOKS.items():
@@ -194,7 +198,8 @@ def _flag_row(key, f, spec):
 
 def _rows_flag(key, spec, state, wk, end):
     _, skey, counted, _, _ = spec
-    fl = [f for f in (state.get(skey) or []) if counted(f) and wk <= str(f.get("ko", ""))[:10] <= end]
+    src = skey(state) if callable(skey) else (state.get(skey) or [])
+    fl = [f for f in src if counted(f) and wk <= str(f.get("ko", ""))[:10] <= end]
     fl.sort(key=lambda f: f.get("ko", ""))
     return [_flag_row(key, f, spec) for f in fl]
 

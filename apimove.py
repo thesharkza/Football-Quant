@@ -102,6 +102,8 @@ def update(mv, snaps, sched, now, ours=None):
                 if abs(c[0] - f["to"][0]) < 1e-9:
                     pc = c[1] if f["side"] == "a" else 1 - c[1]
                     cl.update(p=round(pc, 4), clv=round((1 + f["w"]) * pc - 1, 4) if f.get("w") is not None else None)
+                    if f.get("wr") is not None:            # ⑤r: ฝั่งตรงข้าม (shadow.py · 23 ธ.ค. 2026)
+                        cl["clv_r"] = round((1 + f["wr"]) * (1 - pc) - 1, 4)
                 else:
                     cl["dir"] = "for" if strong(kind, f["to"], c) == f["side"] else "against"
                 f["close"] = cl
@@ -112,6 +114,7 @@ def update(mv, snaps, sched, now, ours=None):
             if not side:
                 continue
             w, bk = _best(s.get(kind) or [], c[0], side)
+            wr, bkr = _best(s.get(kind) or [], c[0], "b" if side == "a" else "a")   # น้ำดีสุดฝั่งตรงข้าม (⑤r)
             rid, our_m = ours.get(mid, (None, None))
             rel = None
             if our_m:
@@ -119,7 +122,7 @@ def update(mv, snaps, sched, now, ours=None):
                 if mine and mine[0] == kind:
                     rel = "for" if mine[1] == side else "against"
             flags[k] = {"mid": mid, "kind": kind, "side": side, "from": p[kind][:2], "to": c[:2], "n": c[2], "open": c[3],
-                        "w": w, "book": bk, "at": t, "prev_at": pt, "ko": _t(ko),
+                        "w": w, "book": bk, "wr": wr, "bookr": bkr, "at": t, "prev_at": pt, "ko": _t(ko),
                         "lead": int((ko - now).total_seconds() // 60),
                         "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                         "league": m.get("leagueShortName") or m.get("leagueName") or "", "rid": rid, "ours": rel}
@@ -173,7 +176,7 @@ def keep(state, mv, now):
     for f in (mv.get("flags") or {}).values():
         k2 = (f["mid"], f["kind"])
         if f.get("close_final") and f.get("close") and counted(f) and k2 not in have:
-            kept.append({k: f.get(k) for k in ("mid", "kind", "side", "from", "to", "n", "w", "book", "at", "ko", "lead", "name",
+            kept.append({k: f.get(k) for k in ("mid", "kind", "side", "from", "to", "n", "w", "book", "wr", "bookr", "at", "ko", "lead", "name",
                                                "league", "rid", "ours", "close", "res")})
             new = True
         elif k2 in have and f.get("res") is not None and have[k2].get("res") is None:
