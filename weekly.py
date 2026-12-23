@@ -830,6 +830,14 @@ def put_report(state, it):
     state["ai_reports"] = rs[:RP_KEEP]
 
 
+def del_reports(state, idx=None):
+    """ลบผล 🔬 ตามลำดับที่เลือก (None = ลบทั้งหมด) -> จำนวนที่ลบ · ai_reports เขียนจากหน้าเว็บเท่านั้น ลบแล้วไม่ถูกเติมกลับ"""
+    rs = list(state.get("ai_reports") or [])
+    keep = [] if idx is None else [r for j, r in enumerate(rs) if j not in set(idx)]
+    state["ai_reports"] = keep
+    return len(rs) - len(keep)
+
+
 def _body(it):
     head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n"
     if it.get("err") and it.get("text"):
