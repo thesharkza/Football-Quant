@@ -16,7 +16,13 @@ AF_TZ = "Asia/Bangkok"
 SHARP = {"pinnacle": "Pinnacle", "sbobet": "Sbobet", "bet365": "Bet365", "188bet": "188Bet", "1xbet": "1xBet"}
 
 
+AF_OFF = True   # เจ้าของสั่ง 23 ธ.ค. 2026: งดใช้ API-Football (แผนฟรีดึงข้อมูลปัจจุบันไม่ได้จนกว่าจะซื้อ) -> ไม่เรียกเลยทุกงาน
+AF_OFF_MSG = "งดใช้ API-Football (แผนฟรีดึงข้อมูลปัจจุบันไม่ได้)"
+
+
 def _get(path, params, key):
+    if AF_OFF:
+        return None, AF_OFF_MSG
     url = AF_URL + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"x-apisports-key": key, "User-Agent": "football-quant-test"})
     try:

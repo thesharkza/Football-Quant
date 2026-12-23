@@ -61,6 +61,9 @@ def save(data_dir, d):
 
 def af_key():
     try:
+        import apifootball as AF
+        if AF.AF_OFF:
+            return None
         import aiauto as AIA
         return AIA.STATUS.get("_af")
     except Exception:  # noqa

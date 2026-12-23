@@ -648,7 +648,14 @@ def ensure(data_dir, key, opts=None, on=True, af_key=None):
     """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดตค่าตั้ง Gemini/คีย์/สวิตช์ทุกครั้งที่หน้าเว็บโหลด (แอดมิน)"""
     STATUS["_key"] = key
     STATUS["_on"] = bool(on)
-    if af_key:
+    try:
+        import apifootball as _AF
+        _off = _AF.AF_OFF
+    except Exception:  # noqa
+        _off = False
+    if _off:
+        STATUS["_af"] = None                              # งดใช้ API-Football -> ตารางจับคู่ทีม/ทดสอบราคา/สำรองหยุดหมด
+    elif af_key:
         STATUS["_af"] = af_key
     if opts and opts.get("api_key"):
         STATUS["_opts"] = {k: opts.get(k) for k in ("api_key", "model_ai", "model_sum")}

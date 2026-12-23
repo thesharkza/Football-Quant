@@ -1014,6 +1014,10 @@ def afb_ui():
     import pandas as pd
     d = AFB.load(DATA_DIR)
     now = AFB._now()
+    import apifootball as AF
+    if AF.AF_OFF:
+        st.caption("🛟 API-Football สำรอง: ⏸️ งดใช้ (สกอร์สำรอง · ข้อมูลทีมสำรอง · ทดสอบความถี่ราคา · ตารางจับคู่ทีม 🔗 หยุดหมด)")
+        return
     st.markdown("**🛟 API-Football สำรอง** (ใช้เมื่อ iSports ใช้ไม่ได้)")
     st.caption(f"สกอร์ให้บันทึกผลอัตโนมัติ: คู่ที่เตะแล้ว ≥ {AFB.AFB_AFTER} นาที ที่ iSports ยังไม่มีผล และ iSports หมดโควตา หรือเตะไปแล้ว ≥ {AFB.AFB_LATE} นาที "
                "· จับคู่ด้วยตารางจับคู่ทีม 🔗 (ไม่ใช้ชื่อ) · ต่อเวลา/จุดโทษ = บันทึกเอง · ข้อมูลทีมให้ AI: ผู้เล่นเจ็บ + ตัวจริงเมื่อ iSports ล้มเหลว "
@@ -1039,6 +1043,9 @@ def afb_ui():
 def apifb_probe_ui():
     """ตั้งค่าขั้นสูง: ทดสอบ API-Football (21 ธ.ค. 2026 เจ้าของขอ) · key จาก Secrets APIFOOTBALL_KEY · โควตาของ API-Football เอง"""
     import apifootball as AF
+    if AF.AF_OFF:
+        st.caption("🧪 ทดสอบ API-Football: ⏸️ งดใช้แล้ว (เจ้าของสั่ง 23 ธ.ค. 2026 · แผนฟรีดึงข้อมูลปัจจุบันไม่ได้) · ไม่มีงานไหนเรียก API-Football")
+        return
     key = secret(AF.AF_KEY_NAME)
     if not key:
         st.caption(f"🧪 ทดสอบ API-Football: ใส่ key ใน Streamlit Secrets ชื่อ `{AF.AF_KEY_NAME}` แล้วโหลดหน้าใหม่")
@@ -1590,7 +1597,8 @@ def team_map_ui():
                "· ใช้ตารางแข่ง iSports ที่อยู่ในแคชเท่านั้น (ไม่ใช้โควตา iSports) · ทำเองทุก 30 นาทีเมื่อเปิดสวิตช์ 🤖 ใช้ Gemini อัตโนมัติ"
                + (f" · รอบล่าสุด {la.get('at')}: ดึง fixtures {la.get('af')} ครั้ง จับได้จากชื่อ {la.get('name')} คู่ · Gemini {la.get('gemini')}/{la.get('amb')} คู่" if la else "")
                + (f" · ⚠️ {sm['err']}" if sm.get("err") else "")
-               + ("" if secret("APIFOOTBALL_KEY") else " · ⚠️ ยังไม่ได้ตั้งค่า APIFOOTBALL_KEY ใน Secrets"))
+               + (" · ⏸️ หยุดอยู่: งดใช้ API-Football" if getattr(__import__("apifootball"), "AF_OFF", False)
+                  else ("" if secret("APIFOOTBALL_KEY") else " · ⚠️ ยังไม่ได้ตั้งค่า APIFOOTBALL_KEY ใน Secrets")))
     if sm["teams"]:
         tr, lr = TM.csv_rows(DATA_DIR)
         c1, c2 = st.columns(2)
