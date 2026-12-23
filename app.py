@@ -3760,7 +3760,7 @@ def fh_auto_section(store_):
 
 
 def fh_b_section(store_):
-    """⑫b สูงครึ่งแรก · ต่อ 1.5 + สูง 3.5 (23 ธ.ค. 2026 เจ้าของสั่ง: โหมดแยกจาก ⑫ ไม่ใช้เงื่อนไขเรต/น้ำเดิม)"""
+    """⑫b สูงครึ่งแรก · ต่อ ≥ 1.5 + สูง ≥ 3.5 (23 ธ.ค. 2026 เจ้าของสั่ง: โหมดแยกจาก ⑫ ไม่ใช้เงื่อนไขเรต/น้ำเดิม)"""
     import apiodds as AO
     import fhauto as FA
     import pandas as pd
@@ -3778,7 +3778,7 @@ def fh_b_section(store_):
         if not h or not o:
             return ""
         return f'{"เจ้าบ้าน" if h[0] < 0 else "ทีมเยือน"}ต่อ {abs(h[0]):g} · สูง/ต่ำ {o[0]:g}'
-    with st.expander(f"⑫b 🤖 สูงครึ่งแรก · ต่อ 1.5 + สูง 3.5 · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
+    with st.expander(f"⑫b 🤖 สูงครึ่งแรก · ต่อ ≥ 1.5 + สูง ≥ 3.5 · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
                      expanded=bool(op)):
         st.caption(f"คุณสั่ง 23 ธ.ค. 2026 · โหมดแยกจาก ⑫ (ไม่ใช้เงื่อนไขเรต/น้ำของ ⑫) · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า "
                    f"· ราคาปิดเต็มเวลา (รอบสุดท้าย ≤ {FA.FHA_CLOSE_MAX} นาทีก่อนเตะ · ค่ากลาง ≥ {FA.FHA_MIN_BOOKS} เจ้า): ทีมต่อ ≥ {FA.FHB_HDP:g} "
