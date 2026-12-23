@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 7                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 8                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -583,7 +583,7 @@ def _loop(data_dir, ver):
                     mod.STATUS["mirror_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 mod.STATUS.update(state="ทำงานอยู่", err=None,
                                   **({"at": _fmt(mod._now()), "last": f"AI {a} · ข่าว {b} · เหตุผลราคาปิด {c}"} if a or b or c else {}))
-            except Exception as e:  # noqa
+            except (SystemExit, Exception) as e:  # noqa  # sys.exit จาก q._post_json ต้องไม่ทำให้เธรดหยุด
                 mod.STATUS.update(state="ผิดพลาด", at=_fmt(mod._now()), err=f"{type(e).__name__}: {str(e)[:160]}")
         elif not on:
             mod.STATUS.update(state="ปิดอยู่")

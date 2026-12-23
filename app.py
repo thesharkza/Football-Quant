@@ -2226,21 +2226,39 @@ def ai_report_view(store_):
         ml_ = WK.mail_ready() and st.checkbox("ส่งอีเมลด้วย", value=False, key="rp_ml")   # อีเมลแสดงเฉพาะเมื่อใส่ SMTP ใน Secrets
         if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_, use_container_width=True):
             store_.state["rp_sel"] = sel_
-            with st.spinner(f"{model} กำลังวิเคราะห์..."):
+            import time as _t
+            box_ = st.status("⏳ เริ่มวิเคราะห์...", expanded=True)
+            t0_ = _t.time()
+            icons_ = {"data": "📥", "ai": "🤖", "sum": "📝"}
+
+            def _step(k, msg):
+                lab = f"{icons_.get(k, '⏳')} {msg}" + (" · อาจใช้ 1-4 นาที อย่าปิดหน้า" if k == "ai" else "")
+                box_.update(label=lab)
+                box_.write(f"{lab}  ({int(_t.time() - t0_)} วินาที)")
+                st.toast(lab[:120])
+            with box_:
                 try:
-                    it = WK.report(store_.state, str(a_), str(b_), get_opts(), sel_, store_.history)
-                except Exception as e_:  # noqa
-                    st.error(f"AI ไม่สำเร็จ ({type(e_).__name__}: {str(e_)[:160]}) · แสดงสรุปแบบตารางแทน")
+                    it = WK.report(store_.state, str(a_), str(b_), get_opts(), sel_, store_.history, on_step=_step)
+                except (SystemExit, Exception) as e_:  # noqa
                     it = WK.report(store_.state, str(a_), str(b_), None, sel_, store_.history, force_plain=True)
-            if not it["n"]:
-                st.warning("ระบบที่เลือกไม่มีไม้ในช่วงนี้ (ระบบอาจเริ่มนับหลังช่วงที่เลือก) · ลองเลือก \"ทั้งหมด\" หรือระบบอื่น")
-            sent = []
-            if tg_:
-                n_, err_ = WK.send_telegram(it)
-                sent.append(f"Telegram {n_} แชท" if n_ else f"Telegram ไม่สำเร็จ ({err_})")
-            if ml_:
-                ok_, err_ = WK.send_email(it)
-                sent.append("อีเมลส่งแล้ว" if ok_ else f"อีเมลไม่สำเร็จ ({err_})")
+                    it["err"] = f"{type(e_).__name__}: {str(e_)[:200]}"
+                if it.get("err"):
+                    st.error(f'AI ไม่สำเร็จ: {it["err"]} · ใช้สรุปแบบตารางแทน')
+                if not it["n"]:
+                    st.warning("ระบบที่เลือกไม่มีไม้ในช่วงนี้ (ระบบอาจเริ่มนับหลังช่วงที่เลือก) · ลองเลือก \"ทั้งหมด\" หรือระบบอื่น")
+                sent = []
+                if tg_:
+                    _step("send", "กำลังส่งเข้า Telegram")
+                    n_, err_ = WK.send_telegram(it)
+                    sent.append(f"Telegram {n_} แชท" if n_ else f"Telegram ไม่สำเร็จ ({err_})")
+                if ml_:
+                    _step("send", "กำลังส่งอีเมล")
+                    ok_, err_ = WK.send_email(it)
+                    sent.append("อีเมลส่งแล้ว" if ok_ else f"อีเมลไม่สำเร็จ ({err_})")
+                done_ = ("✅ เสร็จแล้ว" if it.get("ai") else "⚠️ เสร็จแล้ว (สรุปแบบตาราง)") + f" · {int(_t.time() - t0_)} วินาที" + (" · " + " · ".join(sent) if sent else "")
+                box_.write(done_)
+            box_.update(label=done_, state="complete" if it.get("ai") or not it["n"] else "error", expanded=False)
+            st.toast(done_[:120])
             it["sent"] = " · ".join(sent)
             WK.put_report(store_.state, it)
             store_.save()
@@ -2253,7 +2271,8 @@ def ai_report_view(store_):
                      format_func=lambda j: f'{rs[j]["at"]} · {rs[j]["from"]} ถึง {rs[j]["to"]} · {len(rs[j].get("sys") or [])} ระบบ · {rs[j]["n"]} ไม้')
     v = rs[min(i, len(rs) - 1)]
     st.caption((f'วิเคราะห์โดย {v.get("model") or "Gemini"}' if v.get("ai") else "สรุปแบบตาราง (ไม่ใช้ AI)")
-               + " · ระบบ: " + " · ".join(v.get("sys") or []) + (f' · ส่ง: {v["sent"]}' if v.get("sent") else ""))
+               + " · ระบบ: " + " · ".join(v.get("sys") or []) + (f' · ส่ง: {v["sent"]}' if v.get("sent") else "")
+               + (f' · ⚠️ AI ไม่สำเร็จ: {v["err"]}' if v.get("err") else ""))
     if v.get("text"):
         st.markdown(v["text"])
         with st.expander("ตัวเลขดิบ (ไม่ใช้ AI)"):
@@ -2305,7 +2324,7 @@ def weekly_view(store_):
             with st.spinner(f"{model} กำลังวิเคราะห์..."):
                 try:
                     it = WK.make(store_.state, pick, get_opts(), sel=sel_ or None, history=store_.history)
-                except Exception as e_:  # noqa
+                except (SystemExit, Exception) as e_:  # noqa
                     st.error(f"AI ไม่สำเร็จ ({type(e_).__name__}: {str(e_)[:160]}) · แสดงสรุปแบบตารางแทน")
                     it = WK.make(store_.state, pick, None, force_plain=True, sel=sel_ or None, history=store_.history)
             WK.put(store_.state, DATA_DIR, pick, it)
