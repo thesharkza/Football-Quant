@@ -2653,7 +2653,11 @@ BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องท�
 # Store ของหน้าเว็บที่โหลดก่อนเธรดเขียน เคยบันทึกค่าเก่าทับ -> Store._keep_state รวมของในไฟล์กลับก่อนเขียน
 BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
                  "api_value", "api_value365", "fh_auto", "fh_auto_skip", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
-                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum")
+                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum",
+                 # การเรียนรู้ตอนบันทึกผล (autosettle บันทึกผลจากเธรดเบื้องหลัง · 23 ธ.ค. 2026) -> หน้าเว็บที่โหลดไว้ก่อนไม่เขียนทับ
+                 "weights", "shadow_weights", "learned_rules", "lifecycle", "meta", "guard_rules", "rule_stats")
+SETTLE_KEYS = ("status", "score", "pick_r", "pick_profit", "pick_profit_best", "role_r", "settle_seq", "settled_at",
+               "life_changes", "auto_settle", "paper", "ls", "fh")   # ช่องที่การบันทึกผลเขียน (Store._keep_new เติมกลับ)
 
 
 def _jkey(v):
@@ -5283,6 +5287,10 @@ class Store:
             if r.get("api_odds") and not m.get("api_odds"):
                 for k in BG_CLOSE_KEYS:
                     if r.get(k) is not None and m.get(k) is None:
+                        m[k] = r[k]
+            if r.get("status") == "settled" and r.get("auto_settle") and m.get("status") == "pending":
+                for k in SETTLE_KEYS:                   # ผลที่ autosettle บันทึกหลัง Store นี้โหลด -> ไม่ย้อนกลับเป็นรอผล
+                    if k in r:
                         m[k] = r[k]
 
     def _snap_state(self):

@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 36                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 37                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -484,6 +484,11 @@ def _loop(data_dir, ver):
                     import football_quant_v58 as q
                     import livescore as LS
                     LS.prefetch(q.Store(data_dir).history, key, budget=LS.cap(BG_BUDGET))
+                    try:                               # บันทึกผลอัตโนมัติคู่ที่จบแล้ว (autosettle · 23 ธ.ค. 2026 เจ้าของสั่ง) · อ่านจากแคช ไม่เรียก API
+                        import autosettle as ASET
+                        ASET.step(data_dir)
+                    except Exception as e:  # noqa
+                        mod.STATUS.update(as_err=f"{type(e).__name__}: {str(e)[:160]}")
             except Exception as e:  # noqa
                 mod.STATUS.update(pf_err=f"{type(e).__name__}: {str(e)[:160]}")
         t_end = time.time() + AO_TICK                  # หลับทีละวินาที: กดปุ่มค้นหาใหม่แล้วเริ่มรอบทันที
