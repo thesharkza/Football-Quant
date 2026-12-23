@@ -439,13 +439,17 @@ RP_FROM = "2026-12-14"            # ช่วง "ทั้งหมด" เร�
 _MAIL = globals().get("_MAIL") or {}
 
 
-def report(state, start, end, opts, sel, history=None, now=None, force_plain=False):
-    """-> {"at", "from", "to", "sys", "ai", "model", "text", "plain", "n"}"""
+def report(state, start, end, opts, sel, history=None, now=None, force_plain=False, on_step=None):
+    """-> {"at", "from", "to", "sys", "ai", "model", "text", "plain", "n"}
+    on_step(ขั้น, ข้อความ): "data" กำลังดึงข้อมูล · "ai" ส่งให้ AI · "sum" สรุปผล (หน้าเว็บใช้แสดงสถานะ)"""
+    step = on_step or (lambda *a: None)
     now = now or _now()
+    step("data", f"กำลังดึงข้อมูล {len(sel or [])} ระบบ ({start} ถึง {end})")
     f = facts(state, start, now, sel, history, end=end)
     n = sum(s["total"]["bets"] for s in f["systems"].values())
     txt, model, err = None, None, None
     if n and not force_plain and (opts or {}).get("api_key"):
+        step("ai", f"ส่งข้อมูล {n} ไม้ ({len(json.dumps(f, ensure_ascii=False)) // 1000} พันตัวอักษร) ให้ AI กำลังวิเคราะห์")
         try:
             txt, model = gemini_text(f, opts)
             if not txt:
@@ -454,6 +458,7 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
             err = str(e)[:300]
     elif n and not (opts or {}).get("api_key") and not force_plain:
         err = "ไม่มี Gemini API key"
+    step("sum", "กำลังสรุปผล" + (" (AI ไม่สำเร็จ ใช้ตารางแทน)" if err else "" if txt else " (ไม่มีไม้ ใช้ตาราง)"))
     return {"at": f["made"], "from": start, "to": end, "sys": list(f["systems"]), "ai": bool(txt), "model": model if txt else None,
             "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n, "err": err}
 
