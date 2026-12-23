@@ -344,6 +344,13 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - `autosettle.mid_of` accepts "af…". `autosettle.step` merges finished `ROWS` (status −1 with a score); half-time is applied only without `_noht`.
       - `afb.fid_of` reads the fixture id from "af…". `need_score` skips "af…" ids.
     - `apiodds.ensure` runs without an iSports key when `PX_SRC` is "af" (`AO_VER` 44).
+    - History collector uses iSports fully (owner, 24 Dec 2026: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่"). When `PX_SRC` is "af" (`apihist.full()`):
+      - It runs in its own thread (`apihist.ensure`, called from `apiodds.ensure`; `HIST_VER` 1), so iSports pacing never delays the API-Football price loop. `cycle` no longer calls `HI.step`.
+      - It calls `analysis` back to back (paced only by `livescore._get_paced`; keys switch and pause when out) until iSports reports every key out.
+      - No `HIST_STOP`, no `HIST_QUIET`, `limits()` = (`HIST_MAX_FULL`, 0).
+      - Matches come from iSports schedules for today + `HIST_DAYS` 4 days, refreshed every `HIST_SCHED_TTL` 30 min. A team is collected again after `HIST_RESEEN` 7 days.
+      - Status is in `apihist.STATUS` and shown in the 📚 expander.
+      - `AO_VER` 45.
     - Still on iSports (no API-Football equivalent or not worth it):
       - the history collector `apihist`;
       - name matching for legacy image records;

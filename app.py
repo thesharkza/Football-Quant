@@ -1941,7 +1941,15 @@ def api_hist_section():
         return
     today = q.now_th("%Y-%m-%d")
     with st.expander(f"📚 คลังข้อมูลย้อนหลังจาก API · {sm['n']:,} นัด"):
-        st.caption(f"ระบบเบื้องหลังเรียก analysis ของคู่ที่กำลังจะแข่ง (ลีกที่เราวิเคราะห์ก่อน แล้วทีมที่ยังไม่เคยเก็บ) "
+        if HI.full():
+            hs = HI.STATUS
+            st.caption(f"🔋 ใช้ iSports เต็มที่ (เจ้าของสั่ง 24 ธ.ค. 2026 · ราคาย้ายไป API-Football แล้ว): เธรดของคลังเรียก analysis ต่อเนื่อง "
+                       f"ทีละคู่จาก iSports ตารางแข่งวันนี้ + {HI.HIST_DAYS} วันข้างหน้า (ทีมที่ยังไม่เคยเก็บก่อน · เก็บซ้ำได้เมื่อเกิน {HI.HIST_RESEEN} วัน) "
+                       "จน iSports แจ้งว่า key หมด แล้วสลับ key/รอเอง"
+                       + (f" · ล่าสุด {hs['at'][11:]}" if hs.get("at") else " · เธรดยังไม่เริ่ม")
+                       + (f" · {hs['state']}" if hs.get("state") else "") + (f" · ⚠️ {hs['err']}" if hs.get("err") else ""))
+        else:
+            st.caption(f"ระบบเบื้องหลังเรียก analysis ของคู่ที่กำลังจะแข่ง (ลีกที่เราวิเคราะห์ก่อน แล้วทีมที่ยังไม่เคยเก็บ) "
                    f"ด้วยโควตาที่เหลือ ไม่เกิน {HI_limits()[0]} ครั้ง/วัน ห่างกัน {HI_limits()[1]} นาที และหยุดเมื่อใช้โควตาทั้งวันถึง {_ls_cap(HI.HIST_STOP)} "
                    "· แต่ละครั้งได้ H2H + 20 นัดล่าสุดของทั้งสองทีม พร้อมราคาเปิด/ปิด แฮนดิแคป 1X2 สูงต่ำ (ราคาของเจ้าเดียวใน API) "
                    "· ใช้หาไอเดียเท่านั้น ไม่ใช้แทนเกณฑ์ไปข้างหน้า")
@@ -1949,7 +1957,7 @@ def api_hist_section():
         c1.metric("นัดที่เก็บ", f"{sm['n']:,}")
         c2.metric("มีราคาแฮนดิแคปเปิด/ปิด", f"{sm['hdp']:,}")
         c3.metric("ลีก / ทีม", f"{sm['leagues']} / {sm['teams']}")
-        c4.metric("เรียกวันนี้", f"{sm['day'].get(today, 0)}/{HI_limits()[0]}")
+        c4.metric("เรียกวันนี้", f"{sm['day'].get(today, 0)}" + ("" if HI.full() else f"/{HI_limits()[0]}"))
         if sm["span"]:
             st.caption(f"ช่วงวันที่ของนัด: {sm['span'][0]} ถึง {sm['span'][1]} · เรียกล่าสุด {sm['last'] or '-'}"
                        + (f" · ผิดพลาดล่าสุด: {sm['err']}" if sm.get("err") else ""))

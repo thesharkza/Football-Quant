@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 44                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 45                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -480,7 +480,7 @@ def cycle(data_dir, key, now=None):
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
         import apihist as HI
-        if LS.calls_today() < LS.cap(HI.HIST_STOP):
+        if not HI.full() and LS.calls_today() < LS.cap(HI.HIST_STOP):   # โหมดเต็มที่ = เธรดของคลังเอง (ไม่ถ่วงเธรดราคา)
             HI.step(data_dir, key, _sched(LS, key, now), now, kos=[k for k in kos if k],
                     our_lgs=[v.get("lg") for v in db["map"].values() if v.get("lg")])
     except Exception:  # noqa
@@ -630,6 +630,11 @@ def bg_sync(data_dir, now=None):
 def ensure(data_dir, key):
     """เริ่มเธรดเบื้องหลัง (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key ทุกครั้งที่เรียก
     ราคา API-Football (PX_SRC "af") ไม่ต้องมี key iSports (24 ธ.ค. 2026)"""
+    try:                                               # คลังย้อนหลังใช้ iSports เต็มที่ (เธรดแยก · 24 ธ.ค. 2026)
+        import apihist as HI
+        HI.ensure(data_dir, key)
+    except Exception:  # noqa
+        pass
     if not key and PX_SRC == "af":
         key = "-"
     if not key:
