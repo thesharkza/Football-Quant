@@ -12,18 +12,26 @@
 · แทง = สูงครึ่งแรก ที่เรตปิด ราคา = ค่ากลางน้ำสูงตอนปิด (นับจริง) · ราคาดีสุดในเรตนั้นเก็บไว้ดูประกอบ
 · ผล = สกอร์ครึ่งแรกจาก API (apiresult เติมเอง) · ยกเลิก/ไม่มีผล ไม่นับ
 · ผ่าน = ครบ FHA_NEED 150 ไม้ · กำไร > 0 · z ≥ 2 (เทียบคนแทงสุ่มที่ราคาตลาด q._vs_noskill · เหมือนแท็บครึ่งแรก)
-· นับคู่ที่เตะตั้งแต่ FHA_FROM · ไม้ที่เตะแล้วเก็บใน state["fh_auto"] · ข้ามรายวันใน state["fh_auto_skip"]"""
+· นับคู่ที่เตะตั้งแต่ FHA_FROM · ไม้ที่เตะแล้วเก็บใน state["fh_auto"] · ข้ามรายวันใน state["fh_auto_skip"]
+
+กฎ v2 (FHA_RV = 2 · 23 ธ.ค. 2026 เจ้าของสั่ง "เพิ่มจากกฎเดิม" · เขียนก่อนนับ · นับใหม่ตั้งแต่ FHA_FROM · ไม้ v1 ไม่นับแล้ว ดูเทียบได้):
+  3) แฮนดิแคปครึ่งแรก (ชุดราคาเดียวกัน "hdph" ≥ FHA_MIN_BOOKS เจ้าทั้งเปิดและปิด): น้ำฝั่งต่อตอนปิด < ตอนเปิด
+     และ น้ำฝั่งรองตอนปิด > ตอนเปิด (เทียบตรง ๆ · เทียบน้ำทีมเดิมแม้เรตเปลี่ยน) · ไม่เข้า = ข้าม (hcp)
+     ฝั่งต่อ = ทีมที่ต่อตอนเปิด (เรตมุมเจ้าบ้าน < 0 = เจ้าบ้าน) · เปิด 0 -> ดูเรตปิด · ปิดก็ 0 / ไม่มีข้อมูล / เจ้าไม่พอ = ข้าม (hcpnone)
+· ทุกคู่เก็บแฮนดิแคปครึ่งแรก (hh) และเต็มเวลา (hf) เปิด/ปิด ไว้ดูประกอบ"""
 from datetime import datetime, timedelta
 
-FHA_RV = 1
-FHA_FROM = "2026-12-22 00:00"
+FHA_RV = 2
+FHA_FROM = "2026-12-23 15:00"      # v2 (เวลาเตะ · ไทย)
+FHA_FROM_RV = {1: "2026-12-22 00:00", 2: FHA_FROM}   # v1 = กฎเดิม 22–23 ธ.ค. 2026 (ไม่นับแล้ว ดูเทียบ)
 FHA_MIN_BOOKS = 4
 FHA_WATCH = 180              # นาทีก่อนเตะ: เริ่มติดตามคู่ (เก็บรอบล่าสุดไว้ตัดสินตอนเตะ)
 FHA_CLOSE_MAX = 15           # นาที: รอบสุดท้ายก่อนเตะต้องใกล้เตะพอถึงเป็นราคาปิด
 FHA_CLOSE_FETCH = 12         # นาทีก่อนเตะ: คู่ที่ตอนนี้เข้าเงื่อนไขแต่ยังไม่มีรอบในช่วงปิด -> apiodds ดึงเพิ่ม 1 ครั้ง
 FHA_NEED, FHA_Z = 150, 2.0
 FHA_KEEP_DAYS = 60
-SKIP_TH = {"few": "เจ้าไม่ถึง 4", "down": "เรตไหลลง", "water": "น้ำไม่เข้า", "noclose": "ไม่มีราคาปิด"}
+SKIP_TH = {"few": "เจ้าไม่ถึง 4", "down": "เรตไหลลง", "water": "น้ำไม่เข้า", "noclose": "ไม่มีราคาปิด",
+           "hcp": "น้ำแฮนดิแคปครึ่งแรกไม่เข้า", "hcpnone": "ไม่มีแฮนดิแคปครึ่งแรก/ไม่มีฝั่งต่อ"}
 
 
 def _t(now):
@@ -54,10 +62,23 @@ def judge(rows):
 
 def _hcp(rows):
     """แฮนดิแคปทุกเจ้า -> {"o": [เรต, น้ำเหย้า, น้ำเยือน, เจ้า], "c": [...]} (เรตมุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ) หรือ None
-    · 23 ธ.ค. 2026 เจ้าของสั่ง: เก็บไว้ดูเทียบ + ตัวนับคู่ขนาน ⑫h (shadow.py) · ไม่เปลี่ยนกฎ ⑫"""
+    · 23 ธ.ค. 2026 เจ้าของสั่ง: ใช้ในกฎ v2 (hh) · hf เก็บไว้ดูเทียบ"""
     import apiodds as AO
     sm = AO.summary(rows or [])
     return {"o": sm["open"], "c": sm["close"]} if sm.get("open") and sm.get("close") else None
+
+
+def hcp_ok(h):
+    """แฮนดิแคปครึ่งแรก {"o","c"} -> True (ฝั่งต่อน้ำลด + ฝั่งรองน้ำขึ้น) / False · ไม่มีข้อมูล/เจ้าไม่พอ/ไม่มีฝั่งต่อ -> None"""
+    o, c = (h or {}).get("o"), (h or {}).get("c")
+    if not o or not c or o[3] < FHA_MIN_BOOKS or c[3] < FHA_MIN_BOOKS:
+        return None
+    ref = o[0] if abs(o[0]) > 1e-9 else c[0]
+    if abs(ref) < 1e-9:
+        return None
+    g = 1 if ref < 0 else 2                             # 1 = เจ้าบ้านต่อ (น้ำเหย้า) · 2 = ทีมเยือนต่อ (น้ำเยือน)
+    u = 3 - g
+    return c[g] < o[g] and c[u] > o[u]
 
 
 def update(fa, snaps, sched, now):
@@ -77,8 +98,13 @@ def update(fa, snaps, sched, now):
         if not rows:
             continue
         ok, why, op, cl, best = judge(rows)
+        hh = _hcp(s.get("hdph"))
+        if ok:                                          # v2: + น้ำแฮนดิแคปครึ่งแรก ฝั่งต่อลด ฝั่งรองขึ้น
+            h = hcp_ok(hh)
+            if h is not True:
+                ok, why = False, ("hcpnone" if h is None else "hcp")
         cand[mid] = {"mid": mid, "ko": _t(ko), "at": t, "ok": ok, "why": why, "open": op, "close": cl, "best": best,
-                     "hh": _hcp(s.get("hdph")), "hf": _hcp(s.get("hdp")),
+                     "hh": hh, "hf": _hcp(s.get("hdp")),
                      "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                      "league": m.get("leagueShortName") or m.get("leagueName") or ""}
     finalize(fa, now)
@@ -112,8 +138,9 @@ def finalize(fa, now):
         skip.pop(d, None)
 
 
-def counted(f):
-    return f.get("rv") == FHA_RV and f.get("ko", "") >= FHA_FROM
+def counted(f, rv=None):
+    rv = rv or FHA_RV
+    return f.get("rv") == rv and f.get("ko", "") >= FHA_FROM_RV[rv]
 
 
 def watch_kos(fa, now):
@@ -138,7 +165,7 @@ def keep(state, fa, now=None):
     have = {x.get("mid"): x for x in kept}
     new = False
     for f in (fa.get("flags") or {}).values():
-        if not counted(f):
+        if not any(counted(f, rv) for rv in FHA_FROM_RV):   # v1 ที่ยังรอผลก็อัปเดตต่อ (ดูเทียบ)
             continue
         if f["mid"] not in have:
             x = {k: f.get(k) for k in KEEP_KEYS if f.get(k) is not None}
@@ -172,9 +199,9 @@ def bet(f):
     return hv, q.profit(hv, f["w"])
 
 
-def stats(done):
+def stats(done, rv=None):
     import football_quant_v58 as q
-    done = [f for f in done if counted(f)]
+    done = [f for f in done if counted(f, rv)]
     items, open_ = [], 0
     for f in done:
         b = bet(f)

@@ -1113,10 +1113,9 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]
         + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()]),
         hide_index=True, use_container_width=True)
-    with st.expander("⑤w ⑤n ⑬n ⑫h ตัวนับคู่ขนาน (เริ่มนับ 23 ธ.ค. 2026)"):
+    with st.expander("⑤w ⑤n ⑬n ตัวนับคู่ขนาน กรองระดับน้ำ (เริ่มนับ " + SV.SV_FROM + ")"):
         st.caption("ลงทะเบียน 23 ธ.ค. 2026 ก่อนเริ่มนับ · ใช้ไม้ของ ⑤/⑬ เดิม กรองด้วยน้ำตอนเข้า (เท่าเกณฑ์พอดี = ผ่าน) · "
-                   "ระบบเดิมนับต่อตามปกติ · ผ่าน = ครบ 60 ไม้ที่ราคาปิดเรตเดิม · CLV ≥ +1% · z ≥ 2 (⑬n แยกตลาด) · "
-                   "⑫h = ไม้ ⑫ ที่น้ำแฮนดิแคปครึ่งแรกฝั่งต่อปิดต่ำกว่าเปิด และฝั่งรองปิดสูงกว่าเปิด (เกณฑ์เดียวกับ ⑫)")
+                   "ระบบเดิมนับต่อตามปกติ · ผ่าน = ครบ 60 ไม้ที่ราคาปิดเรตเดิม · CLV ≥ +1% · z ≥ 2 (⑬n แยกตลาด)")
         for ln_ in SV.lines(store_.state):
             st.markdown("- " + ln_)
 
@@ -3649,7 +3648,6 @@ def fh_auto_section(store_):
     import apiodds as AO
     import fhauto as FA
     import pandas as pd
-    import shadow as SV
     r_ = FA.stats(store_.state.get("fh_auto") or [])
     try:
         fa = AO.load(DATA_DIR).get("fhauto") or {}
@@ -3661,9 +3659,10 @@ def fh_auto_section(store_):
     pr = lambda c: f"{ln(c[0])} · สูง {c[1]:.2f} / ต่ำ {c[2]:.2f} ({c[3]} เจ้า)" if c else "—"
     with st.expander(f"⑫ 🤖 สูงครึ่งแรกอัตโนมัติจาก API · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
                      expanded=bool(op)):
-        st.caption(f"คุณสั่ง 21 ธ.ค. 2026 · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า · นับคู่ที่เตะตั้งแต่ {FA.FHA_FROM[:10]} "
+        st.caption(f"คุณสั่ง 21 ธ.ค. 2026 · กฎ v2 (23 ธ.ค. 2026) · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า · นับคู่ที่เตะตั้งแต่ {FA.FHA_FROM} "
                    f"(เกณฑ์เขียนไว้ก่อนเริ่มนับ) · เทียบราคาเปิดกับราคาปิด (รอบสุดท้าย ≤ {FA.FHA_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี): "
                    "เรตครึ่งแรกต้องเท่าเดิมหรือไหลขึ้น (ไหลลง = ข้าม) · น้ำสูงตอนปิด < ตอนเปิด และน้ำต่ำตอนปิด > ตอนเปิด "
+                   "· แฮนดิแคปครึ่งแรก: น้ำฝั่งต่อตอนปิด < ตอนเปิด และน้ำฝั่งรองตอนปิด > ตอนเปิด (ฝั่งต่อดูจากเรตเปิด · เปิด 0 ดูเรตปิด) "
                    "· แทงสูงครึ่งแรกที่เรตปิด ราคาค่ากลาง · สกอร์ครึ่งแรกเติมจาก API เอง "
                    f"· ตัดสินเมื่อครบ {FA.FHA_NEED} ไม้: กำไร > 0 และ z ≥ {FA.FHA_Z:g} (เทียบคนแทงสุ่ม)")
         refresh_button(store_, "fh")
@@ -3687,13 +3686,13 @@ def fh_auto_section(store_):
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เปิด": pr(f.get("open")),
                                         "ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
                                         "น้ำสูงดีสุด": f'{f["best"][0]:.2f}' if f.get("best") else "",
-                                        "ครึ่งแรก · กำไร": _res(f), "แฮนดิแคปครึ่งแรก เปิด → ปิด": _hh_txt(f.get("hh")),
-                                        "⑫h": {True: "✅", False: "—", None: ""}[SV.hh_ok(f)]} for f in rows[:300]]),
+                                        "ครึ่งแรก · กำไร": _res(f), "แฮนดิแคปครึ่งแรก เปิด → ปิด": _hh_txt(f.get("hh"))}
+                                       for f in rows[:300]]),
                          hide_index=True, use_container_width=True)
-        r_h = SV.stats("fhh", store_.state)
-        st.caption(f'⑫h ตัวนับคู่ขนาน (คุณสั่ง 23 ธ.ค. 2026 · นับคู่ที่เตะตั้งแต่ {SV.SVH_FROM}): ไม้ ⑫ ที่น้ำแฮนดิแคปครึ่งแรกฝั่งต่อปิดต่ำกว่าเปิด '
-                   f'และฝั่งรองปิดสูงกว่าเปิด · เกณฑ์เดียวกับ ⑫ · {r_h["verdict"]}'
-                   + (f' · ได้ {r_h["w"]} เสีย {r_h["l"]} · กำไร {r_h["profit"]:+.2f} หน่วย' if r_h["n"] else ""))
+        r1 = FA.stats(store_.state.get("fh_auto") or [], 1)
+        if r1["rows"]:
+            st.caption(f'กฎ v1 เดิม (ไม่นับแล้ว · ดูเทียบ · เตะ {FA.FHA_FROM_RV[1][:10]} ถึงก่อน {FA.FHA_FROM[:16]}): {r1["n"]} ไม้ · '
+                       f'ได้ {r1["w"]} เสีย {r1["l"]} · กำไร {r1["profit"]:+.2f} หน่วย' if r1["n"] else "กฎ v1 เดิม: ยังไม่มีผล")
         sk = dict(store_.state.get("fh_auto_skip") or {})
         for d, v in (fa.get("skip") or {}).items():
             sk.setdefault(d, v)
