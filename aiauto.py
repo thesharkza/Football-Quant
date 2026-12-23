@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 9                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 10                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -413,7 +413,7 @@ def step_why(data_dir, opts, now=None):
 
 
 def step_tg_close(data_dir, now=None):
-    """📋 ข้อความสรุปคู่วิเคราะห์อัตโนมัติเข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง: รวม 1 ข้อความหลังจบ)
+    """📋 ข้อความสรุปคู่วิเคราะห์อัตโนมัติเข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง: ส่งตอนได้ราคาปิด CLV)
     -> ระบบหลัก + บทสรุป + 🧭 CLV อัตโนมัติ + กฎอ่านจากราคาปิด + 🏷️ เหตุผล · ครั้งเดียวต่อคู่ (ระเบียนในไฟล์นี้ "tg_close") · ดูอย่างเดียว"""
     import telebot as TB
     if not TB.ready():

@@ -256,9 +256,9 @@ def step(data_dir, now=None):
 
 
 # ---------------------------------------------------------------- 📋 ผลวิเคราะห์อัตโนมัติรายคู่ (23 ธ.ค. 2026 เจ้าของสั่ง)
-# ข้อความเดียวต่อคู่ หลังบันทึกผลและ 🏷️ เหตุผลเสร็จ (เจ้าของเลือก "รวม 1 ข้อความหลังจบ") · aiauto.step_tg_close ส่ง · ดูอย่างเดียว
+# ข้อความเดียวต่อคู่ ตอนได้ราคาปิด CLV (เจ้าของสั่ง 23 ธ.ค. 2026) · มีสกอร์/🏷️ ก็ใส่ด้วย (ปกติยังไม่มี) · aiauto.step_tg_close ส่ง · ดูอย่างเดียว
 TG_REC_FROM = "2026-12-23 14:00"  # ส่งเฉพาะคู่ที่สร้างตั้งแต่เวลานี้ (ไม่ย้อนส่งคู่เก่า)
-TG_WHY_WAIT_H = 6                 # รอ 🏷️ เหตุผลนานสุดกี่ ชม. หลังบันทึกผล (เช่น ไม่ได้ตั้ง Gemini) แล้วส่งโดยไม่มี 🏷️
+TG_NOCLOSE_H = 3                  # ไม่มีราคาปิดภายในกี่ ชม. หลังเตะ -> ส่งโดยขึ้นว่าไม่มีราคาปิด
 
 
 def _mix_of(rec, history):
@@ -353,18 +353,19 @@ def rec_text(rec, mix_m=False):
     return "\n".join(out)
 
 
-def close_due(rec, why_try, now=None):
-    """คู่วิเคราะห์อัตโนมัติที่บันทึกผลแล้ว และ 🏷️ เสร็จ (ได้ป้าย / ไม่ต้องติด / ลองครบ / รอเกิน TG_WHY_WAIT_H) -> True"""
-    import aiauto as AIA
-    if not rec.get("api_auto") or rec.get("status") != "settled" or str(rec.get("created") or "") < TG_REC_FROM:
+def close_due(rec, why_try=0, now=None):
+    """คู่วิเคราะห์อัตโนมัติที่มีราคาปิดแล้ว (เจ้าของสั่ง 23 ธ.ค. 2026: ส่งตอนได้ราคาปิด CLV ไม่รอบันทึกผล)
+    ไม่มีราคาปิดภายใน TG_NOCLOSE_H ชม. หลังเตะ -> ส่งโดยขึ้นว่าไม่มีราคาปิด · why_try ไม่ใช้แล้ว (คงไว้ให้ผู้เรียกเดิม)"""
+    if not rec.get("api_auto") or rec.get("status") not in ("pending", "settled") or str(rec.get("created") or "") < TG_REC_FROM:
         return False
-    if rec.get("why_close") or AIA.why_due(rec) is None or why_try >= AIA.AIA_TRIES:
+    if rec.get("clv"):
         return True
     try:
-        at = datetime.strptime(str(rec.get("settled_at"))[:16], "%Y-%m-%d %H:%M")
         import apiodds as AO
-        return (now or AO._now()).replace(tzinfo=None) - at >= timedelta(hours=TG_WHY_WAIT_H)
-    except (TypeError, ValueError):
+        import rank
+        ko = rank.kickoff(rec)
+        return ko is not None and (now or AO._now()).replace(tzinfo=None) - ko.replace(tzinfo=None) >= timedelta(hours=TG_NOCLOSE_H)
+    except Exception:  # noqa
         return False
 
 
