@@ -485,7 +485,8 @@ def analyse(data_dir, it, snap, raw, opts, now, snap_at=None):
     import apiteam as AT
     import football_quant_v58 as q
     m = build_m(it, snap, raw)
-    rerr = research(m, opts) if opts.get("research", True) else None
+    rerr = (research(m, opts) if opts.get("research", True) and not getattr(q, "GEM_PAUSED", False)
+            else ("⏸️ พัก AI อยู่ · ไม่ได้ค้นบริบท/ข่าวทีม" if getattr(q, "GEM_PAUSED", False) else None))
     rs = m.setdefault("research", {}) if m.get("research") else None
     if rs is not None:
         rs["kickoff_th"] = it["ko"]                    # เวลาเตะจาก API ตรงกว่าที่ค้นได้

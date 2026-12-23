@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 15                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 16                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -640,7 +640,13 @@ def _loop(data_dir, ver):
         if mod is None or getattr(mod, "AIA_VER", None) != ver:
             return
         opts, key, on = mod.STATUS.get("_opts"), mod.STATUS.get("_key"), mod.STATUS.get("_on", True)
-        if opts and opts.get("api_key") and on:
+        if getattr(q, "GEM_PAUSED", False):              # ⏸️ พัก AI ทั้งหมด: ไม่เรียก Gemini แต่ยังสำรองผลขึ้น state
+            mod.STATUS.update(state="พัก AI")
+            try:
+                mod.bg_mirror(data_dir)
+            except Exception as e:  # noqa
+                mod.STATUS["mirror_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+        elif opts and opts.get("api_key") and on:
             try:
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)

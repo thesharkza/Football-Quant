@@ -6939,6 +6939,10 @@ def _job_check():
     return left
 
 
+# ⏸️ พัก AI ทั้งหมด (24 ธ.ค. 2026 เจ้าของสั่ง): True = ไม่ยิง Gemini เลยทุกงาน (ค่าเริ่มต้นหลังรีบูตจนหน้าเว็บอ่าน state["ai_pause"])
+GEM_PAUSED = globals().get("GEM_PAUSED", True)
+GEM_PAUSE_MSG = "⏸️ พัก AI อยู่ (ตั้งค่าขั้นสูง) · ไม่เรียก Gemini"
+
 # 🧮 ตัวนับการเรียก Gemini (24 ธ.ค. 2026 เจ้าของ: เครดิตลดเร็วผิดปกติ) · ทุกครั้งที่ยิงจริง รวมลองซ้ำ/หมดเวลา
 # GEM_CALLS = {"YYYY-MM-DD|งาน|โมเดล": [ครั้ง, หมดเวลา, ผิดพลาด]} · ชื่องานจาก gem_tag() หรือชื่อเธรด
 GEM_CALLS = globals().get("GEM_CALLS") or {}
@@ -7005,6 +7009,8 @@ def _post_json(url, headers, payload, tries=3, retry_timeout=True):
     """เรียก API: ลองใหม่อัตโนมัติเมื่อเซิร์ฟเวอร์ไม่ว่าง/ตอบช้า (รอ 2, 5 วินาที) และแจ้งความคืบหน้าให้หน้าจอเห็น
     ถ้าอยู่ในงานเบื้องหลัง จะไม่เกินเวลารวมของงาน และหยุดเมื่อผู้ใช้กดยกเลิก
     retry_timeout=False: หมดเวลาแล้วไม่ยิงซ้ำ (Gemini คิดเงินคำขอที่หมดเวลาแล้วด้วย)"""
+    if GEM_PAUSED and "generativelanguage" in str(url):
+        sys.exit(GEM_PAUSE_MSG)
     body = json.dumps(payload).encode("utf-8")
     waits = [2, 5, 10]
     for k in range(tries):

@@ -66,6 +66,11 @@ The owner asked to use spare Gemini quota. One background thread (`AIA_VER`; bum
   - Fix: `aiauto.take(data_dir, kind, cap, now)` reserves one call on the file under `_LOCK` (⑩ news, 🤖 auto AI, 🏷️ why, ⑪ dir). `mirror` copies the last 2 days of counters to `state["aia_day"]`; `day_restore` merges them back (larger wins) in `restore` and at thread start. `AIA_VER` 15.
   - `q._post_json` counts every Gemini HTTP attempt (retries, timeouts and errors included) in `q.GEM_CALLS` {"day|job|model": [calls, timeouts, errors]}. Job = `q.gem_tag(...)` or the thread name ("หน้าเว็บ" for page threads). `q.gem_mirror(state)` keeps 7 days in `state["gem_calls"]`. Shown as "🧮 การเรียก Gemini" under the AI switch in advanced settings (`app.gem_calls_view`). New Gemini callers should wrap calls in `gem_tag`.
   - Timeouts are billed, so they are no longer re-sent: `_post_json(..., retry_timeout=False)` for search calls, weekly/🔬, daily and team map. `gemini_search` no longer falls back to generateContent after an Interactions timeout (it still falls back on other errors or an empty Interactions reply).
+- ⏸️ Pause all AI (owner, 24 Dec 2026: "พักทุกส่วนที่เกี่ยวกับ AI ไว้ทั้งหมดก่อน"). `state["ai_pause"]` (missing = paused) → `q.GEM_PAUSED` (code default True after a reboot until a page reads the state once per server; the advanced-settings toggle "⏸️ พัก AI ทั้งหมด" in `ai_auto_ui` changes it).
+  - While paused, `q._post_json` refuses every generativelanguage URL with `GEM_PAUSE_MSG` (not counted).
+  - The aiauto loop skips 🤖 ⑩ 🏷️ ⑪ 📰 🗓️ and only runs `bg_mirror` (`AIA_VER` 16). `teammap` skips the Gemini pick. ⚡ auto analysis still runs from prices/form but skips context/team-news research (`research_status` "error: ⏸️ …").
+  - The 🤖 and 🔬 buttons are disabled with a caption. Image reading fails with the pause message.
+  - Every price system keeps counting. The pre-registered AI tests (⑩ ⑪, `askai.stats`) simply get no new units while paused.
 - 🔔 In-app alerts (21 Dec 2026) were removed on 22 Dec 2026 at the owner's request; Telegram alerts (`telebot.py`) replace them. `state["alert_seen"]` is no longer used.
 
 ## Telegram alerts bot (telebot.py, 22 Dec 2026)
