@@ -339,6 +339,11 @@ def _sec_systems(history, state=None):
             for k, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ"))) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2 ต่อตลาด")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
+        import shadow as SV
+        out.extend(SV.lines(state))
+    except Exception:  # noqa
+        pass
     try:                                                   # ⑫ สูงครึ่งแรกอัตโนมัติ (21 ธ.ค. 2026)
         import fhauto as FA
         r = FA.stats((state or {}).get("fh_auto") or [])

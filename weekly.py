@@ -92,6 +92,10 @@ def _flag_sys():
         "value365": ("⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "api_value365", VL.counted, VL.line_value, lambda f: "น้ำ Bet365 ≥ ราคายุติธรรม +2%"),
         "fh": ("⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto", FA.counted, None, lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }
+    import shadow as SV
+    for k, (nm, sk, src, _) in SV.SETS.items():         # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
+        b = out[src]
+        out[k] = (nm, sk, (lambda f, k=k: SV.counted(k, f)), b[3], b[4])
     for b, bn in SH.SH_BOOKS.items():
         out["sharp" + b] = (f"⑧ เจ้าคมนำตลาด · {bn}", "api_sharp", (lambda f, b=b: SH.counted(f) and str(f.get("book")) == b),
                             SH.line_sharp, lambda f: "เจ้าคมขยับก่อน ตลาดยังไม่ตาม")
@@ -469,7 +473,7 @@ def _cum(gate_rows, name):
         return None
     if len(hit) == 1:
         return next(iter(hit.values()))
-    return {g.split(" · ", 1)[1].replace(" (API)", "").strip(): v for g, v in hit.items()}
+    return {g.rsplit(" · ", 1)[1].replace(" (API)", "").strip(): v for g, v in hit.items()}
 
 
 def _clean(rows):
