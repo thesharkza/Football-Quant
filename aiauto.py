@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 11                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 12                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -412,12 +412,24 @@ def step_why(data_dir, opts, now=None):
     return done
 
 
+_TG_LOCK = threading.Lock()
+
+
 def step_tg_close(data_dir, now=None):
     """📋 ข้อความสรุปคู่วิเคราะห์อัตโนมัติเข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง: ส่งตอนได้ราคาปิด CLV)
     -> ระบบหลัก + บทสรุป + 🧭 CLV อัตโนมัติ + กฎอ่านจากราคาปิด + 🏷️ เหตุผล · ครั้งเดียวต่อคู่ (ระเบียนในไฟล์นี้ "tg_close") · ดูอย่างเดียว"""
     import telebot as TB
     if not TB.ready():
         return 0
+    if not _TG_LOCK.acquire(blocking=False):
+        return 0
+    try:
+        return _tg_close(TB, data_dir, now)
+    finally:
+        _TG_LOCK.release()
+
+
+def _tg_close(TB, data_dir, now):
     with _LOCK:
         d = load(data_dir)
     sent, tries = d.get("tg_close") or {}, d.get("why_try") or {}
@@ -427,6 +439,9 @@ def step_tg_close(data_dir, now=None):
         return 0
     n = 0
     marks = {}
+    for r in [r for r in todo if TB.close_late(r, now)]:
+        marks[r["id"]] = "late"                           # ค้างนานเกินหลังเตะ (เธรดไม่ได้ทำงานช่วงนั้น) -> ไม่ส่งย้อนหลัง
+    todo = [r for r in todo if r["id"] not in marks]
     for r in todo[:5]:
         ok = TB.send_close(data_dir, r, store.history)
         if ok is None and "a" in TB._state_off(data_dir):
@@ -582,10 +597,6 @@ def _loop(data_dir, ver):
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)
                 c = mod.step_why(data_dir, opts)
-                try:
-                    mod.step_tg_close(data_dir)
-                except Exception:  # noqa
-                    pass
                 try:                                   # ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py)
                     import teammap as TM
                     tm = TM.step(data_dir, mod.STATUS.get("_af"), opts, isp_key=key)

@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 40                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 41                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -474,6 +474,11 @@ def _loop(data_dir, ver):
                 mod.bg_close(data_dir)
             except Exception as e:  # noqa
                 mod.STATUS.update(bg_err=f"{type(e).__name__}: {str(e)[:160]}")
+            try:                                       # 📋 สรุปคู่วิเคราะห์อัตโนมัติเข้า Telegram ทันทีหลังได้ราคาปิด (ย้ายมาจากเธรด aiauto)
+                import aiauto as AIA
+                AIA.step_tg_close(data_dir)
+            except Exception as e:  # noqa
+                mod.STATUS.update(tg_err=f"{type(e).__name__}: {str(e)[:160]}")
             try:
                 mod.bg_sync(data_dir)
             except Exception as e:  # noqa

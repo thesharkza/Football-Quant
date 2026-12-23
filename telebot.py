@@ -266,6 +266,7 @@ def step(data_dir, now=None):
 # ข้อความเดียวต่อคู่ ตอนได้ราคาปิด CLV (เจ้าของสั่ง 23 ธ.ค. 2026) · มีสกอร์/🏷️ ก็ใส่ด้วย (ปกติยังไม่มี) · aiauto.step_tg_close ส่ง · ดูอย่างเดียว
 TG_REC_FROM = "2026-12-23 14:00"  # ส่งเฉพาะคู่ที่สร้างตั้งแต่เวลานี้ (ไม่ย้อนส่งคู่เก่า)
 TG_NOCLOSE_H = 3                  # ไม่มีราคาปิดภายในกี่ ชม. หลังเตะ -> ส่งโดยขึ้นว่าไม่มีราคาปิด
+TG_LATE_MIN = 30                  # ส่งช้ากว่ากำหนดเกินกี่นาที (ได้ราคาปิด = ตอนเตะ / ไม่มีราคาปิด = TG_NOCLOSE_H) -> ไม่ส่งย้อนหลัง
 
 
 def _mix_of(rec, history):
@@ -374,6 +375,22 @@ def close_due(rec, why_try=0, now=None):
         return ko is not None and (now or AO._now()).replace(tzinfo=None) - ko.replace(tzinfo=None) >= timedelta(hours=TG_NOCLOSE_H)
     except Exception:  # noqa
         return False
+
+
+def close_late(rec, now=None):
+    """ถึงเวลาส่งไปนานแล้ว (เจ้าของ 23 ธ.ค. 2026: ไม่อยากได้คู่ที่เตะไปนานแล้ว) -> True = ทำเครื่องหมาย ไม่ส่ง
+    มีราคาปิด: เกิน TG_LATE_MIN นาทีหลังเตะ · ไม่มีราคาปิด: เกิน TG_NOCLOSE_H ชม. + TG_LATE_MIN นาที"""
+    try:
+        import apiodds as AO
+        import rank
+        ko = rank.kickoff(rec)
+        if ko is None:
+            return False
+        late = (now or AO._now()).replace(tzinfo=None) - ko.replace(tzinfo=None)
+    except Exception:  # noqa
+        return False
+    due = timedelta(0) if rec.get("clv") else timedelta(hours=TG_NOCLOSE_H)
+    return late > due + timedelta(minutes=TG_LATE_MIN)
 
 
 def send_close(data_dir, rec, history=None):
