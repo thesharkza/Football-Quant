@@ -2320,6 +2320,19 @@ def ai_report_view(store_):
         if WK.mail_ready() and st.button("📧 ส่งผลนี้ทางอีเมลอีกครั้ง", key="rp_rml"):
             ok_, err_ = WK.send_email(v)
             st.success("ส่งอีเมลแล้ว") if ok_ else st.error(f"ส่งไม่สำเร็จ: {err_}")
+        with st.expander("🗑️ ลบผลวิเคราะห์เก่า"):
+            lab_ = lambda j: f'{rs[j]["at"]} · {rs[j]["from"]} ถึง {rs[j]["to"]} · {len(rs[j].get("sys") or [])} ระบบ'
+            del_ = st.multiselect("เลือกผลที่จะลบ", list(range(len(rs))), format_func=lab_, key="rp_del_sel")
+            c1_, c2_ = st.columns(2)
+            sure_ = c1_.checkbox("ยืนยันการลบ", key="rp_del_ok")
+            all_ = c2_.checkbox(f"ลบทั้งหมด ({len(rs)})", key="rp_del_all")
+            if st.button("ลบ", key="rp_del_go", disabled=not (sure_ and (del_ or all_))):
+                n_ = WK.del_reports(store_.state, None if all_ else del_)
+                store_.save()
+                for k_ in ("rp_pick", "rp_del_sel", "rp_del_ok", "rp_del_all"):
+                    st.session_state.pop(k_, None)
+                st.toast(f"ลบแล้ว {n_} ผล")
+                st.rerun()
 
 
 def weekly_view(store_):
