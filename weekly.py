@@ -175,6 +175,12 @@ def _flag_row(key, f, spec):
     if half:
         r["open_over_under_water"] = op[1:3] if isinstance(op, list) and len(op) >= 3 else None
         r["close_over_under_water"] = [f.get("w"), f.get("wu")]
+    try:
+        ln = f.get("line") if half else line_fn(f)[1]
+    except Exception:  # noqa
+        ln = None
+    r.update({"_mid": f.get("mid"), "_ko": str(f.get("ko") or ""), "_kind": "fh" if half else f.get("kind"),
+              "_side": f.get("side"), "_line": ln, "_nk": f'{f.get("mid")}|{f.get("kind")}|{f.get("side")}'})
     return {k: v for k, v in r.items() if v is not None}
 
 
@@ -248,8 +254,211 @@ def _rows_rec(names, history, wk, end):
                     row["water"] = it[1]
                     row["result"], row["profit"] = _res(it[0], it[1])
                 row["score"] = r.get("score")
+            mk = str(m)
+            kind = "hdp" if mk.startswith("HDP") else "ou" if mk.startswith("OU") else None
+            row.update({"_mid": (r.get("api_auto") or {}).get("mid") or (r.get("ls") or {}).get("mid"),
+                        "_ko": ko.strftime("%Y-%m-%d %H:%M"), "_kind": kind,
+                        "_side": "a" if mk.endswith(("HOME", "OVER")) else "b",
+                        "_line": fe.get("line_c") if kind == "hdp" else fe.get("ou_c") if kind == "ou" else None,
+                        "_news": _rec_news(r)})
             out[nm].append({k: v for k, v in row.items() if v is not None})
     return out
+
+
+def _rec_news(r):
+    """ข่าว/บริบทที่แอปเก็บไว้แล้วของระเบียน (🏷️ เหตุผลราคาปิด · 🤖 AI ก่อนเตะ) -> dict สั้น ๆ หรือ None"""
+    out = {}
+    wc = r.get("why_close") or {}
+    if wc.get("cat"):
+        out["close_reason"] = wc["cat"]
+        if wc.get("summary"):
+            out["close_reason_note"] = str(wc["summary"])[:160]
+    ai = r.get("ai") or {}
+    if ai.get("decision"):
+        out["ai_pre_match"] = ai.get("decision") + (f' {ai.get("market")}' if ai.get("market") else "")
+        if ai.get("reason"):
+            out["ai_reason"] = str(ai["reason"])[:160]
+    return out or None
+
+
+# ------------------------------------------------------------- เหตุผลไม้แพ้ (23 ธ.ค. 2026 เจ้าของขอ: ดูว่าแพ้เพราะอะไร ไม่ใช่ CLV อย่างเดียว)
+RP_EV_FETCH = 4                   # วันตารางแข่งที่ปุ่ม 🔬 ดึงเพิ่มได้ต่อครั้ง (ที่เหลือใช้แคช) · เบื้องหลังรายสัปดาห์ไม่ดึงเพิ่ม
+CAUSE_RED = "ใบแดงฝั่งเรา"
+CAUSE_FLIP = "พลิกครึ่งหลัง (พักครึ่งยังไม่แพ้เส้น)"
+CAUSE_BIG = "แพ้ขาด (ห่างเส้น ≥ 1.5 ลูก)"
+CAUSE_NEAR = "แพ้เฉียด (ห่างเส้น ≤ 1 ลูก)"
+CAUSE_NONE = "ไม่มีข้อมูลในสนาม"
+
+
+def _pdt(s):
+    try:
+        return datetime.strptime(str(s)[:16], "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _sched(rows, fetch=0):
+    """matchId -> แถวตารางแข่ง (สกอร์ครึ่งแรก ใบแดง ใบเหลือง เตะมุม) จากแคชของ livescore · ดึงเพิ่มได้ไม่เกิน fetch วัน"""
+    try:
+        import apiresult as AR
+        import livescore as LS
+    except Exception:  # noqa
+        return {}
+    days = set()
+    for r in rows:
+        ko = _pdt(r.get("_ko"))
+        if ko and r.get("_mid") and r.get("result"):
+            days.add(AR._sched_day(ko))
+    out = {}
+    for d in sorted(days, reverse=True):
+        hit = LS._CACHE.get(d)
+        ms = hit[1] if hit else None
+        if ms is None and fetch > 0:
+            fetch -= 1
+            try:
+                k = LS.active_key()
+                if k and not LS.quota_out() and LS.calls_today() < LS.cap(LS.MANUAL_STOP):
+                    with LS.priority():
+                        ms = LS.fetch_day(d, k)
+            except Exception:  # noqa
+                ms = None
+        for m in ms or []:
+            out[str(m.get("matchId"))] = m
+    return out
+
+
+def _pair(m, a, b):
+    va, vb = m.get(a), m.get(b)
+    if va is None and vb is None:
+        return None
+    try:
+        return [int(va or 0), int(vb or 0)]
+    except (TypeError, ValueError):
+        return None
+
+
+def _margin(kind, side, line, sc):
+    """ระยะห่างจากเส้นในมุมของฝั่งที่แทง (บวก = ชนะเส้น) · None ถ้าคำนวณไม่ได้"""
+    if line is None or not isinstance(sc, list) or len(sc) != 2 or None in sc:
+        return None
+    hg, ag = sc
+    if kind == "hdp":
+        return (hg - ag + line) if side == "a" else (ag - hg - line)
+    if kind == "ou":
+        return (hg + ag - line) if side == "a" else (line - hg - ag)
+    if kind == "fh":                              # ⑫ สูงครึ่งแรก: sc = สกอร์ครึ่งแรก
+        return hg + ag - line
+    return None
+
+
+def _ctx(r, m, news):
+    """แถวไม้ + แถวตารางแข่ง -> (ctx, tags, สาเหตุหลัก) · tags = ข้อเท็จจริงที่แอปนับเอง"""
+    import livescore as LS
+    kind, side, line = r.get("_kind"), r.get("_side"), r.get("_line")
+    ctx, tags = {}, []
+    if m is not None:
+        if LS.ht_ready(m):
+            ctx["ht"] = LS.ht(m)
+        for k_, a, b in (("red", "homeRed", "awayRed"), ("yellow", "homeYellow", "awayYellow"), ("corner", "homeCorner", "awayCorner")):
+            v = _pair(m, a, b)
+            if v is not None:
+                ctx[k_] = v
+    mg = _margin(kind, side, line, r.get("score"))
+    mh = _margin(kind, side, line, ctx.get("ht")) if kind == "hdp" else None   # สูง/ต่ำ: พักครึ่งเทียบเส้นเต็มเกมไม่มีความหมาย
+    red = ctx.get("red")
+    ours = opp = 0
+    if red:
+        if kind == "hdp":
+            ours, opp = (red[0], red[1]) if side == "a" else (red[1], red[0])
+            if ours:
+                tags.append(CAUSE_RED)
+            if opp:
+                tags.append("ใบแดงฝั่งตรงข้าม")
+        elif sum(red):
+            tags.append("มีใบแดงในเกม")
+    if mh is not None:
+        ctx["ht_vs_line"] = round(mh, 2)
+        tags.append("พักครึ่งนำเส้น" if mh > 0 else "พักครึ่งเท่าเส้น" if mh == 0 else "พักครึ่งแพ้เส้นแล้ว")
+    if mg is not None:
+        ctx["ft_vs_line"] = round(mg, 2)
+    ht, ft = ctx.get("ht"), r.get("score")
+    if kind == "ou" and ht and isinstance(ft, list) and len(ft) == 2 and None not in ft:
+        g1, g2 = sum(ht), sum(ft) - sum(ht)
+        ctx["goals_1st_2nd"] = [g1, g2]
+        if side == "b" and g2 > g1:
+            tags.append("ประตูมาครึ่งหลังมากกว่า")
+        if side == "a" and g1 == 0:
+            tags.append("ครึ่งแรกไม่มีประตู")
+    if r.get("clv") is not None and r["clv"] < 0 or r.get("close_moved") == "สวนเรา":
+        tags.append("ราคาปิดสวน/ได้ราคาแย่กว่าปิด")
+    nl = news.get(r.get("_nk")) if news else None
+    if nl:
+        ctx["news_label"] = nl
+        tags.append({"news": "⑩ มีข่าวหนุนฝั่งที่ราคาไหล", "none": "⑩ ไม่มีข่าวหนุน"}.get(nl, "⑩ ข่าวไม่ชัด"))
+    rn = r.get("_news") or {}
+    if rn.get("close_reason"):
+        tags.append("🏷️ " + str(rn["close_reason"]))
+    if not ctx.get("ht") and not red:
+        cause = CAUSE_NONE
+    elif kind == "hdp" and ours:
+        cause = CAUSE_RED
+    elif mh is not None and mh >= 0 and kind != "fh":
+        cause = CAUSE_FLIP
+    elif mg is not None and mg <= -1.5:
+        cause = CAUSE_BIG
+    elif mg is not None:
+        cause = CAUSE_NEAR
+    else:
+        cause = CAUSE_NONE
+    return ctx, tags, cause
+
+
+def _news_map(state):
+    """"คู่|ตลาด|ฝั่ง" -> ป้าย ⑩ (news/none/unclear) จากที่เปิดอยู่และที่ปิดแล้ว"""
+    out = {}
+    for k, v in ((state or {}).get("ai_news") or {}).items():
+        if v:
+            out[k] = v[0]
+    for x in (state or {}).get("ai_news_done") or []:
+        if x:
+            out[str(x[0])] = x[1]
+    return out
+
+
+def _add_loss(rows, sched, news):
+    """ใส่ ctx/loss_tags/loss_cause ในไม้แพ้ (profit < 0) · นับป้ายเดียวกันในไม้ชนะไว้เทียบ -> splits ส่วนเพิ่ม"""
+    lost, tag_l, tag_w = [], {}, {}
+    for r in rows:
+        if r.get("profit") is None or r.get("_kind") is None:
+            continue
+        m = sched.get(str(r.get("_mid"))) if r.get("_mid") is not None else None
+        ctx, tags, cause = _ctx(r, m, news)
+        if r["profit"] < 0:
+            r["loss_cause"] = cause
+            if ctx:
+                r["ctx"] = ctx
+            if tags:
+                r["loss_tags"] = tags
+            if r.get("_news"):
+                r["news"] = r["_news"]
+            lost.append(r)
+            for t in tags:
+                a = tag_l.setdefault(t, [0, 0.0])
+                a[0] += 1
+                a[1] += r["profit"]
+        elif r["profit"] > 0:
+            for t in tags:
+                tag_w[t] = tag_w.get(t, 0) + 1
+    if not lost:
+        return {}
+    tg = {t: {"losses": v[0], "loss_units": round(v[1], 2), "same_tag_in_wins": tag_w.get(t, 0)}
+          for t, v in sorted(tag_l.items(), key=lambda x: -x[1][0])}
+    return {"loss_cause": _split(lost, lambda r: r.get("loss_cause")), "loss_tags": tg,
+            "loss_with_match_data": [sum(1 for r in lost if r.get("loss_cause") != CAUSE_NONE), len(lost)]}
+
+
+def _clean(rows):
+    return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
 
 
 def _agg(rows):
@@ -303,7 +512,7 @@ def _gate_rows(history, state):
         return {}
 
 
-def facts(state, wk, now=None, sel=None, history=None, end=None):
+def facts(state, wk, now=None, sel=None, history=None, end=None, ev_fetch=0):
     """ไม้ที่เตะระหว่าง wk..end (YYYY-MM-DD รวมปลาย) · end ว่าง = ทั้งสัปดาห์ของ wk"""
     now = now or _now()
     end = end or week_end(wk)
@@ -315,6 +524,7 @@ def facts(state, wk, now=None, sel=None, history=None, end=None):
     cap = max(40, 1500 // max(1, len(sel)))
     gate_rows = _gate_rows(history or [], state)
     out = {"week": f"{wk} ถึง {end}", "made": now.strftime("%Y-%m-%d %H:%M"), "systems": {}}
+    built = []
     for k in sel:
         name = opts.get(k) or (k[2:] if k.startswith("r:") else k)
         if k in fs:
@@ -325,9 +535,22 @@ def facts(state, wk, now=None, sel=None, history=None, end=None):
             rows = rec_rows.get(k[2:], [])
         else:
             continue
+        built.append((name, rows))
+    allr = [r for _, rows in built for r in rows if r.get("profit") is not None and r["profit"] < 0]
+    sched = _sched(allr, ev_fetch) if allr else {}
+    news = _news_map(state)
+    for name, rows in built:
         cum = next((v for g, v in gate_rows.items() if g == name or g.startswith(name)), None)
-        out["systems"][name] = {"total": _agg(rows), "splits": _splits(rows), "cumulative_test": cum,
-                                "rows": rows[:cap], "rows_cut": max(0, len(rows) - cap)}
+        sp = _splits(rows)
+        try:
+            sp.update(_add_loss(rows, sched, news))
+        except Exception:  # noqa
+            pass
+        lost = [r for r in rows if r.get("loss_cause")]
+        keep = lost + [r for r in rows if not r.get("loss_cause")]       # ไม้แพ้มาก่อน ไม่ให้ถูกตัดทิ้ง
+        keep = sorted(keep[:cap], key=lambda r: r.get("_ko") or r.get("ko") or "")
+        out["systems"][name] = {"total": _agg(rows), "splits": sp, "cumulative_test": cum,
+                                "rows": _clean(keep), "rows_cut": max(0, len(rows) - cap)}
     try:
         import gate as G
         out["paper"] = not ((G.STATE or {}).get("passed"))
@@ -349,14 +572,25 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - ระบบวิเคราะห์จากระเบียน (บทสรุป/ระบบหลัก/แหล่งในบทสรุป/กฎกรอบ CLV): clv = CLV ที่ราคาดีสุด, profit = ที่ราคาดีสุด, market = ตลาด/ฝั่งที่ระบบเลือก
 - rows_cut = จำนวนไม้ที่ตัดออกจากรายการ (ยังอยู่ใน total/splits)
 - cumulative_test = สถานะการทดสอบสะสมตามเกณฑ์ที่ลงทะเบียนไว้ล่วงหน้า · splits = ตัวเลขที่แอปแยกกลุ่มให้แล้ว
+- ไม้แพ้ (profit < 0) มีข้อมูลในสนามเพิ่ม: ctx.ht = สกอร์พักครึ่ง (เจ้าบ้าน-เยือน), ctx.red/yellow/corner = ใบแดง/ใบเหลือง/เตะมุม (เจ้าบ้าน-เยือน),
+  ctx.ht_vs_line / ft_vs_line = ห่างจากเส้นในมุมฝั่งที่แทง ตอนพักครึ่ง/จบเกม (บวก = ชนะเส้น, -1.5 = แพ้เส้น 1.5 ลูก)
+  loss_cause = สาเหตุหลักที่แอปจัดให้ตามลำดับ: ใบแดงฝั่งเรา > พลิกครึ่งหลัง > แพ้ขาด > แพ้เฉียด (ไม่มีข้อมูล = ไม่มีข้อมูลในสนาม)
+  loss_tags = ข้อเท็จจริงทุกข้อของไม้นั้น · news = เหตุผลราคาปิดขยับ (🏷️) และความเห็น AI ก่อนเตะที่แอปเก็บไว้ · ctx.news_label = ป้ายข่าว ⑩
+  splits.loss_cause / loss_tags = แอปนับให้แล้ว (same_tag_in_wins = ป้ายเดียวกันเกิดในไม้ชนะกี่ไม้ ไว้เทียบว่าเป็นเหตุจริงหรือเกิดทั่วไป)
+  ไม่มีนาทีที่ยิงประตู มีแค่สกอร์พักครึ่งกับจบเกม ห้ามอ้างนาที
 
 สิ่งที่ต้องทำ:
-1. แยก "ฝีมือ" ออกจาก "ดวง" ของแต่ละระบบ: ไม้ที่ชนะเพราะ CLV ดีจริง vs ชนะทั้งที่ CLV ติดลบ (ดวง) และกลับกัน
-2. หาสาเหตุของแพ้/ชนะจากรูปแบบในข้อมูล: กฎย่อย ตลาด ระดับน้ำ ทิศราคาปิด จำนวนช่วงที่ไหล ลีก เวลาเตะ ขนาดเรต
-   ยกตัวอย่างคู่จริงจากรายการได้ 2-3 คู่ต่อระบบ
-3. บอกขนาดตัวอย่างทุกครั้ง · กลุ่มที่มีน้อยกว่า 10 ไม้ให้เขียนว่า "ตัวอย่างน้อย ยังสรุปไม่ได้"
-4. สรุปว่าแต่ละระบบสัปดาห์นี้ดี/แย่เพราะอะไร และอยู่ตรงไหนของการทดสอบสะสม
-5. ข้อสังเกตที่ควรจับตา ให้เขียนเป็น "สมมติฐาน" ที่ต้องทดสอบล่วงหน้าแยกต่างหากเท่านั้น
+1. ไม้แพ้แพ้เพราะอะไร (หัวข้อหลัก): ใช้ loss_cause, loss_tags, ctx, news ของแต่ละไม้ แบ่งเป็น 3 กลุ่ม พร้อมจำนวนไม้และหน่วยที่เสีย
+   ก. เหตุในสนามที่ควบคุมไม่ได้: ใบแดงฝั่งเรา, พลิกครึ่งหลังทั้งที่พักครึ่งยังไม่แพ้เส้น, แพ้เฉียดห่างเส้นไม่เกิน 1 ลูก = เป็นเรื่องปกติ ไม่ต้องแก้ระบบ
+   ข. อ่านเกมผิด: แพ้ขาดตั้งแต่ครึ่งแรกโดยไม่มีใบแดง, ข่าว/ตัวจริง/เหตุผลราคาปิดชี้ไปฝั่งตรงข้าม = เหตุผลที่เลือกฝั่งอาจผิด
+   ค. เข้าราคาช้า/ราคาแย่: CLV ติดลบหรือราคาปิดสวน
+   ไม้หนึ่งอยู่ได้หลายกลุ่ม ให้บอกว่ากลุ่มไหนเด่น และเทียบกับ same_tag_in_wins ก่อนสรุปว่าป้ายไหนเป็นสาเหตุจริง
+   ยกตัวอย่างคู่จริง 2-3 คู่ต่อระบบ พร้อมสกอร์พักครึ่ง/จบ และข้อเท็จจริงที่มี
+2. แยก "ฝีมือ" ออกจาก "ดวง": ชนะเพราะ CLV ดีจริง vs ชนะทั้งที่ CLV ติดลบ และกลับกัน (ใช้ประกอบ ไม่ใช่ข้อเดียวที่ตัดสิน)
+3. รูปแบบอื่นในข้อมูล: กฎย่อย ตลาด ระดับน้ำ ทิศราคาปิด จำนวนช่วงที่ไหล ลีก เวลาเตะ ขนาดเรต
+4. บอกขนาดตัวอย่างทุกครั้ง · กลุ่มที่มีน้อยกว่า 10 ไม้ให้เขียนว่า "ตัวอย่างน้อย ยังสรุปไม่ได้"
+5. สรุปว่าแต่ละระบบช่วงนี้ดี/แย่เพราะอะไร และอยู่ตรงไหนของการทดสอบสะสม
+6. ข้อสังเกตที่ควรจับตา ให้เขียนเป็น "สมมติฐาน" ที่ต้องทดสอบล่วงหน้าแยกต่างหากเท่านั้น
 
 กติกา:
 - ใช้ตัวเลขจาก splits/total ก่อน ถ้านับเองจาก rows ให้เขียนว่า "(นับจากรายการ)" · ห้ามเดาข้อมูลที่ไม่มี
@@ -364,7 +598,7 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - ถ้า paper เป็น true ให้เตือนสั้น ๆ ว่ายังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ
 - ระบบที่ไม่มีไม้ในสัปดาห์นี้ ให้เขียนบรรทัดเดียวว่าไม่มีไม้
 - ภาษาไทย ไม่เกิน {words} คำ ข้อความธรรมดา ใช้หัวข้อ:
-  📊 ภาพรวมสัปดาห์ / หัวข้อละระบบตามชื่อในข้อมูล / 🧪 สมมติฐานที่ควรทดสอบ / ⚠️ ข้อควรระวัง
+  📊 ภาพรวม / หัวข้อละระบบตามชื่อในข้อมูล (เริ่มด้วย "ไม้แพ้แพ้เพราะอะไร") / 🧪 สมมติฐานที่ควรทดสอบ / ⚠️ ข้อควรระวัง
 
 ข้อมูล:
 {data}
@@ -392,13 +626,16 @@ def plain(f):
         L.append(line)
         for k, v in (s["splits"].get("by_rule") or {}).items():
             L.append(f'   · {k}: {v["bets"]} ไม้ กำไร {v["profit"]:+.2f}' + (f' CLV {_pct(v["clv"]["mean"])}' if v["clv"]["n"] else ""))
+        lc = s["splits"].get("loss_cause") or {}
+        if lc:
+            L.append("   ไม้แพ้แพ้เพราะ: " + " · ".join(f'{k} {v["bets"]} ไม้ ({v["profit"]:+.2f})' for k, v in lc.items()))
     L.append("🧻 ยังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ" if f.get("paper") else "")
     return "\n".join(x for x in L if x)
 
 
 def _prompt(f):
     names = list(f["systems"])
-    return PROMPT.format(week=f["week"], k=len(names), names=", ".join(names), words=min(1500, 400 + 120 * len(names)),
+    return PROMPT.format(week=f["week"], k=len(names), names=", ".join(names), words=min(1800, 600 + 150 * len(names)),
                          data=json.dumps(f, ensure_ascii=False))
 
 
@@ -475,7 +712,7 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
     step = on_step or (lambda *a: None)
     now = now or _now()
     step("data", f"กำลังดึงข้อมูล {len(sel or [])} ระบบ ({start} ถึง {end})")
-    f = facts(state, start, now, sel, history, end=end)
+    f = facts(state, start, now, sel, history, end=end, ev_fetch=RP_EV_FETCH)
     n = sum(s["total"]["bets"] for s in f["systems"].values())
     txt, model, err = None, None, None
     if n and not force_plain and (opts or {}).get("api_key"):
