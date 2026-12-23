@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 42                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 43                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -361,6 +361,11 @@ def cycle(data_dir, key, now=None):
         import teammap as TM
         af_key = AFO.key()
         tm = TM.load(data_dir)
+        if af_key:
+            try:
+                AFO.fixtures(db, af_key, now)          # ตารางแข่งของ API-Football เอง (ไม่พึ่ง iSports)
+            except Exception as e:  # noqa
+                AFO.STATUS["err"] = f"ตารางแข่ง: {e}"[:150]
         sl = _parse_t(db.get("af_scan_at"))
         scan_due = (sl is None or (now - sl).total_seconds() >= AO_SCAN_GAP * 60)
         af_want = AFO.close_need(db, now, tm, AO_CLOSE_WIN, AO_EVERY - 5)
@@ -418,7 +423,7 @@ def cycle(data_dir, key, now=None):
                 got += 1
             elif (rid not in db["odds"] or rid in ana_need) and (not use_af or v["mid"] in af_want):
                 miss[rid] = miss.get(rid, 0) + 1
-        sched = _sched(LS, key, now)
+        sched = AFO.sched(db, tm) if use_af else _sched(LS, key, now)
         if not scan_over():
             SC.update(scan, snaps, sched, now, (db.get("move") or {}).get("prev"))   # ก่อน apimove เขียนรอบนี้ทับ
         try:                                           # ราคาขยับแรง (apimove · ไม่ใช้โควตาเพิ่ม)
@@ -465,7 +470,8 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("value") or {}).get("flags") or {}).values())
                     + list(((db.get("value365") or {}).get("flags") or {}).values())
                     + list(((db.get("fhauto") or {}).get("flags") or {}).values())
-                    + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now)
+                    + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now,
+                    rows=AFO.sched(db, tm) if use_af else None)
     except Exception:  # noqa
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
@@ -490,7 +496,7 @@ def cycle(data_dir, key, now=None):
     with _LOCK:
         cur = load(data_dir)
         for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend",
-                  "af_scan_at", "afopen", "af_last", "af_calls", "px_src", "px_at"):
+                  "af_scan_at", "afopen", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])

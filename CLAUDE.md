@@ -314,6 +314,15 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
   - The 🚚 migration test is cancelled: it would compare API-Football with itself. `afb.AFO_DAY` is 0 and the table is kept as history.
   - The status line `app.afodds_line` appears in `quota_line` and in the 🛟 section.
   - Thread versions: `AO_VER` 42, `AA_VER` 6, `AIA_VER` 14.
+  - No iSports dependency (owner, 23 Dec 2026: both iSports keys were out and the first scan found 0 matches, because names, kickoffs and team-map pairs all came from the iSports schedule).
+    - `afodds.fixtures` fetches API-Football's own schedule (`fixtures?date=`) for yesterday (until every match ends), today and tomorrow, every `AFS_FX_GAP` 60 min. Stored as `api_odds.json` `afsx`, kept `AFS_FX_KEEP` 3 days.
+    - `afodds.sched` turns it into iSports-style rows: `matchTime`, names, league, `status` via `ST_MAP`, full-time/half-time scores. Without a half-time score the row carries `_noht` and is never treated as half-time done.
+    - In `cycle` these rows replace `_sched` for every price system.
+    - Every fixture with odds gets a price. Paired fixtures keep their iSports match id (`mid_of`); unpaired ones use `"af<fid>"`.
+    - `close_need` reads `afsx` (only fixtures already seen with odds).
+    - `apiresult.fill(..., rows=)` reads results from these rows first. An `af…` id never asks iSports; an old iSports id still does.
+    - The red quota box becomes a warning when `PX_SRC` is "af": iSports is out, prices are unaffected, and it lists what waits for iSports.
+    - `AO_VER` 43.
 - Quota priority: our records first (`BG_BUDGET` 185, raised from 150 on 19 Dec 2026 for auto analysis), scanner-only calls stop at `SCAN_BUDGET` 120, new auto analyses stop at `apiauto.AA_STOP` 175. A simulated day (51 records plus the scanner) used about 97 calls.
 - Auto analysis from the API instead of images (`apiauto.py`, 19 Dec 2026, owner chose "replace images"; owner picks matches; ≤ `AA_DAY_MAX` 60 per schedule day; analysed when ≤ 1 h is left before kickoff (`AA_WIN` (0, 60); owner changed it from 1–3 h on 21 Dec 2026, `AA_VER` 3), down to `AA_LATE` 10 min):
   - Analysis tab, "⚡ วิเคราะห์จาก API": load the next 24 h schedule (shared cache), filter by league/name/books, tick matches → queue in local `api_auto.json`, mirrored in `state["api_auto_q"]` and restored after reboot.

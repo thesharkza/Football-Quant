@@ -19,6 +19,11 @@ AFS_DAY = 5500                   # ครั้ง/วัน (ไทย): เก
 AFS_FIX_DAY = 6500               # ครั้ง/วัน: เพดานรวมทั้งสแกน + ดึงเฉพาะคู่
 AFS_FIX_MAX = 40                 # คู่สูงสุดที่ดึงแยกต่อรอบ
 AFS_OPEN_KEEP_H = 30             # ชม.หลังเตะ: ลบราคาเปิดที่จำไว้
+AFS_FX_GAP = 60                  # นาที: ตารางแข่ง API-Football (fixtures?date=) ของวันนี้/พรุ่งนี้ ดึงใหม่ทุกเท่านี้ (เมื่อวาน: จนกว่าทุกคู่จบ)
+AFS_FX_KEEP = 3                  # วัน: เก็บตารางแข่งย้อนหลังไว้ใส่ผลไม้
+# สถานะ API-Football -> รหัสสถานะแบบ iSports (livescore: 0 ยังไม่เตะ · 1 ครึ่งแรก · 2 พักครึ่ง · 3 ครึ่งหลัง · 4 ต่อเวลา · -1 จบ · -10..-14 เลื่อน/ยกเลิก)
+ST_MAP = {"TBD": 0, "NS": 0, "1H": 1, "HT": 2, "2H": 3, "ET": 4, "BT": 4, "P": 4, "LIVE": 3, "FT": -1, "AET": -1, "PEN": -1,
+          "SUSP": -10, "INT": -10, "ABD": -11, "CANC": -12, "AWD": -13, "WO": -13, "PST": -14}
 BOOK_ID = {"pinnacle": "47", "sbobet": "31", "sbo": "31", "bet365": "8"}
 BETS = {"Asian Handicap": "hdp", "Goals Over/Under": "ou", "Asian Handicap First Half": "hdph",
         "Goals Over/Under First Half": "ouh", "Match Winner": "x12"}
@@ -83,6 +88,81 @@ def _ko(item):
         return datetime(1970, 1, 1) + timedelta(seconds=int(item["fixture"]["timestamp"]) + 7 * 3600)
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def mid_of(fid, f2m):
+    """fixture API-Football -> รหัสคู่ที่ระบบใช้: รหัส iSports ถ้าจับคู่ในตาราง 🔗 แล้ว (ระเบียนเดิมใช้ต่อได้) ไม่งั้น "af<fid>" """
+    return f2m.get(str(fid)) or f"af{fid}"
+
+
+def fixtures(db, key, now):
+    """ตารางแข่ง API-Football ของเมื่อวาน (ถ้ายังมีคู่ไม่จบ)/วันนี้/พรุ่งนี้ -> จำนวนครั้งที่เรียก (ไม่พึ่งตาราง iSports · 23 ธ.ค. 2026 iSports หมดโควตา)
+    เก็บใน db["afsx"] = {วันที่: [[fid, ts, ลีก, ประเทศ, เจ้าบ้าน, เยือน, สถานะ, ft_h, ft_a, ht_h, ht_a]]}"""
+    AF = _af()
+    fx, at = db.setdefault("afsx", {}), db.setdefault("afsx_at", {})
+    n = 0
+    days = [(now + timedelta(days=k)).strftime("%Y-%m-%d") for k in (-1, 0, 1)]
+    for ds in days:
+        t = at.get(ds)
+        if t and (now - datetime.strptime(t, "%Y-%m-%d %H:%M")).total_seconds() < AFS_FX_GAP * 60:
+            continue
+        if ds == days[0] and ds in fx and all(r[6] not in ("NS", "TBD", "1H", "HT", "2H", "ET", "BT", "P", "LIVE") for r in fx[ds]):
+            continue                                   # เมื่อวานจบหมดแล้ว
+        if used(db, now) >= AFS_FIX_DAY:
+            break
+        resp, err = AF._get("/fixtures", {"date": ds, "timezone": AF.AF_TZ}, key)
+        n += 1
+        _count(db, now)
+        if err or not isinstance(resp, dict):
+            STATUS["err"] = f"ตารางแข่ง {ds}: {err or 'ไม่มีข้อมูล'}"
+            continue
+        rows = []
+        for x in resp.get("response") or []:
+            try:
+                sc, ht = x.get("score") or {}, (x.get("score") or {}).get("halftime") or {}
+                ft = sc.get("fulltime") or {}
+                g = x.get("goals") or {}
+                rows.append([x["fixture"]["id"], int(x["fixture"]["timestamp"]), x["league"]["name"], x["league"].get("country") or "",
+                             x["teams"]["home"]["name"], x["teams"]["away"]["name"], (x["fixture"].get("status") or {}).get("short") or "",
+                             ft.get("home") if ft.get("home") is not None else g.get("home"),
+                             ft.get("away") if ft.get("away") is not None else g.get("away"), ht.get("home"), ht.get("away")])
+            except (KeyError, TypeError, ValueError):
+                continue
+        fx[ds] = rows
+        at[ds] = now.strftime("%Y-%m-%d %H:%M")
+    lim = (now - timedelta(days=AFS_FX_KEEP)).strftime("%Y-%m-%d")
+    for ds in [x for x in fx if x < lim]:
+        fx.pop(ds, None)
+        at.pop(ds, None)
+    STATUS["fx_n"] = sum(len(v) for v in fx.values())
+    return n
+
+
+def row_is(r, mid):
+    """แถวตาราง API-Football -> แถวแบบตาราง iSports (ที่ระบบราคา/apiresult ใช้)"""
+    ko = datetime(1970, 1, 1) + timedelta(seconds=int(r[1]) + 7 * 3600)
+    st_ = ST_MAP.get(r[6], 0)
+    m = {"matchId": mid, "matchTime": ko.strftime("%d-%m-%Y %H:%M:%S"), "leagueName": f"{r[3]} - {r[2]}" if r[3] else r[2],
+         "leagueShortName": r[2], "homeName": r[4], "awayName": r[5], "status": st_, "_src": "af", "_fid": r[0]}
+    if r[7] is not None and r[8] is not None:
+        m["homeScore"], m["awayScore"] = int(r[7]), int(r[8])
+    if r[9] is not None and r[10] is not None:
+        m["homeHalfScore"], m["awayHalfScore"] = int(r[9]), int(r[10])
+    elif st_ in (2, 3, 4, -1):
+        m["status"] = 1 if st_ != -1 else st_          # ไม่มีสกอร์ครึ่งแรก -> ไม่ให้ถือว่าครึ่งแรกจบ (กันได้ 0-0 ปลอม)
+        m["_noht"] = True
+    return m
+
+
+def sched(db, tm):
+    """{รหัสคู่: แถวแบบ iSports} จากตาราง API-Football ทุกวันที่เก็บไว้"""
+    f2m, _ = fid_index(tm)
+    out = {}
+    for rows in (db.get("afsx") or {}).values():
+        for r in rows:
+            mid = mid_of(r[0], f2m)
+            out[mid] = row_is(r, mid)
+    return out
 
 
 def fid_index(tm):
@@ -150,10 +230,9 @@ def scan(db, key, now, f2m):
                 ko = _ko(it)
                 if not ko or not (now < ko <= now + timedelta(hours=AFS_AHEAD)):
                     continue
-                mid = f2m.get(fid)
-                if not mid:
+                if fid not in f2m:
                     unmapped += 1
-                    continue
+                mid = mid_of(fid, f2m)
                 s = item_snap(it, _opens(db, mid, ko))
                 if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
                     snaps[mid] = s
@@ -188,12 +267,13 @@ def fetch_fixtures(db, key, now, want):
 
 def close_need(db, now, tm, close_min, every_s):
     """คู่ที่จับคู่แล้ว เตะภายใน close_min นาที และไม่ได้ดึงมา ≥ every_s วินาที -> {mid: fid} (เก็บราคาปิดทุกคู่ ราว 12/7/2 นาทีก่อนเตะ)"""
-    f2m, m2f = fid_index(tm)
-    afx = {str(x[0]): x for xs in (tm.get("afx") or {}).values() for x in xs}
+    f2m, _m2f = fid_index(tm)
+    seen = db.get("afopen") or {}
     out = {}
-    for fid, mid in f2m.items():
-        x = afx.get(fid)
-        if not x:
+    for x in [x for xs in (db.get("afsx") or {}).values() for x in xs]:
+        fid = str(x[0])
+        mid = mid_of(fid, f2m)
+        if mid not in seen:                            # เฉพาะคู่ที่เคยมีราคา (สแกนเจอ)
             continue
         ko = datetime(1970, 1, 1) + timedelta(seconds=int(x[1]) + 7 * 3600)
         if not (0 < (ko - now).total_seconds() <= close_min * 60):
