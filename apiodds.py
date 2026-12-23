@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 35                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 36                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -871,7 +871,7 @@ def apply(store, now=None):
         try:                                               # ราคาครึ่งแรก (ข้อ 4): คู่เข้าเกณฑ์ที่ยังไม่ได้ใส่ราคาเอง
             import fhalf as FH
             fc = fh_close(snap)
-            if fc and not bad and FH.qualifies(rec) and not (rec.get("fh") or {}).get("line") and not FH.check_price(*fc[:3]):
+            if fc and not bad and FH.qualifies_any(rec) and not (rec.get("fh") or {}).get("line") and not FH.check_price(*fc[:3]):
                 rec["fh"] = dict(rec.get("fh") or {}, line=fc[0], over=fc[1], under=fc[2], at=snap.get("at"), ver=FH.FH_VER,
                                  src="api", books=fc[3])
         except Exception:  # noqa
@@ -1129,7 +1129,7 @@ def compare_fh(history, now=None):
     t0 = _parse_t(AOC_FROM)
     n_all, n_ok, n_auto, rows = 0, 0, 0, []
     for r in history:
-        if r.get("status") not in ("pending", "settled") or not FH.qualifies(r):
+        if r.get("status") not in ("pending", "settled") or not FH.qualifies_any(r):
             continue
         ao = r.get("api_odds") or {}
         ko = _parse_t(ao.get("ko")) or rank.kickoff(r)
