@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 6                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 7                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -96,6 +96,16 @@ def _upd(data_dir, mid, **kw):
 def _rank(s):
     m = re.search(r"(\d+)\s*$", str(s or ""))
     return int(m.group(1)) if m and 0 < int(m.group(1)) <= 60 else None
+
+
+def item_of_af(m):
+    """แถวตาราง API-Football (afodds.row_is) -> รายการในคิว (รหัส "af<fid>" · 24 ธ.ค. 2026)"""
+    import livescore as LS
+    ko = LS.kick(m)
+    return {"mid": str(m["matchId"]), "home": m.get("homeName", ""), "away": m.get("awayName", ""),
+            "lg": m.get("leagueName", ""), "lgid": str(m.get("leagueId") or ""), "season": m.get("season"), "cup": False,
+            "ko": _fmt(ko) if ko else None, "hid": str(m.get("homeId") or ""), "aid": str(m.get("awayId") or ""),
+            "hr": None, "ar": None, "src": "af"}
 
 
 def item_of(m):
@@ -196,14 +206,19 @@ BIG = ["England Premier League", "England Championship", "English Football Leagu
        "Japan J1 League", "Japan J League", "Korea K League 1", "Korea K1 League", "USA Major League Soccer", "Major League Soccer",
        "Brazil Serie A", "Argentina Primera Division", "Argentina Liga Profesional", "Australia A-League",
        "AFC Champions League Elite", "AFC Champions League", "Mexico Liga MX", "Denmark Superliga", "Switzerland Super League",
-       "Austria Bundesliga", "Greece Super League", "Thailand League 1", "Thai League 1", "China Super League"]
+       "Austria Bundesliga", "Greece Super League", "Thailand League 1", "Thai League 1", "China Super League",
+       # ชื่อแบบ API-Football (ประเทศ + ชื่อลีก · 24 ธ.ค. 2026)
+       "Belgium Jupiler Pro League", "Greece Super League 1", "Turkey Super Lig", "Korea K League 1", "Japan J1 League",
+       "Saudi Pro League", "Argentina Liga Profesional Argentina", "Netherlands Eredivisie", "Portugal Primeira Liga",
+       "Spain Segunda División", "Mexico Liga MX", "China Super League", "Australia A-League"]
 
 
 def lg_key(name):
     """ชื่อลีก (รูป/API สะกดต่างกัน) -> คีย์เทียบ: ตัดส่วนหลัง " - ", แปลงชื่อชาติเป็นประเทศ, ตัดคำทั่วไป"""
-    t = str(name or "").lower().split(" - ")[0]
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower().split(" - ")[0].replace("-", " ")
     for a, b in (("united states", "usa"), ("south korea", "korea"), ("korea republic", "korea"), ("saudi arabia", "saudi"),
-                 ("a-league", "aleague"), ("liga mx", "ligamx")):
+                 ("a league", "aleague"), ("liga mx", "ligamx")):
         t = t.replace(a, b)
     toks = [_DEM.get(w, w) for w in re.findall(r"[a-z0-9]+", t)]
     return tuple(sorted({w for w in toks if w not in _DROP}))
@@ -241,7 +256,7 @@ def pick_reason(lg, keys, cfg=None):
 def auto_pick(data_dir, key, cfg, now=None):
     """เลือกคู่ที่จะเตะภายใน AA_PICK_AHEAD จากลีกที่เข้าเกณฑ์ -> คิว (เพดานวันเดียวกับที่ติ๊กเอง) -> (เพิ่ม, เกินเพดาน, ที่เข้าเกณฑ์)"""
     now = now or _now()
-    items, _ = choices(key, now)
+    items, _ = choices(key, now, data_dir)
     keys = set(map(tuple, cfg.get("keys") or ()))
     cand = []
     for it in items:
@@ -289,14 +304,31 @@ def restore(state, data_dir, now=None):
 
 
 # ---------------------------------------------------------------- รายการให้เลือก
-def choices(key, now=None):
+def use_af():
+    """ตารางแข่ง/ข้อมูลทีมจาก API-Football (24 ธ.ค. 2026 · ตามแหล่งราคา apiodds.PX_SRC)"""
+    import apiodds as AO
+    return getattr(AO, "PX_SRC", "isp") == "af"
+
+
+def choices(key, now=None, data_dir=None):
     """คู่ที่ยังไม่เตะภายใน AA_LIST_H ชม. จากตารางแข่ง (แคชร่วมกับตัวเก็บราคา) + จำนวนเจ้าที่มีราคา (ถ้ามีราคาชุดล่าสุด)
-    -> (รายการ, เวลาราคาชุดล่าสุดหรือ None)"""
+    -> (รายการ, เวลาราคาชุดล่าสุดหรือ None) · แหล่ง API-Football: ตารางแข่งที่ตัวเก็บราคาดึงไว้ (api_odds.json afsx · ไม่เรียกเพิ่ม)"""
     import apiodds as AO
     import livescore as LS
     now = now or _now()
     days = sorted({day_of(now + timedelta(minutes=AA_LATE)), day_of(now + timedelta(hours=AA_LIST_H))})
     seen, out = set(), []
+    if use_af() and data_dir:
+        import afodds as AFO
+        with AO._LOCK:
+            db = AO.load(data_dir)
+        for m in AFO.sched(db, {}).values():
+            ko = LS.kick(m)
+            if m.get("status") not in (0, None) or not ko:
+                continue
+            if now + timedelta(minutes=AA_LATE) < ko <= now + timedelta(hours=AA_LIST_H):
+                out.append(item_of_af(m))
+        days = []
     for dy in days:
         for m in LS.fetch_day(dy, key, AO.AO_SCHED_TTL):
             ko = LS.kick(m)
@@ -335,13 +367,19 @@ def _wdl(views):
 
 
 def team_data(raw, hid, aid):
-    """data ของ analysis -> ฟอร์ม 5 นัด, ฟอร์มเหย้า/เยือน 5 นัด, สถิติประตูเหย้า/เยือน (≤10 นัด), H2H"""
+    """data ของ analysis -> ฟอร์ม 5 นัด, ฟอร์มเหย้า/เยือน 5 นัด, สถิติประตูเหย้า/เยือน (≤10 นัด), H2H
+    raw = ana ของ API-Football (afdata.analysis · มี "src": "af") ก็ได้"""
     import apiteam as AT
     d = raw[0] if isinstance(raw, list) and raw else raw
     if not isinstance(d, dict):
         return {}
-    hv = [AT.team_view(AT.row(s), hid) for s in (d.get("homeLastMatches") or [])]
-    av = [AT.team_view(AT.row(s), aid) for s in (d.get("awayLastMatches") or [])]
+    if d.get("src") == "af":
+        hv, av = list(d.get("home") or []), list(d.get("away") or [])
+        h2r = [{"home": r["home"], "away": r["away"], "hid": r.get("hid"), "ft": r["ft"], "t": r["t"]} for r in d.get("h2h") or []]
+    else:
+        hv = [AT.team_view(AT.row(s), hid) for s in (d.get("homeLastMatches") or [])]
+        av = [AT.team_view(AT.row(s), aid) for s in (d.get("awayLastMatches") or [])]
+        h2r = [AT.row(s) for s in d.get("headToHead") or []]
     hv, av = [x for x in hv if x], [x for x in av if x]
     out = {"form": {}}
     if _form(hv):
@@ -361,8 +399,7 @@ def team_data(raw, hid, aid):
                         "away_ga": round(sum(x["ga"] for x in aa10) / len(aa10), 3),
                         "venue": True, "games_home": len(hh10), "games_away": len(aa10)}
     h2h = []
-    for s in d.get("headToHead") or []:
-        r = AT.row(s)
+    for r in h2r:
         if not r or None in r["ft"]:
             continue
         h2h.append({"home_team": r["home"], "away_team": r["away"], "hg": r["ft"][0], "ag": r["ft"][1],
@@ -383,6 +420,9 @@ def build_m(it, snap, raw=None):
                      "high_scoring_league": False, "cup_group_stage": False, "knockout": False, "desperation": None,
                      "late_goal_tendency": False, "high_draw_league": False, "continental_cup": False},
          "books": PAR.books_from_snap(snap), "form": {}, "h2h": []}
+    rk = (raw or {}).get("rank") if isinstance(raw, dict) else None
+    if rk:                                             # อันดับจาก standings ของ API-Football
+        m["rank"] = dict(rk)
     if raw is not None:
         td = team_data(raw, it.get("hid"), it.get("aid"))
         for k in ("form", "h2h", "stats", "home_form_home", "away_form_away"):
@@ -470,7 +510,10 @@ def analyse(data_dir, it, snap, raw, opts, now, snap_at=None):
         try:
             rec["api_team"] = {"ver": AT.AT_VER, "err": [], "mid": it["mid"], "hid": it.get("hid"), "aid": it.get("aid"),
                                "name": f'{it["home"]} v {it["away"]}',
-                               "ana": AT.parse_analysis(raw, it.get("hid"), it.get("aid")), "ana_at": _fmt(now)}
+                               "ana": (raw if isinstance(raw, dict) and raw.get("src") == "af"
+                                       else AT.parse_analysis(raw, it.get("hid"), it.get("aid"))), "ana_at": _fmt(now)}
+            if isinstance(raw, dict) and raw.get("src") == "af":
+                rec["api_team"].update(src="af", lgid=it.get("lgid"), season=it.get("season"))
         except Exception:  # noqa
             pass
     store.save()
@@ -522,7 +565,8 @@ def step(data_dir, key, opts, now=None):
         now = _now()
         if due(it, now) != "go":
             continue
-        if LS.calls_today() >= LS.cap(AA_STOP):
+        af_it = str(it["mid"]).startswith("af")
+        if not af_it and LS.calls_today() >= LS.cap(AA_STOP):
             _upd(data_dir, it["mid"], st="err", err=f"โควตา API วันนี้ใกล้หมด ({LS.calls_today()}/{LS.day_limit()}) · รอรอบถัดไป",
                  **{"try": _fmt(now)})
             break
@@ -538,7 +582,12 @@ def step(data_dir, key, opts, now=None):
                      **{"try": _fmt(now)})
                 continue
             try:
-                raw = _analysis(it["mid"], key)
+                if af_it:                              # API-Football: ฟอร์ม/H2H/อันดับ (afdata · 24 ธ.ค. 2026)
+                    import afdata as AD
+                    import afodds as AFO
+                    raw, _e = AD.analysis(it, AFO.key())
+                else:
+                    raw = _analysis(it["mid"], key)
             except Exception:  # noqa  (ฟอร์ม/H2H เป็นส่วนเสริม ราคาสำคัญกว่า)
                 raw = None
             rid = analyse(data_dir, it, snap, raw, opts, _now(), sat)
@@ -587,6 +636,8 @@ def _loop(data_dir, ver):
 
 def ensure(data_dir, key, opts=None, auto=None):
     """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key ค่าตั้ง Gemini และค่าเลือกคู่อัตโนมัติ ทุกครั้งที่เรียก"""
+    if not key and use_af():                            # ไม่มี key iSports ก็ทำงานได้ (ตาราง/ราคา/ข้อมูลทีมจาก API-Football)
+        key = "-"
     if not key:
         return
     STATUS["_key"] = key

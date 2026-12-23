@@ -90,9 +90,39 @@ def _ko(item):
         return None
 
 
-def mid_of(fid, f2m):
-    """fixture API-Football -> รหัสคู่ที่ระบบใช้: รหัส iSports ถ้าจับคู่ในตาราง 🔗 แล้ว (ระเบียนเดิมใช้ต่อได้) ไม่งั้น "af<fid>" """
-    return f2m.get(str(fid)) or f"af{fid}"
+def mid_of(fid, f2m=None):
+    """fixture API-Football -> รหัสคู่ที่ระบบใช้ = "af<fid>" (24 ธ.ค. 2026 ย้ายทุกอย่างมา API-Football · ระเบียน/ไม้เดิมที่ใช้รหัส iSports
+    หาเจอผ่าน alias() จากตารางจับคู่ทีม 🔗)"""
+    return f"af{fid}"
+
+
+def is_af(mid):
+    return str(mid or "").startswith("af")
+
+
+def alias(mid, m2f):
+    """รหัสคู่ใดก็ได้ -> รหัส "af…" (รหัส iSports แปลงผ่านตารางจับคู่ทีม) หรือ None"""
+    mid = str(mid or "")
+    if is_af(mid):
+        return mid
+    f = m2f.get(mid)
+    return f"af{f}" if f else None
+
+
+ROWS = globals().get("ROWS", {})          # {รหัสคู่: แถวแบบ iSports} ในหน่วยความจำ (ปุ่มดึงสกอร์/บันทึกผลอัตโนมัติใช้) · อัปเดตทุกรอบ apiodds.cycle
+
+
+def rows_all(db, tm):
+    """แถวตาราง API-Football + alias รหัส iSports ของคู่ที่จับคู่แล้ว (ใช้ค้นทีละคู่เท่านั้น ห้ามวนสร้างไม้ซ้ำ)"""
+    out = sched(db, tm)
+    _f2m, m2f = fid_index(tm)
+    for imid, fid in m2f.items():
+        m = out.get(f"af{fid}")
+        if m and imid not in out:
+            out[imid] = m
+    ROWS.clear()
+    ROWS.update(out)
+    return out
 
 
 def fixtures(db, key, now):
@@ -125,7 +155,8 @@ def fixtures(db, key, now):
                 rows.append([x["fixture"]["id"], int(x["fixture"]["timestamp"]), x["league"]["name"], x["league"].get("country") or "",
                              x["teams"]["home"]["name"], x["teams"]["away"]["name"], (x["fixture"].get("status") or {}).get("short") or "",
                              ft.get("home") if ft.get("home") is not None else g.get("home"),
-                             ft.get("away") if ft.get("away") is not None else g.get("away"), ht.get("home"), ht.get("away")])
+                             ft.get("away") if ft.get("away") is not None else g.get("away"), ht.get("home"), ht.get("away"),
+                             x["league"].get("id"), x["league"].get("season"), x["teams"]["home"].get("id"), x["teams"]["away"].get("id")])
             except (KeyError, TypeError, ValueError):
                 continue
         fx[ds] = rows
@@ -142,8 +173,10 @@ def row_is(r, mid):
     """แถวตาราง API-Football -> แถวแบบตาราง iSports (ที่ระบบราคา/apiresult ใช้)"""
     ko = datetime(1970, 1, 1) + timedelta(seconds=int(r[1]) + 7 * 3600)
     st_ = ST_MAP.get(r[6], 0)
-    m = {"matchId": mid, "matchTime": ko.strftime("%d-%m-%Y %H:%M:%S"), "leagueName": f"{r[3]} - {r[2]}" if r[3] else r[2],
+    m = {"matchId": mid, "matchTime": ko.strftime("%d-%m-%Y %H:%M:%S"), "leagueName": lg_name(r[2], r[3]),
          "leagueShortName": r[2], "homeName": r[4], "awayName": r[5], "status": st_, "_src": "af", "_fid": r[0]}
+    if len(r) > 14:
+        m.update({"leagueId": r[11], "season": r[12], "homeId": r[13], "awayId": r[14]})
     if r[7] is not None and r[8] is not None:
         m["homeScore"], m["awayScore"] = int(r[7]), int(r[8])
     if r[9] is not None and r[10] is not None:
@@ -152,6 +185,14 @@ def row_is(r, mid):
         m["status"] = 1 if st_ != -1 else st_          # ไม่มีสกอร์ครึ่งแรก -> ไม่ให้ถือว่าครึ่งแรกจบ (กันได้ 0-0 ปลอม)
         m["_noht"] = True
     return m
+
+
+def lg_name(name, country):
+    """ชื่อลีก + ประเทศ -> แบบเดียวกับที่ระบบเทียบลีก (apiauto.lg_key): "England Premier League" · ทวีป/โลก = ชื่อลีกอย่างเดียว"""
+    c = str(country or "").replace("-", " ").strip()
+    if not c or c.lower() in ("world", "europe", "asia", "africa", "south america", "north america") or c.lower() in str(name).lower():
+        return str(name or "")
+    return f"{c} {name}"
 
 
 def sched(db, tm):
@@ -296,12 +337,17 @@ def snap_for(data_dir, mid, key, now, max_age_min):
         return s, t
     tm = TM.load(data_dir)
     _f2m, m2f = fid_index(tm)
-    fid = m2f.get(str(mid))
+    am = alias(mid, m2f)
+    if am and am != str(mid):
+        t, s = (ls_.get("ats") or {}).get(am), (ls_.get("snaps") or {}).get(am)
+        if s and t and (now - t).total_seconds() <= max_age_min * 60:
+            return s, t
+    fid = am[2:] if am else None
     if not fid or not key:
         return {}, None
     with AO._LOCK:
         db = AO.load(data_dir)
-    sn, _n = fetch_fixtures(db, key, now, {str(mid): fid})
+    sn, _n = fetch_fixtures(db, key, now, {am: fid})
     with AO._LOCK:
         cur = AO.load(data_dir)
         cur.setdefault("afopen", {}).update({k: v for k, v in (db.get("afopen") or {}).items() if k not in cur.get("afopen", {})})
@@ -309,7 +355,7 @@ def snap_for(data_dir, mid, key, now, max_age_min):
         cur["af_calls"] = {k: max(v, (cur.get("af_calls") or {}).get(k, 0)) for k, v in (db.get("af_calls") or {}).items()}
         AO.save(data_dir, cur)
     merge_last(sn, now)
-    return sn.get(str(mid)) or {}, now
+    return sn.get(am) or {}, now
 
 
 def merge_last(snaps, now):

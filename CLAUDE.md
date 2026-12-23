@@ -323,6 +323,32 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
     - `apiresult.fill(..., rows=)` reads results from these rows first. An `af…` id never asks iSports; an old iSports id still does.
     - The red quota box becomes a warning when `PX_SRC` is "af": iSports is out, prices are unaffected, and it lists what waits for iSports.
     - `AO_VER` 43.
+  - Everything moved to API-Football where possible (owner, 23 Dec 2026: "ย้ายทุกอย่างมา API-Football เท่าที่ทำได้"; checked against the real API that evening).
+    - Match ids: every API-Football fixture is `"af<fid>"` (`afodds.mid_of`).
+      - Older records and flags that use iSports ids are found through the team map (`afodds.alias`, `rows_all`).
+      - Aliases are only for lookups (record prices, `ours` in ⑤, results), never for creating flags, so no match is counted twice.
+    - Schedule rows (`afsx`) also carry league id, season and team ids. `row_is` puts them in `leagueId`/`season`/`homeId`/`awayId`.
+    - League names are "Country League" (`afodds.lg_name`; continental/world competitions use the name only) so `apiauto.lg_key` matches them.
+      - `lg_key` folds accents and hyphens.
+      - `BIG` gained API-Football spellings, e.g. "Belgium Jupiler Pro League" and "Greece Super League 1".
+    - `afodds.ROWS`: in-memory schedule rows plus aliases, refreshed every `cycle`.
+    - ⚡ auto analysis (`AA_VER` 7):
+      - `choices(key, now, data_dir)` lists API-Football fixtures from `afsx` (`item_of_af`, no extra calls). `auto_pick` uses it.
+      - `step` takes form, H2H, next matches and rank from `afdata.analysis` (≈ 6 calls per match). `build_m` adds `rank`; `team_data` reads both formats.
+      - The record stores `api_team` with `src` "af". Past API-Football matches have no closing lines.
+      - `ensure` runs with no iSports key.
+    - New `afdata.py`: `last`, `h2h`, `nxt`, `standings` (cached 6 h per league/season), `analysis`, `lineups`.
+    - 🤖 AI team data: `apiteam.fetch` sends "af…" records to `_fetch_af` (afdata analysis + lineups ≤ `AT_LU_WIN`, injuries via `afb.team_fallback`). `context_lines` names the source and the rank.
+    - Scores for "af…" records:
+      - `livescore.candidates` answers from `afodds.ROWS` with no iSports call, and `prefetch` skips them.
+      - `autosettle.mid_of` accepts "af…". `autosettle.step` merges finished `ROWS` (status −1 with a score); half-time is applied only without `_noht`.
+      - `afb.fid_of` reads the fixture id from "af…". `need_score` skips "af…" ids.
+    - `apiodds.ensure` runs without an iSports key when `PX_SRC` is "af" (`AO_VER` 44).
+    - Still on iSports (no API-Football equivalent or not worth it):
+      - the history collector `apihist`;
+      - name matching for legacy image records;
+      - the team map's iSports side;
+      - results of flags created before the switch (via alias when paired, else iSports).
 - Quota priority: our records first (`BG_BUDGET` 185, raised from 150 on 19 Dec 2026 for auto analysis), scanner-only calls stop at `SCAN_BUDGET` 120, new auto analyses stop at `apiauto.AA_STOP` 175. A simulated day (51 records plus the scanner) used about 97 calls.
 - Auto analysis from the API instead of images (`apiauto.py`, 19 Dec 2026, owner chose "replace images"; owner picks matches; ≤ `AA_DAY_MAX` 60 per schedule day; analysed when ≤ 1 h is left before kickoff (`AA_WIN` (0, 60); owner changed it from 1–3 h on 21 Dec 2026, `AA_VER` 3), down to `AA_LATE` 10 min):
   - Analysis tab, "⚡ วิเคราะห์จาก API": load the next 24 h schedule (shared cache), filter by league/name/books, tick matches → queue in local `api_auto.json`, mirrored in `state["api_auto_q"]` and restored after reboot.

@@ -140,6 +140,9 @@ def fetch(rec, key, data_dir=None, history=None, now=None, ko=None):
     now = now or datetime.strptime(LS._now().strftime("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
     at = dict(rec.get("api_team") or {})
     at["ver"], at["err"] = AT_VER, []
+    amid = str(at.get("mid") or (rec.get("api_auto") or {}).get("mid") or "")
+    if amid.startswith("af"):                          # คู่จาก API-Football (24 ธ.ค. 2026): ฟอร์ม/H2H/ตัวจริงจาก afdata + ผู้เล่นเจ็บ
+        return _fetch_af(rec, at, amid, data_dir, now, ko)
     if not key:
         at["err"].append("ยังไม่ได้ตั้งค่า THSCORE_API_KEY")
         rec["api_team"] = at
@@ -172,6 +175,47 @@ def fetch(rec, key, data_dir=None, history=None, now=None, ko=None):
                 at["af"] = af
         except Exception as e:  # noqa
             at["err"].append(f"API-Football: {type(e).__name__}: {str(e)[:100]}")
+    rec["api_team"] = at
+    return at
+
+
+def _fetch_af(rec, at, amid, data_dir, now, ko):
+    import afdata as AD
+    import afodds as AFO
+    key = AFO.key()
+    at.setdefault("mid", amid)
+    at["src"] = "af"
+    if not key:
+        at["err"].append("ยังไม่มี APIFOOTBALL_KEY")
+        rec["api_team"] = at
+        return at
+    try:
+        if not at.get("ana"):
+            aa = rec.get("api_auto") or {}
+            it = {"mid": amid, "hid": at.get("hid") or (rec.get("ls") or {}).get("hid"), "aid": at.get("aid") or (rec.get("ls") or {}).get("aid"),
+                  "lgid": at.get("lgid") or aa.get("lgid"), "season": at.get("season") or aa.get("season")}
+            ana, er = AD.analysis(it, key)
+            at["err"] += er
+            if ana:
+                at["ana"], at["ana_at"] = ana, now.strftime("%Y-%m-%d %H:%M")
+        mins = (ko - now).total_seconds() / 60 if ko else None
+        if not at.get("lu"):
+            if mins is not None and mins <= AT_LU_WIN:
+                at["lu"] = AD.lineups(amid[2:], key)
+                at["lu_at"] = now.strftime("%Y-%m-%d %H:%M")
+                if not at["lu"]:
+                    at["err"].append("ตัวจริงยังไม่ประกาศใน API")
+            else:
+                at["err"].append(f"ยังไม่ดึงตัวจริง (ดึงเมื่อเหลือไม่เกิน {AT_LU_WIN} นาทีก่อนเตะ)")
+    except Exception as e:  # noqa
+        at["err"].append(f"{type(e).__name__}: {str(e)[:120]}")
+    try:
+        import afb as AFB
+        af = AFB.team_fallback(dict(rec, api_team=at), data_dir, now, ko)
+        if af:
+            at["af"] = af
+    except Exception as e:  # noqa
+        at["err"].append(f"ผู้เล่นเจ็บ: {type(e).__name__}: {str(e)[:100]}")
     rec["api_team"] = at
     return at
 
@@ -210,7 +254,12 @@ def context_lines(rec, ko=None):
     at = rec.get("api_team") or {}
     if not at:
         return []
-    out = ["แหล่ง: iSportsAPI (ข้อมูลทางการ ใช้อ้างอิงได้ ใส่ source ว่า \"iSports API\") · เรตในส่วนนี้เป็นมุมของทีมนั้น (ลบ = ทีมนั้นต่อ) · ราคาเป็นของเจ้าเดียวใน API"]
+    out = (["แหล่ง: API-Football (ข้อมูลทางการ ใช้อ้างอิงได้ ใส่ source ว่า \"API-Football\") · นัดเก่าไม่มีเรต/สูงต่ำปิด"]
+           if at.get("src") == "af" else
+           ["แหล่ง: iSportsAPI (ข้อมูลทางการ ใช้อ้างอิงได้ ใส่ source ว่า \"iSports API\") · เรตในส่วนนี้เป็นมุมของทีมนั้น (ลบ = ทีมนั้นต่อ) · ราคาเป็นของเจ้าเดียวใน API"])
+    rk = (at.get("ana") or {}).get("rank") or {}
+    if rk:
+        out.append("อันดับในตาราง: " + " · ".join(f'{"เจ้าบ้าน" if k == "home" else "ทีมเยือน"} {v}' for k, v in rk.items()))
     if at.get("name"):
         out.append(f'คู่ใน API: {at["name"]} (ทีมแรก = เจ้าบ้าน) · ถ้าชื่อไม่ตรงกับคู่ของเรา ให้ระวังว่าอาจจับคู่ผิด')
     a = at.get("ana") or {}

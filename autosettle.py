@@ -23,8 +23,9 @@ STATUS = globals().get("STATUS", {})
 def mid_of(rec):
     """รหัสคู่ใน API ที่รู้แน่นอน -> str หรือ None"""
     for v in ((rec.get("api_auto") or {}).get("mid"), (rec.get("ls") or {}).get("mid")):
-        if v is not None and str(v).strip().isdigit():
-            return str(v).strip()
+        s = str(v).strip() if v is not None else ""
+        if s.isdigit() or (s.startswith("af") and s[2:].isdigit()):
+            return s
     return None
 
 
@@ -95,6 +96,13 @@ def step(data_dir, now=None):
     STATUS["state"] = "ทำงานอยู่"
     STATUS["at"] = now.strftime("%Y-%m-%d %H:%M")
     rows = _cached_rows()
+    try:                                               # ตารางแข่ง API-Football (afodds · 24 ธ.ค. 2026): รหัส "af…" + alias รหัส iSports
+        import afodds as AFO
+        for mid_, m_ in list(AFO.ROWS.items()):
+            if m_.get("status") == -1 and m_.get("homeScore") is not None and not (rows.get(mid_) and LS.finished(rows[mid_])):
+                rows[mid_] = m_
+    except Exception as e:  # noqa
+        STATUS["af_err"] = f"{type(e).__name__}: {str(e)[:160]}"
     try:                                               # สำรองจาก API-Football เมื่อ iSports ไม่มีผล (afb · 23 ธ.ค. 2026 เจ้าของสั่ง)
         import afb as AFB
         for mid_, m_ in AFB.score_rows(data_dir, store.history, now, rows).items():
