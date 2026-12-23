@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 41                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 42                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -47,6 +47,8 @@ AO_ANA_GAP = 3                  # นาที: ดึงราคาเพื�
 AO_MISS_MAX = 2                 # คู่ที่ดึงราคาแล้วไม่มีใน odds/main ครบเท่านี้ -> ไม่ดึงเพื่อมันอีก (ราคาชุดแรก/ตอนวิเคราะห์) · 19 ธ.ค. 2026 โควตาหมดเพราะดึงซ้ำทุก 3 นาที
 # ตัวหาราคาหลุด (ข้อ 3 · apiscan.py)
 AO_SCAN_GAP = 50                # นาที: สแกนอย่างน้อยทุกเท่านี้ · 50 (20 ธ.ค. 2026 เดิม 90) ให้ทุกคู่มีรอบดึงในช่วงตัดสิน ⑦ (30–90 นาทีก่อนเตะ = กว้าง 60 นาที)
+PX_SRC = "af"                   # แหล่งราคาของระบบ ④–⑬ + ราคาปิดระเบียน: "af" = API-Football (afodds.py · 23 ธ.ค. 2026 เจ้าของสั่งย้ายทันที) · "isp" = iSports odds/main
+PX_FROM = "2026-12-24 00:00"    # ระบบราคาเริ่มนับใหม่ด้วยราคา API-Football ตั้งแต่เวลานี้ (เกณฑ์เดิม) · ก่อนหน้านี้ = ราคา iSports
 SCAN_BUDGET = 120               # งานที่ทำเพื่อตัวหาราคาหลุดอย่างเดียว หยุดเมื่อวันนี้เรียกครบเท่านี้ (ระเบียนของเราได้ก่อน)
 ODDS_URL = "https://api.isportsapi.com/sport/football/odds/main"
 SKIP_BOOKS = {"48"}             # ฮ่องกงจ็อกกี้คลับ (รูปแบบเรต/ค่าน้ำต่างจากเจ้าอื่น)
@@ -347,17 +349,65 @@ def cycle(data_dir, key, now=None):
     except Exception:  # noqa
         pass
     force = bool(STATUS.pop("_force", False))           # ปุ่ม 🔄 ค้นหาใหม่: ดึง odds/main ทุกคู่ทันที (ยังหยุดที่เพดานงานเบื้องหลัง)
-    want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
-            or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due or flow_close or force)
+    use_af = PX_SRC == "af"
+    if db.get("px_src", "isp") != PX_SRC:              # เพิ่งสลับแหล่งราคา -> ล้างราคารอบก่อน/เส้นทางราคา/ราคาเปิดของแหล่งเดิมครั้งเดียว (ไม่ปนสองแหล่ง)
+        for part, sub_ in (("move", "prev"), ("sharp", "prev"), ("flow", "path"), ("trend", "path"), ("fhauto", "cand")):
+            (db.get(part) or {}).pop(sub_, None)
+        db.pop("afopen", None)
+        db["px_src"], db["px_at"] = PX_SRC, _fmt(now)
+    af_want, af_key = {}, None
+    if use_af:                                         # ราคา API-Football (afodds): สแกนทุกคู่ทุก AO_SCAN_GAP · ดึงเฉพาะคู่ช่วงใกล้เตะ/ระเบียนของเรา
+        import afodds as AFO
+        import teammap as TM
+        af_key = AFO.key()
+        tm = TM.load(data_dir)
+        sl = _parse_t(db.get("af_scan_at"))
+        scan_due = (sl is None or (now - sl).total_seconds() >= AO_SCAN_GAP * 60)
+        af_want = AFO.close_need(db, now, tm, AO_CLOSE_WIN, AO_EVERY - 5)
+        _f2m, m2f = AFO.fid_index(tm)
+        try:
+            import afb as AFB
+        except Exception:  # noqa
+            AFB = None
+        for rid, v in due.items():                     # ระเบียนของเรา: ใกล้เตะ / เพิ่งจับคู่ / ราคาตอนวิเคราะห์
+            ko_ = _parse_t(v["ko"])
+            lf = _parse_t((db.get("af_last") or {}).get(v["mid"]))
+            age = (now - lf).total_seconds() if lf else 1e9
+            need = ((ko_ and (ko_ - now).total_seconds() <= AO_CLOSE_WIN * 60 and age >= AO_EVERY - 5)
+                    or (rid not in db["odds"] and miss.get(rid, 0) < AO_MISS_MAX and age >= AO_FIRST_GAP * 60)
+                    or (rid in ana_need and age >= AO_ANA_GAP * 60))
+            if not need:
+                continue
+            fid = m2f.get(v["mid"])
+            if not fid and AFB is not None:
+                fid, _ok = AFB.fid_of(pend[rid], tm)
+            if fid:
+                af_want[v["mid"]] = str(fid)
+        want = bool(af_key) and (scan_due or force or bool(af_want))
+    else:
+        want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
+                or (ana_need and gap >= AO_ANA_GAP * 60) or scan_due or flow_close or force)
     got = 0
-    if force and over():
+    if force and over() and not use_af:
         STATUS["refresh_msg"] = f"ค้นหาใหม่ไม่ได้: โควตาวันนี้ถึงเพดานงานเบื้องหลังแล้ว ({_fmt(now)[11:]})"
-    if want and not over():
+    if want and (use_af or not over()):
         if force:
             STATUS["refresh_msg"] = f"ค้นหาใหม่แล้ว {_fmt(now)[11:]}"
         db["odds_at"] = _fmt(now)
-        snaps = parse(fetch_odds(key))
-        globals()["LAST_SNAPS"] = {"at": now, "snaps": snaps}   # วิเคราะห์อัตโนมัติ (apiauto) ใช้ซ้ำได้ไม่ต้องดึงเพิ่ม
+        if use_af:
+            snaps = {}
+            if scan_due or force:
+                db["af_scan_at"] = _fmt(now)
+                snaps, _n = AFO.scan(db, af_key, now, AFO.fid_index(tm)[0])
+            rest = {m: f for m, f in af_want.items() if m not in snaps}
+            if rest:
+                more, _n = AFO.fetch_fixtures(db, af_key, now, rest)
+                snaps.update(more)
+            AFO.prune(db, now)
+            AFO.merge_last(snaps, now)
+        else:
+            snaps = parse(fetch_odds(key))
+            globals()["LAST_SNAPS"] = {"at": now, "snaps": snaps, "src": "isp"}   # วิเคราะห์อัตโนมัติ (apiauto) ใช้ซ้ำได้ไม่ต้องดึงเพิ่ม
         for rid, v in due.items():
             s = snaps.get(v["mid"])
             if s and (s["hdp"] or s["ou"]):
@@ -366,7 +416,7 @@ def cycle(data_dir, key, now=None):
                 if rid in ana_need:
                     e["ana"] = dict(s, at=_fmt(now))
                 got += 1
-            elif rid not in db["odds"] or rid in ana_need:
+            elif (rid not in db["odds"] or rid in ana_need) and (not use_af or v["mid"] in af_want):
                 miss[rid] = miss.get(rid, 0) + 1
         sched = _sched(LS, key, now)
         if not scan_over():
@@ -439,7 +489,8 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend"):
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend",
+                  "af_scan_at", "afopen", "af_last", "af_calls", "px_src", "px_at"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
@@ -749,7 +800,7 @@ def cache_snapshot(db, now):
         return out
 
     fl = db.get("flow") or {}
-    return {"at": t, "src": _ac_src(db), "day": day,
+    return {"at": t, "src": _ac_src(db), "day": day, "px": PX_SRC,
             "calls": {day: (db.get("calls") or {}).get(day, 0)},
             "calls_k": {fp: {day: c[day]} for fp, c in (db.get("calls_k") or {}).items() if (c or {}).get(day)},
             "calls_by": {day: dict((db.get("calls_by") or {}).get(day) or {})},
@@ -782,6 +833,8 @@ def restore_cache(state, db, now):
             if (c or {}).get(day, 0) > cur.get(day, 0):
                 cur[day] = c[day]
                 n += 1
+    if ac.get("px", "isp") != PX_SRC:                       # ราคาสำรองมาจากอีกแหล่ง (ก่อนย้ายไป API-Football) -> ไม่เติม (ไม่ปนสองแหล่ง)
+        return n
     t = _fmt(now)
     for part in ("move", "sharp"):                         # ราคารอบก่อน ④⑤⑧: เติมเฉพาะคู่ที่ไฟล์ไม่มี
         prev = db.setdefault(part, {}).setdefault("prev", {})

@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AID_FROM = "2026-12-22 00:00"
+AID_FROM = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-22 00:00"
 AID_WIN = (90, 180)              # นาทีก่อนเตะที่ตัดสิน
 AID_SNAP_AGE = 60                # นาที
 AID_DAY_MAX = 40
@@ -168,12 +168,15 @@ def track_close(d, now):
     ls_ = getattr(AO, "LAST_SNAPS", None) or {}
     at, snaps = ls_.get("at"), ls_.get("snaps") or {}
     ch = False
+    ats = ls_.get("ats") or {}
+    at0 = at
     for mid, e in (d.get("dir") or {}).items():
         if e.get("final") or not e.get("picks"):
             continue
         ko = _pt(e.get("ko"))
         if not ko:
             continue
+        at = ats.get(str(mid), at0) if ats else at0          # ราคา API-Football: เวลาที่ดึงคู่นี้จริง (afodds.merge_last)
         if at and at < ko and (ko - at).total_seconds() / 60 <= AID_CLOSE_MAX and _fmt(at) > (e.get("at") or "") \
                 and (e.get("close") or {}).get("at", "") < _fmt(at):
             s = snaps.get(mid) or {}

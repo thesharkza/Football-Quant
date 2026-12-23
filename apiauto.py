@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 5                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 6                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -392,8 +392,12 @@ def build_m(it, snap, raw=None):
 
 
 # ---------------------------------------------------------------- วิเคราะห์หนึ่งคู่ (รันในเธรดเบื้องหลัง)
-def _snaps(key, now):
+def _snaps(key, now, mid=None, data_dir=None):
     import apiodds as AO
+    if getattr(AO, "PX_SRC", "isp") == "af" and mid and data_dir:   # ราคา API-Football (afodds · 23 ธ.ค. 2026)
+        import afodds as AFO
+        s, t = AFO.snap_for(data_dir, mid, AFO.key(), now, AA_SNAP_AGE)
+        return {str(mid): s}, t or now
     ls_ = getattr(AO, "LAST_SNAPS", None) or {}
     t = ls_.get("at")
     if t and ls_.get("snaps") and (now - t).total_seconds() <= AA_SNAP_AGE * 60:
@@ -527,7 +531,7 @@ def step(data_dir, key, opts, now=None):
             continue
         _upd(data_dir, it["mid"], st="run", at=_fmt(now), err=None)
         try:
-            snaps, sat = _snaps(key, now)
+            snaps, sat = _snaps(key, now, it["mid"], data_dir)
             snap = snaps.get(it["mid"]) or {}
             if len(snap.get("hdp") or []) < AA_MIN_BOOKS:
                 _upd(data_dir, it["mid"], st="err", err=f"ยังมีราคาแฮนดิแคปไม่ถึง {AA_MIN_BOOKS} เจ้า · ลองใหม่ทุก {AA_RETRY} นาที",

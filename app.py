@@ -921,6 +921,10 @@ def quota_line():
                    + (f"ล่าสุด {ac_['at'][11:]} · {len(ac_.get('move_prev') or {})} คู่ · เส้นทาง ⑦ {len(ac_.get('flow_path') or {})}"
                       if ac_.get("at") else "ยังไม่มี")
                    + f" · สำรองทุก ≥ {AO.AC_GAP} นาที · หลังรีบูตเติมกลับเองถ้าไม่เก่ากว่า {AO.AC_MAX_AGE} นาที")
+        try:
+            afodds_line()
+        except Exception:  # noqa
+            pass
         if getattr(LS, "quota_out", lambda: None)():
             st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ทุก {LS.LS_OUT_WAIT // 60} นาที")
     except Exception:  # noqa
@@ -1007,6 +1011,26 @@ def telegram_ui():
         (st.success if n_ else st.error)(f"ส่งสำเร็จ {n_}/{len(chats)} ห้อง" + ("" if n_ else f' · {TB.STATUS.get("err", "")}'))
 
 
+def afodds_line():
+    """สถานะแหล่งราคา (afodds · 23 ธ.ค. 2026 ย้ายราคา ④–⑬ ไป API-Football)"""
+    import afodds as AFO
+    import apiodds as AO
+    if getattr(AO, "PX_SRC", "isp") != "af":
+        st.caption("แหล่งราคา: iSports odds/main")
+        return
+    db = AO.load(DATA_DIR)
+    s = AFO.STATUS
+    now = AO._now()
+    nk = AFO.key()
+    st.caption(f"💱 แหล่งราคาระบบ ④–⑬ + ราคาปิด: **API-Football** · นับใหม่ตั้งแต่ {AO.PX_FROM} (เกณฑ์เดิม · ไม่รวมกับยุค iSports) "
+               f"· เรียกวันนี้ {AFO.used(db, now):,}/{AFO.AFS_FIX_DAY:,} ครั้ง (สแกนทุกคู่หยุดที่ {AFO.AFS_DAY:,})"
+               + (f" · สแกนล่าสุด {s['scan_at'][11:]} ได้ {s.get('scan_n', 0)} คู่ ({s.get('scan_calls', 0)} หน้า · ยังไม่จับคู่ทีม {s.get('unmapped', 0)})" if s.get("scan_at") else " · ยังไม่ได้สแกน")
+               + (f" · ดึงเฉพาะคู่ล่าสุด {s['fix_at'][11:]} ({s.get('fix_n', 0)}/{s.get('fix_calls', 0)})" if s.get("fix_at") else "")
+               + ("" if nk else " · ⚠️ ยังไม่มี APIFOOTBALL_KEY (เปิดแอปหนึ่งครั้ง)")
+               + (f" · ⚠️ {s['err']}" if s.get("err") else "")
+               + " · ราคาเปิด = ราคาแรกที่แอปเห็น (API-Football ไม่มีราคาเปิดของเจ้ามือ) · ได้ราคาเฉพาะคู่ที่อยู่ในตารางจับคู่ทีม 🔗")
+
+
 def afb_ui():
     """API-Football สำรอง + 🧪 ทดสอบความถี่ราคา (afb.py · 23 ธ.ค. 2026 เจ้าของสั่ง)"""
     import afb as AFB
@@ -1017,7 +1041,11 @@ def afb_ui():
     if AF.AF_OFF:
         st.caption("🛟 API-Football สำรอง: ⏸️ งดใช้ (สกอร์สำรอง · ข้อมูลทีมสำรอง · ทดสอบความถี่ราคา · ตารางจับคู่ทีม 🔗 หยุดหมด)")
         return
-    st.markdown("**🛟 API-Football** (แผน 7,500 ครั้ง/วัน · สำรอง + ทดสอบก่อนย้ายระบบ)")
+    st.markdown("**🛟 API-Football** (แผน 7,500 ครั้ง/วัน · แหล่งราคาหลักตั้งแต่ 23 ธ.ค. 2026)")
+    try:
+        afodds_line()
+    except Exception as e:  # noqa
+        st.caption(f"⚠️ แสดงสถานะราคา API-Football ไม่ได้: {e}")
     st.caption(f"สกอร์ให้บันทึกผลอัตโนมัติ: คู่ที่เตะแล้ว ≥ {AFB.AFB_AFTER} นาที ที่ iSports ยังไม่มีผล และ iSports หมดโควตา หรือเตะไปแล้ว ≥ {AFB.AFB_LATE} นาที "
                "· จับคู่ด้วยตารางจับคู่ทีม 🔗 (ไม่ใช้ชื่อ) · ต่อเวลา/จุดโทษ = บันทึกเอง · ข้อมูลทีมให้ AI: ผู้เล่นเจ็บ + ตัวจริงเมื่อ iSports ล้มเหลว "
                f"· งานในไฟล์นี้ใช้วันนี้ {AFB.used(d, now):,}/{AFB.AFB_DAY:,} ครั้ง (โควตา API-Football แยกจาก iSports)"
@@ -1030,7 +1058,7 @@ def afb_ui():
                + (f" · ⚠️ {AFB.STATUS['afo_err']}" if AFB.STATUS.get("afo_err") else "")
                + (f" · ตารางจับคู่ทีม ⚠️ {AFB.STATUS['tm_err']}" if AFB.STATUS.get("tm_err") else ""))
     mg = AFB.migrate_check(d)
-    st.markdown(f"**🚚 เกณฑ์ย้ายแหล่งราคาไป API-Football** · {mg['verdict']}")
+    st.markdown(f"**🚚 เกณฑ์ย้ายแหล่งราคาไป API-Football** · ⏹️ ยกเลิก (เจ้าของสั่งย้ายทันที 23 ธ.ค. 2026 · ดูประวัติเท่านั้น) · {mg['verdict']}")
     st.caption(f"ตั้งก่อนมีผล (23 ธ.ค. 2026 · ห้ามเปลี่ยนตัวเลข) · นับคู่ที่เตะตั้งแต่ {AFB.AFM_FROM} · ตัดสินเมื่อมีราคาปิดทั้งสองแหล่ง (ดึง ≤ {AFB.AFO_CLOSE} นาทีก่อนเตะ) "
                f"≥ {AFB.AFM_NEED} คู่ · ต้องผ่านทุกข้อ · ผ่านแล้วระบบราคา ④–⑬ เริ่มนับใหม่ด้วยเกณฑ์เดิม (ไม่รวมข้อมูลสองแหล่ง)")
     def _val(r, x):

@@ -14,7 +14,7 @@ import math
 import statistics as _st
 from datetime import datetime, timedelta
 
-SH_FROM = "2026-12-19 00:00"
+SH_FROM = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-19 00:00"
 SH_BOOKS = {"31": "Sbobet", "47": "Pinnacle"}
 SH_P = 0.03
 SH_LAG = 0.015
