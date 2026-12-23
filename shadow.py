@@ -11,6 +11,12 @@ CLV แย่สุด (⑤ −9.5% 3 ไม้, ⑬ −7.5% 2 ไม้) → �
 · CLV / ราคาปิด / ผลจริง ใช้ของไม้ต้นทางทุกอย่าง (ไม่มีการดึง API เพิ่ม · ระบบเดิมนับต่อไปตามปกติ)
 · ผ่าน = ครบ SV_NEED 60 ไม้ที่ราคาปิดเรตเดิม · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 (⑬n ต่อตลาด) · ครบ 60 แต่ไม่ถึง = ไม่ผ่าน
 
+⑤r สวนราคาขยับแรง (23 ธ.ค. 2026 เจ้าของสั่ง หลังดูไฟล์ ⑤ ทั้งหมด: เรตปิดย้อนกลับ 31/42 ครั้ง · ลงทะเบียนก่อนนับ ห้ามแก้):
+· ทุกไม้ ⑤ ที่นับตามกฎเดิม (MV.counted รวมเพดาน MV_DAY_MAX) -> แทงฝั่งตรงข้ามในตลาดเดียวกัน ที่เรตค่ากลางเดียวกัน
+  ด้วยน้ำดีสุดของฝั่งตรงข้าม ณ รอบที่เห็น (f["wr"], เจ้า f["bookr"], ใช้ราคาชุดเดิม ไม่ดึง API เพิ่ม)
+· CLV = (1 + wr) × โอกาสยุติธรรมฝั่งตรงข้ามตอนปิด − 1 (close["clv_r"], เรตปิดเดิมเท่านั้น) · เรตปิดเปลี่ยน = ทิศทางอย่างเดียว (กลับด้านของ ⑤)
+· นับเฉพาะไม้ที่มี wr (เก็บตั้งแต่โค้ดขึ้น 23 ธ.ค. 2026) และ at ≥ SV_FROM · เกณฑ์ผ่านเดียวกับด้านบน
+
 """
 import math
 import statistics as _st
@@ -23,12 +29,37 @@ SETS = {  # key -> (ชื่อ, คีย์ state, ต้นทาง, น้
     "mv105": ("⑤w ตามราคาขยับแรง · น้ำ ≥ 1.05", "api_move", "move", MV_HI),
     "mv085": ("⑤n ตามราคาขยับแรง · ข้ามน้ำ < 0.85", "api_move", "move", W_LO),
     "tr085": ("⑬n ราคาไหลต่อเนื่อง · ข้ามน้ำ < 0.85", "api_trend", "trend", W_LO),
+    "mvr": ("⑤r สวนราคาขยับแรง · แทงฝั่งตรงข้าม", "api_move", "move_rev", None),
 }
+
+
+def flip(f):
+    """ไม้ ⑤ -> ไม้ฝั่งตรงข้าม (side/น้ำ/เจ้า/ราคาปิด กลับด้าน) หรือ None ถ้าไม่มีน้ำฝั่งตรงข้าม"""
+    if f.get("wr") is None:
+        return None
+    cl = f.get("close")
+    if cl:
+        cl = dict(cl)
+        if "dir" in cl:
+            cl["dir"] = {"for": "against", "against": "for"}.get(cl["dir"], cl["dir"])
+        else:
+            if cl.get("p") is not None:
+                cl["p"] = round(1 - cl["p"], 4)
+            cl["clv"] = cl.get("clv_r")
+    return dict(f, side="b" if f.get("side") == "a" else "a", w=f["wr"], book=f.get("bookr"), close=cl, rev=True)
+
+
+def src_rows(key, state):
+    """ไม้ต้นทางของชุด (⑤r = ไม้ ⑤ ที่กลับด้านแล้ว)"""
+    raw = (state or {}).get(SETS[key][1]) or []
+    if SETS[key][2] == "move_rev":
+        return [g for g in (flip(f) for f in raw) if g]
+    return raw
 
 
 
 def _base_counted(src):
-    if src == "move":
+    if src in ("move", "move_rev"):
         import apimove as MV
         return MV.counted
     if src == "fh":
@@ -41,11 +72,13 @@ def _base_counted(src):
 def counted(key, f):
     _, _, src, wmin = SETS[key]
     w = f.get("w")
-    return (f.get("at", "") >= SV_FROM and w is not None and w >= wmin - 1e-9 and _base_counted(src)(f))
+    if src == "move_rev" and not f.get("rev"):
+        return False
+    return (f.get("at", "") >= SV_FROM and w is not None and (wmin is None or w >= wmin - 1e-9) and _base_counted(src)(f))
 
 
 def rows(key, state):
-    return [f for f in ((state or {}).get(SETS[key][1]) or []) if counted(key, f)]
+    return [f for f in src_rows(key, state) if counted(key, f)]
 
 
 def _calc(xs):
@@ -72,7 +105,7 @@ def stats(key, state):
     if SETS[key][2] == "fh":
         import fhauto as FA
         return FA.stats(rs)
-    if SETS[key][2] == "move":
+    if SETS[key][2] in ("move", "move_rev"):
         return _judge(rs)
     out = {k: _judge([f for f in rs if f.get("kind") == k]) for k in ("hdp", "ou")}
     out["verdict"] = f"แฮนดิแคป {out['hdp']['verdict']} · สูง/ต่ำ {out['ou']['verdict']}"
@@ -87,7 +120,7 @@ def gate_rows(state):
         if src == "fh":
             import fhauto as FA
             out.append((nm + " (API)", FA.FHA_NEED, r))
-        elif src == "move":
+        elif src in ("move", "move_rev"):
             out.append((nm + " (API)", SV_NEED, r))
         else:
             out.append((nm + " · แฮนดิแคป (API)", SV_NEED, r["hdp"]))
@@ -100,8 +133,9 @@ def lines(state):
     out = []
     for key, (nm, _, src, _) in SETS.items():
         r = stats(key, state)
-        parts = [r] if src == "move" else [r["hdp"], r["ou"]]
-        lab = [""] if src == "move" else ["แฮนดิแคป ", "สูง/ต่ำ "]
+        one = src in ("move", "move_rev")
+        parts = [r] if one else [r["hdp"], r["ou"]]
+        lab = [""] if one else ["แฮนดิแคป ", "สูง/ต่ำ "]
         out.append(nm + ": " + " · ".join(
             f'{lb}{p["n"]}/{SV_NEED} ไม้' + (f' CLV {p["mean"] * 100:+.2f}%' if p["mean"] is not None else "") for lb, p in zip(lab, parts))
             + f" · ตัวนับคู่ขนาน นับตั้งแต่ {SV_FROM} · เกณฑ์ CLV ≥ +1% และ z ≥ 2")
