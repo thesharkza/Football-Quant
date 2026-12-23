@@ -10,6 +10,7 @@ CLV แย่สุด (⑤ −9.5% 3 ไม้, ⑬ −7.5% 2 ไม้) → �
 · น้ำเท่าเกณฑ์พอดี (1.05 / 0.85) = ผ่าน · นับเฉพาะไม้ที่ f["at"] ≥ SV_FROM (เวลาไทย)
 · CLV / ราคาปิด / ผลจริง ใช้ของไม้ต้นทางทุกอย่าง (ไม่มีการดึง API เพิ่ม · ระบบเดิมนับต่อไปตามปกติ)
 · ผ่าน = ครบ SV_NEED 60 ไม้ที่ราคาปิดเรตเดิม · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 (⑬n ต่อตลาด) · ครบ 60 แต่ไม่ถึง = ไม่ผ่าน
+
 """
 import math
 import statistics as _st
@@ -25,10 +26,14 @@ SETS = {  # key -> (ชื่อ, คีย์ state, ต้นทาง, น้
 }
 
 
+
 def _base_counted(src):
     if src == "move":
         import apimove as MV
         return MV.counted
+    if src == "fh":
+        import fhauto as FA
+        return FA.counted
     import apitrend as TR
     return TR.counted
 
@@ -64,6 +69,9 @@ def _judge(rs):
 def stats(key, state):
     """⑤w/⑤n -> ผลเดียว · ⑬n -> {"hdp", "ou", "verdict"}"""
     rs = rows(key, state)
+    if SETS[key][2] == "fh":
+        import fhauto as FA
+        return FA.stats(rs)
     if SETS[key][2] == "move":
         return _judge(rs)
     out = {k: _judge([f for f in rs if f.get("kind") == k]) for k in ("hdp", "ou")}
@@ -76,7 +84,10 @@ def gate_rows(state):
     out = []
     for key, (nm, _, src, _) in SETS.items():
         r = stats(key, state)
-        if src == "move":
+        if src == "fh":
+            import fhauto as FA
+            out.append((nm + " (API)", FA.FHA_NEED, r))
+        elif src == "move":
             out.append((nm + " (API)", SV_NEED, r))
         else:
             out.append((nm + " · แฮนดิแคป (API)", SV_NEED, r["hdp"]))

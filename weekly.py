@@ -90,7 +90,10 @@ def _flag_sys():
         "trend": ("⑬ ราคาไหลต่อเนื่อง", "api_trend", TR.counted, TR.line_of, lambda f: TR.RULE_TH.get(f.get("rule"), f.get("rule"))),
         "value": ("⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "api_value", VL.counted, VL.line_value, lambda f: "น้ำ Sbobet ≥ ราคายุติธรรม +2%"),
         "value365": ("⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "api_value365", VL.counted, VL.line_value, lambda f: "น้ำ Bet365 ≥ ราคายุติธรรม +2%"),
-        "fh": ("⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto", FA.counted, None, lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
+        "fh": ("⑫ สูงครึ่งแรกอัตโนมัติ", "fh_auto", FA.counted, None,
+               lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น + แฮนดิแคปครึ่งแรกน้ำฝั่งต่อลด/ฝั่งรองขึ้น"),
+        "fh1": ("⑫ v1 กฎเดิม (ไม่นับแล้ว)", "fh_auto", (lambda f: FA.counted(f, 1)), None,
+                lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }
     import shadow as SV
     for k, (nm, sk, src, _) in SV.SETS.items():         # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
