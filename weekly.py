@@ -286,8 +286,8 @@ def _rec_news(r):
 RP_EV_FETCH = 4                   # วันตารางแข่งที่ปุ่ม 🔬 ดึงเพิ่มได้ต่อครั้ง (ที่เหลือใช้แคช) · เบื้องหลังรายสัปดาห์ไม่ดึงเพิ่ม
 CAUSE_RED = "ใบแดงฝั่งเรา"
 CAUSE_FLIP = "พลิกครึ่งหลัง (พักครึ่งยังไม่แพ้เส้น)"
-CAUSE_BIG = "แพ้ขาด (ห่างเส้น ≥ 1.5 ลูก)"
-CAUSE_NEAR = "แพ้เฉียด (ห่างเส้น ≤ 1 ลูก)"
+CAUSE_BIG = "แพ้ขาด (ห่างเส้นเกิน 1 ลูก)"
+CAUSE_NEAR = "แพ้เฉียด (ห่างเส้นไม่เกิน 1 ลูก)"
 CAUSE_NONE = "ไม่มีข้อมูลในสนาม"
 
 
@@ -366,7 +366,7 @@ def _ctx(r, m, news):
                 ctx[k_] = v
     mg = _margin(kind, side, line, r.get("score"))
     mh = _margin(kind, side, line, ctx.get("ht")) if kind == "hdp" else None   # สูง/ต่ำ: พักครึ่งเทียบเส้นเต็มเกมไม่มีความหมาย
-    red = ctx.get("red")
+    red = ctx.get("red") if kind != "fh" else None       # ⑫ ครึ่งแรก: ใบแดงจากตารางเป็นของทั้งเกม ไม่รู้ว่าเกิดครึ่งไหน
     ours = opp = 0
     if red:
         if kind == "hdp":
@@ -399,13 +399,13 @@ def _ctx(r, m, news):
     rn = r.get("_news") or {}
     if rn.get("close_reason"):
         tags.append("🏷️ " + str(rn["close_reason"]))
-    if not ctx.get("ht") and not red:
+    if not ctx.get("ht") and not ctx.get("red"):
         cause = CAUSE_NONE
     elif kind == "hdp" and ours:
         cause = CAUSE_RED
     elif mh is not None and mh >= 0 and kind != "fh":
         cause = CAUSE_FLIP
-    elif mg is not None and mg <= -1.5:
+    elif mg is not None and mg < -1:                 # -1.25 ขึ้นไป = เกิน 1 ลูก (23 ธ.ค. 2026: เดิม ≤ -1.5 ทำให้ -1.25 ไปอยู่แพ้เฉียด)
         cause = CAUSE_BIG
     elif mg is not None:
         cause = CAUSE_NEAR
@@ -456,6 +456,20 @@ def _add_loss(rows, sched, news):
           for t, v in sorted(tag_l.items(), key=lambda x: -x[1][0])}
     return {"loss_cause": _split(lost, lambda r: r.get("loss_cause")), "loss_tags": tg,
             "loss_with_match_data": [sum(1 for r in lost if r.get("loss_cause") != CAUSE_NONE), len(lost)]}
+
+
+def _cum(gate_rows, name):
+    """แถว 🏁 ของระบบ: ชื่อตรง/ขึ้นต้นด้วยชื่อ · ไม่เจอ = แถวรายตลาดที่ขึ้นต้นด้วยหมายเลขเดียวกัน (⑦ ชื่อใน 🏁 ต่างจากในรายการ)
+    หลายแถว (แยกตลาด) -> {ตลาด: สถานะ}"""
+    hit = {g: v for g, v in gate_rows.items() if g == name or g.startswith(name + " ")}
+    if not hit and name[:1] in "④⑤⑥⑦⑧⑨⑩⑪⑫⑬":
+        tok = name.split()[0]
+        hit = {g: v for g, v in gate_rows.items() if g.split()[0] == tok and " · " in g}
+    if not hit:
+        return None
+    if len(hit) == 1:
+        return next(iter(hit.values()))
+    return {g.split(" · ", 1)[1].replace(" (API)", "").strip(): v for g, v in hit.items()}
 
 
 def _clean(rows):
@@ -541,7 +555,7 @@ def facts(state, wk, now=None, sel=None, history=None, end=None, ev_fetch=0):
     sched = _sched(allr, ev_fetch) if allr else {}
     news = _news_map(state)
     for name, rows in built:
-        cum = next((v for g, v in gate_rows.items() if g == name or g.startswith(name)), None)
+        cum = _cum(gate_rows, name)
         sp = _splits(rows)
         try:
             sp.update(_add_loss(rows, sched, news))
@@ -575,7 +589,8 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - cumulative_test = สถานะการทดสอบสะสมตามเกณฑ์ที่ลงทะเบียนไว้ล่วงหน้า · splits = ตัวเลขที่แอปแยกกลุ่มให้แล้ว
 - ไม้แพ้ (profit < 0) มีข้อมูลในสนามเพิ่ม: ctx.ht = สกอร์พักครึ่ง (เจ้าบ้าน-เยือน), ctx.red/yellow/corner = ใบแดง/ใบเหลือง/เตะมุม (เจ้าบ้าน-เยือน),
   ctx.ht_vs_line / ft_vs_line = ห่างจากเส้นในมุมฝั่งที่แทง ตอนพักครึ่ง/จบเกม (บวก = ชนะเส้น, -1.5 = แพ้เส้น 1.5 ลูก)
-  loss_cause = สาเหตุหลักที่แอปจัดให้ตามลำดับ: ใบแดงฝั่งเรา > พลิกครึ่งหลัง > แพ้ขาด > แพ้เฉียด (ไม่มีข้อมูล = ไม่มีข้อมูลในสนาม)
+  cumulative_test แยกตลาดได้ (คีย์เป็นชื่อตลาด เช่น แฮนดิแคป และ สูง/ต่ำ) ให้รายงานทุกตลาด
+  loss_cause = สาเหตุหลักที่แอปจัดให้ตามลำดับ: ใบแดงฝั่งเรา > พลิกครึ่งหลัง > แพ้ขาด (ห่างเส้นเกิน 1 ลูก) > แพ้เฉียด (ไม่เกิน 1 ลูก) (ไม่มีข้อมูล = ไม่มีข้อมูลในสนาม)
   loss_tags = ข้อเท็จจริงทุกข้อของไม้นั้น · news = เหตุผลราคาปิดขยับ (🏷️) และความเห็น AI ก่อนเตะที่แอปเก็บไว้ · ctx.news_label = ป้ายข่าว ⑩
   splits.loss_cause / loss_tags = แอปนับให้แล้ว (same_tag_in_wins = ป้ายเดียวกันเกิดในไม้ชนะกี่ไม้ ไว้เทียบว่าเป็นเหตุจริงหรือเกิดทั่วไป)
   ไม่มีนาทีที่ยิงประตู มีแค่สกอร์พักครึ่งกับจบเกม ห้ามอ้างนาที
@@ -670,6 +685,8 @@ def _overview(f):
         cum = s.get("cumulative_test") or {}
         if cum.get("status"):
             x += f' · สะสม {cum["status"]} {cum.get("n")}/{cum.get("need")}'
+        elif cum:
+            x += " · สะสม " + " / ".join(f'{k} {v.get("status")} {v.get("n")}/{v.get("need")}' for k, v in cum.items() if isinstance(v, dict))
         L.append(x)
     return "\n".join(L)
 
