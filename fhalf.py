@@ -15,17 +15,21 @@ v3 (17 ธ.ค. 2026 ผู้ใช้สั่ง · เริ่มนับ�
 v4 (18 ธ.ค. 2026 ผู้ใช้สั่ง): กลับไปใช้เกณฑ์ v2 (เจ้าบ้านต่อ ≥ 0.5/1 · เต็มเวลา ≥ 3) และนับต่อจาก 14 ธ.ค. 2026 · เกณฑ์ผ่านเดิม
   เหตุผล: v3 ได้ 6 ไม้ −2.96 (น้อยเกินตัดสิน) แต่ย้อนหลังส่วนที่ v3 เพิ่มเข้ามา (เต็มเวลา 2.75) แทบไม่มีส่วนเกิน (+0.7% ที่เส้นตลาด)
   ส่วนเต็มเวลา ≥ 3 ยังมี (+3% ถึง +5%) · v3 เก็บเป็นประวัติ (หยุดนับ FH_V3_TO)
+v5 (23 ธ.ค. 2026 ผู้ใช้สั่ง · ตั้งก่อนนับ): ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้ · สูง/ต่ำเต็มเวลา ≥ 3.5 · เริ่มนับใหม่ FH_FROM
+  เกณฑ์ผ่านเดิม (ครบ 150 ไม้ · กำไรบวก · z ≥ 2) · v4 หยุดนับ เก็บเป็นประวัติ (qualifies_v4)
 """
 import math
 
 import football_quant_v58 as q
 
-FH_VER = 4
-FH_FROM = "2026-12-14 00:00"              # v4 = เกณฑ์ v2 นับต่อจากวันเริ่มเดิม
-FH_FROM_V2 = FH_FROM
+FH_VER = 5
+FH_FROM = "2026-12-23 14:30"              # v5 เริ่มนับใหม่ (ผู้ใช้สั่ง 23 ธ.ค. 2026)
+FH_V4_FROM = "2026-12-14 00:00"           # v4 (= เกณฑ์ v2) นับตั้งแต่ · หยุดที่ FH_FROM
+FH_FROM_V2 = FH_V4_FROM
+FH_OU_MIN_V5, FH_FAV_MIN_V5 = 3.5, 1.5   # เกณฑ์ปัจจุบัน v5: เต็มเวลา ≥ 3.5 · ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้
 FH_V3_FROM, FH_V3_TO = "2026-12-18 00:00", "2026-12-18 09:30"   # v3 (หยุดนับ · ประวัติ)
 FH_NEED, FH_Z = 150, 2.0
-FH_OU_MIN_V2, FH_HOME_MIN = 3.0, 0.75    # เกณฑ์ปัจจุบัน: เต็มเวลา ≥ 3 · เจ้าบ้านต่อ ≥ 0.5/1
+FH_OU_MIN_V2, FH_HOME_MIN = 3.0, 0.75    # เกณฑ์ v4 (ประวัติ): เต็มเวลา ≥ 3 · เจ้าบ้านต่อ ≥ 0.5/1
 FH_OU_MIN, FH_FAV_MIN = 2.75, 0.75       # เกณฑ์ v3 (ประวัติ): เต็มเวลา ≥ 2.5/3 · ทีมต่อฝั่งไหนก็ได้ ≥ 0.5/1
 FH_HDP_BIG = 1.0                # แยกกลุ่มย่อย: ทีมต่อ ≥ 1 / ต่อ 0.5/1
 FH_SHARE = 0.445                # สัดส่วนประตูครึ่งแรกเฉลี่ย (football-data 36,420 คู่) -> ใช้ประมาณราคายุติธรรมครึ่งแรก
@@ -43,12 +47,31 @@ STUDY = [  # (กลุ่ม, คู่, ครึ่งแรก 0.5 เข้
 ]
 
 
-def qualifies(rec):
-    """เกณฑ์ปัจจุบัน (v4 = v2 นับต่อ): เจ้าบ้านต่อ ≥0.5/1 · เต็มเวลา ≥3 · วิเคราะห์ตั้งแต่ FH_FROM"""
-    f = rec.get("features") or {}
+def _v5_rule(f):
+    return (bool(f.get("has_ou")) and (f.get("ou_c") or 0) >= FH_OU_MIN_V5 - 1e-9
+            and abs(f.get("line_c") or 0) >= FH_FAV_MIN_V5 - 1e-9)
+
+
+def _v4_rule(f):
     return (bool(f.get("has_ou")) and (f.get("ou_c") or 0) >= FH_OU_MIN_V2 - 1e-9
-            and (f.get("line_c") or 0) <= -FH_HOME_MIN + 1e-9
-            and str(rec.get("created") or "") >= FH_FROM)
+            and (f.get("line_c") or 0) <= -FH_HOME_MIN + 1e-9)
+
+
+def qualifies(rec):
+    """เกณฑ์ปัจจุบัน v5: ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้ · เต็มเวลา ≥ 3.5 · วิเคราะห์ตั้งแต่ FH_FROM"""
+    return _v5_rule(rec.get("features") or {}) and str(rec.get("created") or "") >= FH_FROM
+
+
+def qualifies_v4(rec):
+    """v4 (14–23 ธ.ค. 2026 · หยุดนับ): เจ้าบ้านต่อ ≥0.5/1 · เต็มเวลา ≥3"""
+    return _v4_rule(rec.get("features") or {}) and FH_V4_FROM <= str(rec.get("created") or "") < FH_FROM
+
+
+def qualifies_any(rec):
+    """ราคาครึ่งแรกจาก API (apiodds ③): คู่ตามเกณฑ์ v4 (ไม่มีวันหยุด · จักรวาลเดิมของการทดสอบ ③) หรือ v5"""
+    f = rec.get("features") or {}
+    c = str(rec.get("created") or "")
+    return (_v4_rule(f) and c >= FH_V4_FROM) or (_v5_rule(f) and c >= FH_FROM)
 
 
 def qualifies_v3(rec):
@@ -63,6 +86,10 @@ def qualifies_v3(rec):
 
 def big_hdp(rec):
     return abs((rec.get("features") or {}).get("line_c") or 0) >= FH_HDP_BIG - 1e-9
+
+
+def home_fav(rec):
+    return ((rec.get("features") or {}).get("line_c") or 0) < 0
 
 
 # ---------------------------------------------------------------- แบบจำลองประตู (Poisson)
@@ -206,7 +233,7 @@ def stats(history):
     money: แทงสูงครึ่งแรกที่ราคาที่บันทึกก่อนเตะ (เกณฑ์หลัก) · goals/hits: ไม่ต้องมีราคา ใช้สกอร์ครึ่งแรก + ราคาเต็มเวลา"""
     qual = [r for r in history if qualifies(r)]
     out = {"qual": len(qual), "pending": 0, "priced": 0, "need_ht": [], "groups": {}}
-    groups = {"all": [], "big": [], "small": []}
+    groups = {"all": [], "home": [], "away": []}
     for r in qual:
         fh = r.get("fh") or {}
         if r.get("status") == "pending":
@@ -229,7 +256,7 @@ def stats(history):
         if fh.get("line") and fh.get("over") and fh.get("under"):
             row["hv"] = q.halves_ou("over", fh["line"], fh["ht"][0], fh["ht"][1])
         groups["all"].append(row)
-        groups["big" if big_hdp(r) else "small"].append(row)
+        groups["home" if home_fav(r) else "away"].append(row)
     for k, rows in groups.items():
         money = [(x["hv"], x["rec"]["fh"]["over"], x["rec"]["fh"]["under"]) for x in rows if "hv" in x]
         gm = [(x["g"], x["mdl"]["lam1"]) for x in rows if x["mdl"]]
@@ -252,4 +279,15 @@ def stats(history):
         if r.get("status") == "settled" and fh.get("ht") and fh.get("line") and fh.get("over") and fh.get("under"):
             v3.append((q.halves_ou("over", fh["line"], fh["ht"][0], fh["ht"][1]), fh["over"], fh["under"]))
     out["v3"] = {"qual": v3n, "money": q._vs_noskill(v3)}
+    v4, v4n = [], 0                                    # v4 (หยุดนับ 23 ธ.ค. 2026) · แสดงเป็นประวัติ
+    for r in history:
+        if not qualifies_v4(r):
+            continue
+        v4n += 1
+        fh = r.get("fh") or {}
+        if r.get("status") == "settled" and r.get("score") and not fh.get("ht") and r not in out["need_ht"]:
+            out["need_ht"].append(r)
+        if r.get("status") == "settled" and fh.get("ht") and fh.get("line") and fh.get("over") and fh.get("under"):
+            v4.append((q.halves_ou("over", fh["line"], fh["ht"][0], fh["ht"][1]), fh["over"], fh["under"]))
+    out["v4"] = {"qual": v4n, "money": q._vs_noskill(v4)}
     return out

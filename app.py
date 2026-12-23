@@ -3183,7 +3183,7 @@ def settle_dialog(rid):
     st.markdown(f'<div style="text-align:center;font-size:1.1rem;margin:6px 0 4px">จะบันทึก: <b>{esc(fe["home"])} {int(hg)} - {int(ag)} {esc(fe["away"])}</b></div>',
                 unsafe_allow_html=True)
     import fhalf as _FH
-    _fq = _FH.qualifies(rec) or _FH.qualifies_v3(rec)
+    _fq = _FH.qualifies(rec) or _FH.qualifies_v4(rec) or _FH.qualifies_v3(rec)
     h1_, h2_ = st.columns(2)                       # สกอร์ครึ่งแรก (ไม่บังคับ) -> ตัวนับแท็บ "ครึ่งแรก"
     hth = h1_.number_input("ครึ่งแรก เจ้าบ้าน" + (" ★" if _fq else " (ไม่บังคับ)"), 0, 30, None, key=f"dlg_hth_{rid}",
                            placeholder="ไม่ระบุ")
@@ -3197,7 +3197,7 @@ def settle_dialog(rid):
     if ht_bad:
         st.warning(ht_bad)
     elif _fq and hth is None:
-        st.caption("★ คู่นี้ (เจ้าบ้านต่อ ≥ 0.5/1 · เต็มเวลา ≥ 3) อยู่ในตัวนับครึ่งแรก · ใส่สกอร์ครึ่งแรกด้วยจะนับได้ (ใส่ทีหลังในแท็บ “ครึ่งแรก” ก็ได้)")
+        st.caption("★ คู่นี้อยู่ในตัวนับครึ่งแรก · ใส่สกอร์ครึ่งแรกด้วยจะนับได้ (ใส่ทีหลังในแท็บ “ครึ่งแรก” ก็ได้)")
     paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
                          value=bool(rec.get("paper", store_.params.get("risk_paper_default", False))), key=f"dlg_paper_{rid}")
     ok_ = st.checkbox("ตรวจแล้ว ชื่อคู่และสกอร์ถูกต้อง", key=f"dlg_ok_{rid}")
@@ -3828,7 +3828,7 @@ def fh_tab(store_):
     with st.container(border=True):
         st.markdown("**① ใส่ราคาสูง/ต่ำครึ่งแรก** · ก่อนเตะ")
         if not pend_:
-            st.caption("ยังไม่มีคู่รอผลที่เข้าเกณฑ์ (เจ้าบ้านต่อ ≥ 0.5/1 และเต็มเวลา ≥ 3)")
+            st.caption("ยังไม่มีคู่รอผลที่เข้าเกณฑ์ (ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้ และเต็มเวลา ≥ 3.5)")
         else:
             pmap = {r["id"]: r for r in pend_}
             pid = st.selectbox("เลือกคู่", list(pmap), key="fh_psel", label_visibility="collapsed",

@@ -3302,11 +3302,16 @@ def _fh_v3(s_):
     """บรรทัดสรุป v3 (18 ธ.ค. 2026 · หยุดนับ)"""
     v = s_.get("v3") or {}
     m = v.get("money") or {}
-    if not v.get("qual"):
-        return ""
-    t = (f'{m["n"]} ไม้มีราคา กำไร {m["profit"]:+.2f} z {m["z"]:+.2f}' if m.get("n") else "ยังไม่มีไม้ที่มีราคา")
-    return (f'<div class="s-note" style="margin-top:6px">v3 ที่ลองใช้ (ทีมต่อฝั่งไหนก็ได้ ≥ 0.5/1 · เต็มเวลา ≥ 2.5/3 · ระบบหลักเลือกทีมต่อ · 18 ธ.ค. 2026 · หยุดนับ): '
-            f'{v["qual"]} คู่ · {t}</div>')
+    t = "" if not v.get("qual") else (f'{m["n"]} ไม้มีราคา กำไร {m["profit"]:+.2f} z {m["z"]:+.2f}' if m.get("n") else "ยังไม่มีไม้ที่มีราคา")
+    out = "" if not v.get("qual") else (f'<div class="s-note" style="margin-top:6px">v3 ที่ลองใช้ (ทีมต่อฝั่งไหนก็ได้ ≥ 0.5/1 · เต็มเวลา ≥ 2.5/3 · ระบบหลักเลือกทีมต่อ · 18 ธ.ค. 2026 · หยุดนับ): '
+           f'{v["qual"]} คู่ · {t}</div>')
+    v4 = s_.get("v4") or {}
+    m4 = v4.get("money") or {}
+    if v4.get("qual"):
+        t4 = (f'{m4["n"]} ไม้มีราคา กำไร {m4["profit"]:+.2f} z {m4["z"]:+.2f}' if m4.get("n") else "ยังไม่มีไม้ที่มีราคา")
+        out += (f'<div class="s-note" style="margin-top:6px">v4 กฎเดิม (เจ้าบ้านต่อ ≥ 0.5/1 · เต็มเวลา ≥ 3 · 14–23 ธ.ค. 2026 · หยุดนับ): '
+                f'{v4["qual"]} คู่ · {t4}</div>')
+    return out
 
 
 def fhalf_top(s_, fh):
@@ -3316,7 +3321,7 @@ def fhalf_top(s_, fh):
     need = fh.FH_NEED
     done = m["n"] >= need
     verdict = (("ผ่านเกณฑ์", "ok") if s_["pass"] else ("ไม่ผ่าน", "bad")) if done else (f'{m["n"]}/{need} ไม้', "acc")
-    rule = chips([("เจ้าบ้านต่อ ≥ 0.5/1", "off"), ("สูง/ต่ำเต็มเวลา ≥ 3", "off"),
+    rule = chips([("ทีมต่อ ≥ 1.5 (ฝั่งไหนก็ได้)", "off"), ("สูง/ต่ำเต็มเวลา ≥ 3.5", "off"),
                   ("แทงสูงครึ่งแรก", "off"), (f"เริ่ม {fh.FH_FROM[:10]}", "off")])
     head = (f'<div class="s-card s-rv"><div class="s-h"><span>ตัวนับสูงครึ่งแรก</span>{chip(verdict[0], verdict[1])}</div>'
             f'{rule}<div style="margin:12px 0 6px">{bar(m["n"] / need, "t", "fat")}</div>'
@@ -3354,7 +3359,7 @@ def fhalf_bottom(s_, fh):
     """ส่วนล่างของแท็บครึ่งแรก: เทียบกลุ่ม คู่ล่าสุด ผลศึกษาย้อนหลัง"""
     body = ""
     rows = ""
-    for i, (k, lab) in enumerate((("all", "ทั้งหมดที่เข้าเกณฑ์"), ("big", "ทีมต่อ ≥ 1"), ("small", "ทีมต่อ 0.5/1"))):
+    for i, (k, lab) in enumerate((("all", "ทั้งหมดที่เข้าเกณฑ์"), ("home", "เจ้าบ้านต่อ"), ("away", "ทีมเยือนต่อ"))):
         g = s_["groups"][k]
         mm, (ng, a, ex) = g["money"], g["goals"][:3]
         n5, h5, e5 = g["h05"][:3]
