@@ -14,7 +14,7 @@ AI_VER = 1
 AI_FROM = "2026-12-17 00:00"
 AI_ACTS = ("bet", "check")          # บทสรุปที่กดปุ่ม AI ได้ (check เพิ่ม 19 ธ.ค. 2026 ผู้ใช้ขอ · เกณฑ์ทดสอบ AI ไม่เปลี่ยน)
 AI_NEED = 100
-MODEL_AI = "gemini-4-neon"            # ผู้ใช้กำหนด 22 ธ.ค. 2026 (เดิม gemini-3.8-flash · ปรับได้ที่ตั้งค่าขั้นสูง)
+MODEL_AI = "gemini-3.8-flash"          # 🤖 ปุ่ม/อัตโนมัติ ⑩ ⑪ 🏷️ 📰 🔗 · 23 ธ.ค. 2026 เจ้าของให้กลับมาใช้รุ่นเดิม (gemini-4-neon ใช้เฉพาะวิเคราะห์สรุปผล weekly.MODEL_SUM)
 AI_FACTS_MAX = 25
 
 def _lab(f, m):

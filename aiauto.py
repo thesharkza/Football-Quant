@@ -597,7 +597,7 @@ def ensure(data_dir, key, opts=None, on=True, af_key=None):
     if af_key:
         STATUS["_af"] = af_key
     if opts and opts.get("api_key"):
-        STATUS["_opts"] = {k: opts.get(k) for k in ("api_key", "model_ai")}
+        STATUS["_opts"] = {k: opts.get(k) for k in ("api_key", "model_ai", "model_sum")}
     name = f"{_THREAD_NAME}-{AIA_VER}"
     if any(t.name == name and t.is_alive() for t in threading.enumerate()):
         return
