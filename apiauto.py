@@ -563,9 +563,10 @@ def _tg(data_dir, mid, rid):
     try:
         import football_quant_v58 as q
         import telebot as TB
-        rec = next((r for r in q.Store(data_dir).history if r.get("id") == rid), None)
+        h = q.Store(data_dir).history
+        rec = next((r for r in h if r.get("id") == rid), None)
         if rec:
-            ok = TB.send_rec(data_dir, rec)
+            ok = TB.send_rec(data_dir, rec, h)
             if ok is not None:
                 _upd(data_dir, mid, tg=bool(ok))
     except Exception:  # noqa

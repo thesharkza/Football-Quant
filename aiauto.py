@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 8                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 9                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -412,6 +412,34 @@ def step_why(data_dir, opts, now=None):
     return done
 
 
+def step_tg_close(data_dir, now=None):
+    """📋 ข้อความที่ 2 เข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง): คู่วิเคราะห์อัตโนมัติที่บันทึกผลแล้ว
+    -> กฎกรอบ CLV อ่านจากราคาปิด + 🏷️ เหตุผล · ครั้งเดียวต่อคู่ (ระเบียนในไฟล์นี้ "tg_close") · ดูอย่างเดียว"""
+    import telebot as TB
+    if not TB.ready():
+        return 0
+    with _LOCK:
+        d = load(data_dir)
+    sent, tries = d.get("tg_close") or {}, d.get("why_try") or {}
+    store = q.Store(data_dir)
+    todo = [r for r in store.history if r.get("id") not in sent and TB.close_due(r, tries.get(r.get("id"), 0))]
+    if not todo:
+        return 0
+    n = 0
+    marks = {}
+    for r in todo[:5]:
+        ok = TB.send_close(data_dir, r, store.history)
+        if ok is None and "a" in TB._state_off(data_dir):
+            break                                         # ปิดระบบ "a" -> ไม่ส่งและไม่ทำเครื่องหมาย (เปิดใหม่แล้วส่งต่อ)
+        marks[r["id"]] = (now or _now()).strftime("%Y-%m-%d %H:%M") if ok is not False else "x"
+        n += bool(ok)
+    with _LOCK:
+        dd = load(data_dir)
+        dd.setdefault("tg_close", {}).update(marks)
+        save(data_dir, dd)
+    return n
+
+
 def why_stats(history):
     """หมวดเหตุผลที่ราคาปิดขยับ x CLV Auto ของระบบหลักอ่านถูก/ผิด (ทิศเดียวกับราคาปิดไหม) -> {หมวด: {...}}"""
     import greenflow as GF
@@ -549,6 +577,10 @@ def _loop(data_dir, ver):
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)
                 c = mod.step_why(data_dir, opts)
+                try:
+                    mod.step_tg_close(data_dir)
+                except Exception:  # noqa
+                    pass
                 try:                                   # ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py)
                     import teammap as TM
                     tm = TM.step(data_dir, mod.STATUS.get("_af"), opts, isp_key=key)

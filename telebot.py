@@ -257,50 +257,137 @@ def step(data_dir, now=None):
 
 # ---------------------------------------------------------------- 📋 ผลวิเคราะห์อัตโนมัติรายคู่ (23 ธ.ค. 2026 เจ้าของสั่ง)
 # apiauto เรียกหลังวิเคราะห์คู่เสร็จ (ครั้งเดียวต่อคู่) · ดูอย่างเดียว ไม่เปลี่ยนไม้หรือการนับใด ๆ
-def rec_text(rec):
-    """ระเบียนที่วิเคราะห์จาก API -> ข้อความสรุปสั้น"""
-    import verdict as V
-    fe, pk, m_ = rec.get("features") or {}, rec.get("pick") or {}, rec.get("match") or {}
+TG_REC_FROM = "2026-12-23 14:00"  # ข้อความที่ 2 (ราคาปิด + เหตุผล) ส่งเฉพาะคู่ที่สร้างตั้งแต่เวลานี้ (ไม่ย้อนส่งคู่เก่า)
+
+
+def _rec_head(rec, title):
+    fe, m_ = rec.get("features") or {}, rec.get("match") or {}
     ko = str((rec.get("api_auto") or {}).get("ko") or fe.get("kickoff_th") or "")
-    d = V.decide(rec)
-    if d["act"] == "bet":
-        vd = f"✅ แทง {d['label']}" + (f" @{d['price']:.2f}" if d.get("price") else "") + (f" ({_book(d['book'])})" if d.get("book") else "")
-    elif d["act"] == "check":
-        vd = f"⚠️ ตรวจราคาก่อนแทง: {d['label']}"
-    else:
-        vd = "⏭️ ข้าม"
-    lines = [f"📋 วิเคราะห์อัตโนมัติ · {ko[5:16]}", f"🏆 {m_.get('league') or ''}".rstrip(),
-             f"⚽ {fe.get('home', '')} v {fe.get('away', '')}", f"📌 บทสรุป: {vd}"]
-    if d["act"] != "skip" and d.get("ev") is not None:
-        lines.append(f"EV ที่ราคาดีสุด {d['ev']:+.1%}")
-    lines.append(f"ระบบหลัก: {pk.get('label', '-')}" + (" (ไม้ข้าม)" if pk.get("skip") else ""))
-    why = [w for w in (d.get("why") or []) if w][:2]
-    if why:
-        lines.append("เหตุผล: " + " · ".join(why))
-    if d.get("checks"):
-        lines.append("ตรวจ: " + " · ".join(str(x) for x in d["checks"][:2]))
+    return [f"{title} · {ko[5:16]}", f"🏆 {m_.get('league') or ''}".rstrip(), f"⚽ {fe.get('home', '')} v {fe.get('away', '')}"]
+
+
+def _mix_of(rec, history):
     try:
-        import gate as GT
-        pn = GT.paper_note()
-        if pn and pn[1] == "paper":
-            lines.append("🧻 ไม้กระดาษ: ยังไม่มีระบบผ่านเกณฑ์ราคาปิด")
+        import blend as B
+        return (B.for_record(history, rec) or {}).get("m") if history is not None else False
     except Exception:  # noqa
-        pass
-    return "\n".join(x for x in lines if x)
+        return False
 
 
-def send_rec(data_dir, rec):
-    """ส่งผลวิเคราะห์ 1 คู่ -> True (ส่งแล้ว) / False (ส่งไม่สำเร็จ) / None (ไม่ได้ตั้งค่า หรือปิดระบบ "a")"""
-    if not ready() or "a" in _state_off(data_dir):
+def _flow_lines(rec, mix_m=False):
+    """กรอบ 🧭 CLV อัตโนมัติ แบบเดียวกับ app.flow_lean_view (ข้อความล้วน)"""
+    import football_quant_v58 as q
+    import greenflow as GF
+    f, pk = rec.get("features") or {}, rec.get("pick") or {}
+    ms = q.sys_markets(rec, mix_m)
+    ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง", "ไม่ขยับ": "➖ ราคาแทบไม่ขยับ"}
+    out = ["🧭 CLV อัตโนมัติ"]
+    for nm, k in (("ระบบสวนต่อ", "fade"), ("ระบบมิกซ์", "mix"), ("ระบบหลัก", "main"), ("ตัดสินใจสุดท้าย", "final")):
+        m = ms.get(k)
+        if k == "main" and not m:
+            m = pk.get("market")
+        if not m:
+            out.append(f"• {nm}: ข้ามคู่นี้")
+            continue
+        try:
+            v = q.flow_move(rec, m) if m in q._PAIR4 else None
+        except Exception:  # noqa
+            v = None
+        r = None if v is None else "ไม่ขยับ" if abs(v) < q.CLV_LEAN_FLAT else "ตรง" if v > 0 else "สวน"
+        sk = " · ข้าม" if k == "main" and pk.get("skip") else ""
+        out.append(f"• {nm} ({q._mk_name(f, m)}{sk}): {ic.get(r, 'ไม่มีข้อมูลราคาเปิด')}")
+    try:
+        sg = GF.signal(rec)
+        rl = [(ru, m) for ru, m in (GF.rule_of(sg), GF.main_rule(sg)) if ru]
+    except Exception:  # noqa
+        rl = []
+    if rl:
+        out.append("")
+        out += [f"{GF.RULES[ru]['name']} {q._mk_name(f, m)}" for ru, m in rl]
+    return out
+
+
+def rec_text(rec, mix_m=False):
+    """ข้อความที่ 1 (ตอนวิเคราะห์เสร็จ): หัวคู่ + กรอบ 🧭 CLV อัตโนมัติ + กฎกรอบที่เข้า (เจ้าของกำหนดรูปแบบ 23 ธ.ค. 2026)"""
+    return "\n".join(_rec_head(rec, "📋 วิเคราะห์อัตโนมัติ") + [""] + _flow_lines(rec, mix_m))
+
+
+def close_text(rec, mix_m=False):
+    """ข้อความที่ 2 (หลังบันทึกผล): กฎกรอบ CLV อ่านจากราคาปิด + 🏷️ เหตุผลที่ราคาปิดขยับ -> str หรือ None"""
+    import football_quant_v58 as q
+    import greenflow as GF
+    f = rec.get("features") or {}
+    try:
+        ln = q.clv_lean(rec)
+    except Exception:  # noqa
+        ln = None
+    if not ln:
         return None
     try:
-        ok = bool(send(rec_text(rec)))
+        cb = GF.close_bets(rec, q.sys_markets(rec, mix_m), ln)
+    except Exception:  # noqa
+        cb = []
+    sc = rec.get("score")
+    hd = _rec_head(rec, "📈 ราคาปิด")
+    if isinstance(sc, (list, tuple)) and len(sc) == 2:
+        hd[-1] += f" · จบ {sc[0]}-{sc[1]}"
+    out = hd + ["", "🧭 กฎกรอบ CLV อ่านจากราคาปิด (ระบบที่ราคาปิดเข้าข้าง = ✅ · สวน = ⚠️)"]
+    if not cb:
+        out.append("ไม่เข้ากฎข้อไหน")
+    for ru, m in cb:
+        v = GF.clv_of(rec, m)
+        out.append(f"{GF.RULES[ru]['name']} → {q._mk_name(f, m)}" + (f" · CLV {v:+.2%}" if v is not None else ""))
+    wc = rec.get("why_close") or {}
+    if wc.get("cat"):
+        import aiauto as AIA
+        out += ["", f"🏷️ เหตุผลที่ราคาปิดขยับ (Gemini ค้นข่าวหลังจบเกม): {AIA.WHY_CATS.get(wc['cat'], wc['cat'])}"
+                + (f" · {wc['summary']}" if wc.get("summary") else "")]
+    return "\n".join(out)
+
+
+def _send_one(text):
+    try:
+        ok = bool(text) and bool(send(text))
     except Exception as e:  # noqa
         STATUS["err"] = f"{type(e).__name__}: {str(e)[:160]}"
         ok = False
     if ok:
         STATUS["n"] = STATUS.get("n", 0) + 1
     return ok
+
+
+def send_rec(data_dir, rec, history=None):
+    """ส่งข้อความที่ 1 -> True (ส่งแล้ว) / False (ส่งไม่สำเร็จ) / None (ไม่ได้ตั้งค่า หรือปิดระบบ "a")"""
+    if not ready() or "a" in _state_off(data_dir):
+        return None
+    try:
+        txt = rec_text(rec, _mix_of(rec, history))
+    except Exception as e:  # noqa
+        STATUS["err"] = f"{type(e).__name__}: {str(e)[:160]}"
+        return False
+    return _send_one(txt)
+
+
+def close_due(rec, why_try):
+    """คู่วิเคราะห์อัตโนมัติที่บันทึกผลแล้ว มีราคาปิด และ 🏷️ เสร็จแล้ว (ได้ป้าย / ไม่ต้องติด / ลองครบ) -> True"""
+    import aiauto as AIA
+    if not rec.get("api_auto") or rec.get("status") != "settled" or not rec.get("clv"):
+        return False
+    if str(rec.get("created") or "") < TG_REC_FROM:
+        return False
+    return bool(rec.get("why_close")) or AIA.why_due(rec) is None or why_try >= AIA.AIA_TRIES
+
+
+def send_close(data_dir, rec, history=None):
+    """ส่งข้อความที่ 2 -> True / False / None (ไม่ได้ตั้งค่า หรือปิดระบบ "a" หรือไม่มีราคาปิดที่อ่านได้)"""
+    if not ready() or "a" in _state_off(data_dir):
+        return None
+    try:
+        txt = close_text(rec, _mix_of(rec, history))
+    except Exception as e:  # noqa
+        STATUS["err"] = f"{type(e).__name__}: {str(e)[:160]}"
+        return False
+    return _send_one(txt) if txt else None
 
 
 def keep(state, db):
