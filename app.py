@@ -2605,10 +2605,6 @@ with tab1:
                 api_auto_panel()
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
                 st.warning(f"ส่วนวิเคราะห์อัตโนมัติมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
-            try:
-                trend_now("an")
-            except Exception as e_:  # noqa
-                st.warning(f"ส่วน ⑬ มีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
             _lg = st.toggle("แสดงระบบส่งรูปแบบเดิม", value=legacy_on(), key="legacy_ui_t",
                             help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
                                  "คิววิเคราะห์จาก API ทำงานเมื่อเปิดเลือกคู่อัตโนมัติหรือเปิดระบบเดิม")
