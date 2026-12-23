@@ -2653,7 +2653,7 @@ BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องท�
 # Store ของหน้าเว็บที่โหลดก่อนเธรดเขียน เคยบันทึกค่าเก่าทับ -> Store._keep_state รวมของในไฟล์กลับก่อนเขียน
 BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
                  "api_value", "api_value365", "fh_auto", "fh_auto_skip", "fh_auto_skip_b", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
-                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum",
+                 "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum", "af_odds", "af_day",
                  # การเรียนรู้ตอนบันทึกผล (autosettle บันทึกผลจากเธรดเบื้องหลัง · 23 ธ.ค. 2026) -> หน้าเว็บที่โหลดไว้ก่อนไม่เขียนทับ
                  "weights", "shadow_weights", "learned_rules", "lifecycle", "meta", "guard_rules", "rule_stats")
 SETTLE_KEYS = ("status", "score", "pick_r", "pick_profit", "pick_profit_best", "role_r", "settle_seq", "settled_at",

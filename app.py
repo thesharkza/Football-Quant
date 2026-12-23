@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "shadow", "telebot", "autosettle", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "shadow", "telebot", "autosettle", "afb", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1005,6 +1005,35 @@ def telegram_ui():
     if b_.button("📨 ส่งข้อความทดสอบ", key="tg_test", use_container_width=True, disabled=not chats):
         n_ = TB.send("✅ ทดสอบจาก Football Quant · บอทแจ้งเตือนพร้อมทำงาน")
         (st.success if n_ else st.error)(f"ส่งสำเร็จ {n_}/{len(chats)} ห้อง" + ("" if n_ else f' · {TB.STATUS.get("err", "")}'))
+
+
+def afb_ui():
+    """API-Football สำรอง + 🧪 ทดสอบความถี่ราคา (afb.py · 23 ธ.ค. 2026 เจ้าของสั่ง)"""
+    import afb as AFB
+    import aiauto as AIA
+    import pandas as pd
+    d = AFB.load(DATA_DIR)
+    now = AFB._now()
+    st.markdown("**🛟 API-Football สำรอง** (ใช้เมื่อ iSports ใช้ไม่ได้)")
+    st.caption(f"สกอร์ให้บันทึกผลอัตโนมัติ: คู่ที่เตะแล้ว ≥ {AFB.AFB_AFTER} นาที ที่ iSports ยังไม่มีผล และ iSports หมดโควตา หรือเตะไปแล้ว ≥ {AFB.AFB_LATE} นาที "
+               "· จับคู่ด้วยตารางจับคู่ทีม 🔗 (ไม่ใช้ชื่อ) · ต่อเวลา/จุดโทษ = บันทึกเอง · ข้อมูลทีมให้ AI: ผู้เล่นเจ็บ + ตัวจริงเมื่อ iSports ล้มเหลว "
+               f"· ใช้วันนี้ {AFB.used(d, now)}/{AFB.AFB_DAY} ครั้ง (โควตา API-Football แยกจาก iSports)"
+               + (f" · ⚠️ {d['err']}" if d.get("err") else ""))
+    summ, rows = AFB.odds_summary(d)
+    with st.expander(f"🧪 ทดสอบความถี่ราคา API-Football · {summ['pairs']} คู่ · ดึง {summ['pulls']} ครั้ง"):
+        st.caption(f"เธรดเบื้องหลังดึงราคาคู่ของเราที่จะเตะใน {AFB.AFO_AHEAD} ชม. ทุก {AFB.AFO_GAP} นาที (≤ {AFB.AFO_DAY} ครั้ง/วัน) "
+                   "แล้วเทียบกับราคา iSports รอบเดียวกัน · ใช้ดูว่าราคาของ API-Football เปลี่ยนถี่พอใช้แทน iSports ในระบบราคาไหม (ดูอย่างเดียว)"
+                   + (f" · ดึงล่าสุด {AIA.STATUS['afo_at']}" if AIA.STATUS.get("afo_at") else "")
+                   + (f" · ⚠️ {AIA.STATUS['afo_err']}" if AIA.STATUS.get("afo_err") else ""))
+        if summ["pulls"]:
+            sa, so = summ["same_ah"], summ["same_ou"]
+            st.caption(f"ราคาเปลี่ยนระหว่างรอบดึง {summ['chg']}/{summ['n']} ครั้ง · ช่วงห่างระหว่างเวลาอัปเดตของ API (ค่ากลาง) "
+                       + (f"{summ['gap']:.0f} นาที" if summ["gap"] is not None else "—")
+                       + f" · ราคาปิด {summ['close']} คู่: เรตแฮนดิแคปตรง iSports {sa[0]}/{sa[1]} · สูง/ต่ำ {so[0]}/{so[1]}"
+                       + (f" · น้ำต่างกัน (ค่ากลาง) {summ['wdiff']:.3f}" if summ["wdiff"] is not None else ""))
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        else:
+            st.caption("ยังไม่มีผล (ต้องมี APIFOOTBALL_KEY และคู่ที่อยู่ในตารางจับคู่ทีม 🔗)")
 
 
 def apifb_probe_ui():
@@ -2102,6 +2131,11 @@ try:                                                # ราคาเปิด/�
             _AID.restore(page_store().state, DATA_DIR)
             import weekly as _WK
             _WK.restore(page_store().state, DATA_DIR)
+            try:
+                import afb as _AFB
+                _AFB.restore(page_store().state, DATA_DIR)
+            except Exception:  # noqa
+                pass
             if _AIA.mirror(page_store().state, DATA_DIR) | _TM.mirror(page_store().state, DATA_DIR) | _DS.mirror(page_store().state, DATA_DIR) \
                     | _AID.mirror(page_store().state, DATA_DIR) | _WK.mirror(page_store().state, DATA_DIR):
                 page_store().save()
@@ -2769,6 +2803,10 @@ with tab1:
                 st.text_input("THSCORE_API_KEY (ดึงสกอร์อัตโนมัติ)", type="password", key="opt_ls_key", help="ใช้ดึงสกอร์จบเกม/ครึ่งแรก ไม่ถูกบันทึก")
             isp_probe_ui()
             apifb_probe_ui()
+            try:
+                afb_ui()
+            except Exception as _e:  # noqa
+                st.caption(f"แสดง API-Football สำรองไม่ได้: {type(_e).__name__}")
             telegram_ui()
             team_map_ui()
             st.caption("บังคับบริบท (ติ๊กเพื่อบังคับเป็น “ใช่” ทับผลค้นหา)")

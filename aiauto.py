@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 10                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 11                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -547,6 +547,11 @@ def stats(state):
 BGM_GAP = 300                   # วินาที: สำรองผล AI/⑩/⑪/ตารางทีม/สรุปรายวัน/คิว API ขึ้น state ทุกเท่านี้ (เดิมทำเฉพาะตอนเปิดหน้า)
 
 
+def q_hist(data_dir):
+    import football_quant_v58 as q
+    return q.Store(data_dir).history
+
+
 def bg_mirror(data_dir):
     """ไฟล์ในเครื่อง -> state (+ ชีต) โดยเธรดเบื้องหลัง · ไฟล์หายตอนรีบูต ของที่ยังไม่ขึ้น state จึงหาย -> True ถ้าบันทึก"""
     import football_quant_v58 as q
@@ -555,7 +560,7 @@ def bg_mirror(data_dir):
     STATUS["_bgm_t"] = time.time()
     st_ = q.Store(data_dir)
     ch = mirror(st_.state, data_dir)
-    for name in ("teammap", "daily", "aidir", "apiauto", "weekly"):
+    for name in ("teammap", "daily", "aidir", "apiauto", "weekly", "afb"):
         try:
             ch = bool(__import__(name).mirror(st_.state, data_dir)) | ch
         except Exception:  # noqa
@@ -588,6 +593,12 @@ def _loop(data_dir, ver):
                         mod.STATUS["tm"] = tm
                 except Exception as e:  # noqa
                     mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                try:                                   # 🧪 ทดสอบความถี่ราคา API-Football (afb.py · 23 ธ.ค. 2026)
+                    import afb as AFB
+                    if mod.STATUS.get("_af") and AFB.odds_step(data_dir, q_hist(data_dir), key=mod.STATUS.get("_af")):
+                        mod.STATUS["afo_at"] = _fmt(mod._now())
+                except Exception as e:  # noqa
+                    mod.STATUS["afo_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # ⑪ AI ทายทิศราคาปิด (aidir.py)
                     import aidir as AID
                     n11 = AID.step(data_dir, opts)
