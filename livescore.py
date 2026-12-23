@@ -450,11 +450,39 @@ def _rank(rec, pool, ko, tmap, f, ls, sc):
     auto = None
     if out:
         top, m0, nm0 = out[0]
-        strong = ((nm0 >= LS_NAME_OK and min(team_sims(rec, m0)) >= LS_TEAM_MIN) or ls.get("mid") == m0["matchId"]
-                  or tmap.get(f.get("home")) == m0.get("homeId"))
+        th0 = tmap.get(f.get("home"))
+        strong = ((nm0 >= LS_NAME_OK and min(team_sims(rec, m0)) >= LS_TEAM_MIN)
+                  or (ls.get("mid") is not None and ls.get("mid") == m0["matchId"])
+                  or (th0 is not None and th0 == m0.get("homeId")))   # 24 ธ.ค. 2026: ไม่รู้รหัสทีม (None == None) ต้องไม่นับว่าตรง
         if strong and top >= 1.5 and (len(out) == 1 or (out[1][0] <= top - 1.0 and out[1][2] <= nm0 - 0.08)):
             auto = m0
     return out, auto
+
+
+def af_auto(rec, sc=None):
+    """หาคู่นี้ในตารางแข่ง API-Football (afodds.ROWS) ด้วยเวลาเตะ ±LS_WIN + ชื่อทีม (เกณฑ์เลือกอัตโนมัติเดียวกับ _rank)
+    -> (รายการ [(คะแนน, แถว)], แถวที่เลือกอัตโนมัติ | None) · 24 ธ.ค. 2026: คู่เก่ารหัส iSports เมื่อ iSports หมดโควตา"""
+    import rank
+    try:
+        import afodds as AFO
+        rows = AFO.ROWS
+    except Exception:  # noqa
+        return [], None
+    ko = rank.kickoff(rec)
+    if ko is None or not rows:
+        return [], None
+    pool = {}
+    for m in rows.values():
+        k = kick(m)
+        if str(m.get("matchId", "")).startswith("af") and k and abs((k - ko).total_seconds()) <= LS_WIN * 60 \
+                and m.get("status") not in (-10, -14):
+            pool[m["matchId"]] = m
+    if not pool:
+        return [], None
+    out, auto = _rank(rec, pool, ko, {}, rec.get("features") or {}, {}, sc)
+    if auto is not None and (name_sim(rec, auto) < LS_NAME_OK or min(team_sims(rec, auto)) < LS_TEAM_MIN):
+        auto = None                                    # ไม่มีรหัสช่วย -> ชื่อทั้งสองทีมต้องตรงพอเสมอ
+    return [(s_, m_) for s_, m_, _ in out], auto
 
 
 def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
@@ -494,9 +522,18 @@ def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
         c_out, c_auto = _rank(rec, cpool, ko, tmap, f, ls, sc)
         if c_auto is not None and finished(c_auto):
             return [(s_, m_) for s_, m_, _ in c_out], c_auto
+    a_out, a_auto = af_auto(rec, sc)                   # ตาราง API-Football (24 ธ.ค. 2026): จับได้ชัดและจบแล้ว -> ไม่ต้องใช้ iSports
+    if a_auto is not None and finished(a_auto):
+        return a_out, a_auto
     days.sort(key=lambda d: d != (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d"))
     for d in days:                                     # วันหลักก่อน · วันข้างเคียงดึงเฉพาะเมื่อยังเลือกไม่ได้ (ประหยัดโควตา)
-        for m in fetch_day(d, key, ttl):
+        try:
+            day_rows = fetch_day(d, key, ttl)
+        except LSError:
+            if a_out:                                  # iSports ใช้ไม่ได้ -> รายการจาก API-Football แทน
+                return a_out, a_auto
+            raise
+        for m in day_rows:
             k = kick(m)
             if k and abs((k - ko).total_seconds()) <= LS_WIN * 60 and m.get("status") not in (-10, -14):
                 pool[m["matchId"]] = m

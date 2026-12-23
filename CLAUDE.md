@@ -344,6 +344,11 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - `autosettle.mid_of` accepts "af…". `autosettle.step` merges finished `ROWS` (status −1 with a score); half-time is applied only without `_noht`.
       - `afb.fid_of` reads the fixture id from "af…". `need_score` skips "af…" ids.
     - `apiodds.ensure` runs without an iSports key when `PX_SRC` is "af" (`AO_VER` 44).
+    - Old pending records (iSports id or none) with no result (owner, 24 Dec 2026: finished matches stayed in บันทึกผล):
+      - `livescore.af_auto(rec)` ranks `afodds.ROWS` fixtures within ±`LS_WIN` of kickoff by name. It accepts a pick only when average name similarity ≥ `LS_NAME_OK` and both teams ≥ `LS_TEAM_MIN` (no team ids help).
+      - `autosettle.step` uses it ≥ `AS_AF_AFTER` 110 min after kickoff (≤ `AS_WIN_H`) through `due(..., extra=)` and marks `auto_settle_src` "api-football-name".
+      - `candidates` returns a clear finished API-Football match before any iSports call, and falls back to the API-Football list when the iSports schedule fails.
+    - Bug fixed in `livescore._rank`: an unknown team id (`None == None`), or no match id, used to count as "strong", so a pick could be made on a 0.33 name match. Now it needs a real id. `AO_VER` 46.
     - History collector uses iSports fully (owner, 24 Dec 2026: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่"). When `PX_SRC` is "af" (`apihist.full()`):
       - It runs in its own thread (`apihist.ensure`, called from `apiodds.ensure`; `HIST_VER` 1), so iSports pacing never delays the API-Football price loop. `cycle` no longer calls `HI.step`.
       - It calls `analysis` back to back (paced only by `livescore._get_paced`; keys switch and pause when out) until iSports reports every key out.
