@@ -376,7 +376,7 @@ def _pct(x):
 
 def plain(f):
     """สรุปแบบตาราง (ไม่ใช้ AI)"""
-    L = [f'🗓️ สัปดาห์ {f["week"]}']
+    L = [f'🗓️ ช่วง {f["week"]}']
     for name, s in f["systems"].items():
         t = s["total"]
         if not t["bets"]:
@@ -402,6 +402,14 @@ def _prompt(f):
 
 
 def gemini_text(f, opts):
+    """-> (ข้อความ, โมเดล) · Gemini ผิดพลาด -> RuntimeError (q._post_json ใช้ sys.exit ซึ่ง except Exception จับไม่ได้)"""
+    try:
+        return _gemini_text(f, opts)
+    except SystemExit as e:
+        raise RuntimeError(str(e) or "Gemini ผิดพลาด") from None
+
+
+def _gemini_text(f, opts):
     import askai as A
     model = opts.get("model_ai") or A.MODEL_AI
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
@@ -436,11 +444,18 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
     now = now or _now()
     f = facts(state, start, now, sel, history, end=end)
     n = sum(s["total"]["bets"] for s in f["systems"].values())
-    txt, model = None, None
+    txt, model, err = None, None, None
     if n and not force_plain and (opts or {}).get("api_key"):
-        txt, model = gemini_text(f, opts)
+        try:
+            txt, model = gemini_text(f, opts)
+            if not txt:
+                err = "Gemini ตอบกลับว่าง"
+        except Exception as e:  # noqa
+            err = str(e)[:300]
+    elif n and not (opts or {}).get("api_key") and not force_plain:
+        err = "ไม่มี Gemini API key"
     return {"at": f["made"], "from": start, "to": end, "sys": list(f["systems"]), "ai": bool(txt), "model": model if txt else None,
-            "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n}
+            "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n, "err": err}
 
 
 def put_report(state, it):
@@ -449,7 +464,10 @@ def put_report(state, it):
 
 
 def _body(it):
-    head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n\n"
+    head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n"
+    if it.get("err"):
+        head += f'⚠️ AI ไม่สำเร็จ ({it["err"][:200]}) · ส่งสรุปแบบตารางแทน\n'
+    head += "\n"
     return head + (it.get("text") or it.get("plain") or "")
 
 

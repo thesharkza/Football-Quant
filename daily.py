@@ -213,6 +213,14 @@ def plain(f):
 
 
 def gemini_text(f, opts):
+    """Gemini ผิดพลาด -> RuntimeError (q._post_json ใช้ sys.exit ซึ่ง except Exception จับไม่ได้ และเคยทำให้เธรด aiauto หยุด)"""
+    try:
+        return _gemini_text(f, opts)
+    except SystemExit as e:
+        raise RuntimeError(str(e) or "Gemini ผิดพลาด") from None
+
+
+def _gemini_text(f, opts):
     import askai as A
     model = opts.get("model_ai") or A.MODEL_AI
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
