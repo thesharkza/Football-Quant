@@ -22,7 +22,8 @@ MODEL_SUM = "gemini-4-neon"       # เฉพาะวิเคราะห์�
 WK_HOUR = 9                       # วันจันทร์หลังเวลานี้ (เวลาไทย) สรุปสัปดาห์ที่แล้ว
 WK_KEEP = 12                      # สัปดาห์ที่เก็บใน state/ชีต
 WK_TRIES = 2                      # Gemini ล้มกี่ครั้งแล้วใช้สรุปแบบตาราง
-WK_TEXT_MAX = 7000                # ตัวอักษร (state ซิงก์ขึ้นชีต)
+WK_TEXT_MAX = 20000               # ตัวอักษร รายสัปดาห์ (state ซิงก์ขึ้นชีต · เก็บ 12 สัปดาห์) · เดิม 7000 ตัดข้อความหลายระบบกลางประโยค (23 ธ.ค. 2026)
+RP_TEXT_MAX = 40000               # ตัวอักษร รายงาน 🔬 (เก็บ 5 ฉบับ)
 WK_RETRY_MIN = 30                 # นาทีระหว่างการลอง Gemini ใหม่
 WK_ROWS_MAX = 250                 # ไม้ต่อระบบที่ส่งให้ AI (ที่เหลือมีในผลรวม/การแยกกลุ่ม)
 SHEET_TAB = "สรุปรายสัปดาห์"
@@ -684,7 +685,15 @@ def _gemini_text(f, opts):
             why = f"{why} · ลองใหม่ไม่สำเร็จ: {str(e)[:120]}"
     if not text:
         raise RuntimeError(f"Gemini ตอบกลับว่าง ({why})")
-    return text[:WK_TEXT_MAX], model
+    return text, model
+
+
+def _cap(text, n):
+    """ตัดที่ท้ายย่อหน้าก่อนถึง n ตัวอักษร + บอกว่าตัด"""
+    if not text or len(text) <= n:
+        return text
+    cut = text.rfind("\n", 0, n - 60)
+    return text[:cut if cut > n // 2 else n - 60].rstrip() + "\n\n…(ข้อความยาวเกิน ตัดส่วนท้ายออก)"
 
 
 def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
@@ -696,7 +705,7 @@ def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
     if n and not force_plain and (opts or {}).get("api_key"):
         txt, model = gemini_text(f, opts)
         ai = bool(txt)
-    return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX],
+    return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": _cap(txt, WK_TEXT_MAX) or "", "plain": plain(f)[:WK_TEXT_MAX],
             "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n, "sys": list(f["systems"])}
 
 
@@ -727,7 +736,7 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
         err = "ไม่มี Gemini API key"
     step("sum", "กำลังสรุปผล" + (" (AI ไม่สำเร็จ ใช้ตารางแทน)" if err else "" if txt else " (ไม่มีไม้ ใช้ตาราง)"))
     return {"at": f["made"], "from": start, "to": end, "sys": list(f["systems"]), "ai": bool(txt), "model": model if txt else None,
-            "text": txt or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n, "err": err}
+            "text": _cap(txt, RP_TEXT_MAX) or "", "plain": plain(f)[:WK_TEXT_MAX], "n": n, "err": err}
 
 
 def put_report(state, it):
@@ -743,14 +752,34 @@ def _body(it):
     return head + (it.get("text") or it.get("plain") or "")
 
 
+def _chunks(msg, n):
+    """แบ่งข้อความที่ขึ้นบรรทัดใหม่ (ไม่ตัดกลางประโยค) ชิ้นละไม่เกิน n ตัวอักษร"""
+    out, cur = [], ""
+    for line in msg.split("\n"):
+        while len(line) > n:
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(line[:n])
+            line = line[n:]
+        if len(cur) + len(line) + 1 > n:
+            out.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        out.append(cur)
+    return [x for x in out if x.strip()]
+
+
 def send_telegram(it):
     """-> (ส่งได้กี่แชท, ข้อความผิดพลาด)"""
     import telebot as TB
     if not TB.ready():
         return 0, "ยังไม่ได้ตั้งค่าบอท Telegram"
     msg, ok = _body(it), 0
-    for i in range(0, len(msg), 3900):
-        ok = TB.send(msg[i:i + 3900])
+    for part in _chunks(msg, 3900):
+        ok = TB.send(part)
     return ok, (TB.STATUS.get("err") if not ok else None)
 
 
