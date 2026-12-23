@@ -171,7 +171,7 @@ def items(db, now):
             + f'\n📈 เรต {mv} · ไหล {f.get("steps")} ช่วง\n💧 น้ำฝั่งนี้ เปิด {(f.get("w_open") or 0):.2f} → ตอนนี้ {(f.get("w_now") or 0):.2f}'
             + f'\n📋 {TR.RULE_TH.get(f.get("rule"), f.get("rule"))}' + TAIL)
     for c in ((db.get("fhauto") or {}).get("cand") or {}).values():
-        if not c.get("ok") or c.get("ko", "") <= t or c["ko"] < FA.FHA_FROM:
+        if c.get("ko", "") <= t or not ((c.get("ok") and c["ko"] >= FA.FHA_FROM) or (c.get("okb") and c["ko"] >= FA.FHB_FROM)):
             continue
         try:
             lead = (datetime.strptime(c["ko"], "%Y-%m-%d %H:%M") - datetime.strptime(c["at"], "%Y-%m-%d %H:%M")).total_seconds() / 60
@@ -180,15 +180,22 @@ def items(db, now):
         if lead > FA.FHA_CLOSE_MAX:
             continue                                   # ยังไม่มีราคาปิด
         op, cl, best = c.get("open") or [None] * 4, c.get("close") or [None] * 4, c.get("best")
-        out[f'h|{c.get("mid")}'] = (c["ko"], _head("🤖", "⑫ สูงครึ่งแรกอัตโนมัติ (ราคาปิดแล้ว)", c)
-            + f'\n🎯 แทง สูงครึ่งแรก {cl[0]:g} @{cl[1]:.2f} (ค่ากลาง)' + (f' · ดีสุด @{best[0]:.2f} ({_book(best[1])})' if best else "")
-            + f'\n📈 เรตครึ่งแรก เปิด {op[0]:g} → ปิด {cl[0]:g}\n💧 น้ำสูง {op[1]:.2f} → {cl[1]:.2f} · น้ำต่ำ {op[2]:.2f} → {cl[2]:.2f}'
-            + f'\n🕒 ราคาปิดรอบ {c["at"][11:16]}' + TAIL)
+        tip = (f'\n🎯 แทง สูงครึ่งแรก {cl[0]:g} @{cl[1]:.2f} (ค่ากลาง)' + (f' · ดีสุด @{best[0]:.2f} ({_book(best[1])})' if best else ""))
+        if c.get("ok") and c["ko"] >= FA.FHA_FROM:
+            out[f'h|{c.get("mid")}'] = (c["ko"], _head("🤖", "⑫ สูงครึ่งแรกอัตโนมัติ (ราคาปิดแล้ว)", c) + tip
+                + f'\n📈 เรตครึ่งแรก เปิด {op[0]:g} → ปิด {cl[0]:g}\n💧 น้ำสูง {op[1]:.2f} → {cl[1]:.2f} · น้ำต่ำ {op[2]:.2f} → {cl[2]:.2f}'
+                + f'\n🕒 ราคาปิดรอบ {c["at"][11:16]}' + TAIL)
+        if c.get("okb") and c["ko"] >= FA.FHB_FROM:        # ⑫b ต่อ 1.5 + สูง 3.5 (23 ธ.ค. 2026)
+            hf, fo = (c.get("hf") or {}).get("c") or [0] * 4, (c.get("fo") or {}).get("c") or [0] * 4
+            out[f'b|{c.get("mid")}'] = (c["ko"], _head("🤖", "⑫b สูงครึ่งแรก · ต่อ 1.5 + สูง 3.5 (ราคาปิดแล้ว)", c) + tip
+                + f'\n📊 เต็มเวลา ต่อ {abs(hf[0]):g} ({"เจ้าบ้าน" if hf[0] < 0 else "ทีมเยือน"}ต่อ) · สูง/ต่ำ {fo[0]:g}'
+                + f'\n🕒 ราคาปิดรอบ {c["at"][11:16]}' + TAIL)
     return out
 
 
 # ---------------------------------------------------------------- รอบทำงาน (apiodds loop)
 SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎีราคาไหล ⑦", "t": "🌊 ⑬ ราคาไหลต่อเนื่อง", "h": "🤖 ⑫ สูงครึ่งแรก (หลังมีราคาปิด)",
+           "b": "🤖 ⑫b สูงครึ่งแรก ต่อ 1.5 + สูง 3.5 (หลังมีราคาปิด)",
            "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่"}
 TG_OFF_DEFAULT = ["t"]            # ⑬ ระงับไว้ก่อน (เจ้าของสั่ง 22 ธ.ค. 2026: เก็บข้อมูลหลังบ้านให้ชัวร์ก่อน) · ระบบยังเก็บไม้ตามปกติ
 

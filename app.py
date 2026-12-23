@@ -3183,12 +3183,9 @@ def settle_dialog(rid):
     st.markdown(f'<div style="text-align:center;font-size:1.1rem;margin:6px 0 4px">จะบันทึก: <b>{esc(fe["home"])} {int(hg)} - {int(ag)} {esc(fe["away"])}</b></div>',
                 unsafe_allow_html=True)
     import fhalf as _FH
-    _fq = _FH.qualifies(rec) or _FH.qualifies_v4(rec) or _FH.qualifies_v3(rec)
-    h1_, h2_ = st.columns(2)                       # สกอร์ครึ่งแรก (ไม่บังคับ) -> ตัวนับแท็บ "ครึ่งแรก"
-    hth = h1_.number_input("ครึ่งแรก เจ้าบ้าน" + (" ★" if _fq else " (ไม่บังคับ)"), 0, 30, None, key=f"dlg_hth_{rid}",
-                           placeholder="ไม่ระบุ")
-    hta = h2_.number_input("ครึ่งแรก ทีมเยือน" + (" ★" if _fq else " (ไม่บังคับ)"), 0, 30, None, key=f"dlg_hta_{rid}",
-                           placeholder="ไม่ระบุ")
+    h1_, h2_ = st.columns(2)                       # สกอร์ครึ่งแรก (ไม่บังคับ · ตัวนับครึ่งแรกแบบกรอกเองถูกลบแล้ว 23 ธ.ค. 2026)
+    hth = h1_.number_input("ครึ่งแรก เจ้าบ้าน (ไม่บังคับ)", 0, 30, None, key=f"dlg_hth_{rid}", placeholder="ไม่ระบุ")
+    hta = h2_.number_input("ครึ่งแรก ทีมเยือน (ไม่บังคับ)", 0, 30, None, key=f"dlg_hta_{rid}", placeholder="ไม่ระบุ")
     ht_bad = None
     if (hth is None) != (hta is None):
         ht_bad = "ใส่สกอร์ครึ่งแรกให้ครบทั้งสองทีม หรือเว้นว่างทั้งคู่"
@@ -3196,8 +3193,6 @@ def settle_dialog(rid):
         ht_bad = _FH.ht_problem(rec, int(hth), int(hta), (int(hg), int(ag)))
     if ht_bad:
         st.warning(ht_bad)
-    elif _fq and hth is None:
-        st.caption("★ คู่นี้อยู่ในตัวนับครึ่งแรก · ใส่สกอร์ครึ่งแรกด้วยจะนับได้ (ใส่ทีหลังในแท็บ “ครึ่งแรก” ก็ได้)")
     paper_ = st.checkbox("ไม้กระดาษ (ไม่ได้ลงเงินจริง) · ระบบยังเรียนรู้ตามปกติ แต่ไม่นับในสถิติเงินจริงและเพดานความเสี่ยง",
                          value=bool(rec.get("paper", store_.params.get("risk_paper_default", False))), key=f"dlg_paper_{rid}")
     ok_ = st.checkbox("ตรวจแล้ว ชื่อคู่และสกอร์ถูกต้อง", key=f"dlg_ok_{rid}")
@@ -3706,65 +3701,6 @@ with tab_ps:
             st.error(f"แสดงการเทียบราคา API ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ ครึ่งแรก (เริ่มเก็บ 14 ธ.ค. 2026)
-def fh_ls_section(store_):
-    """③ สกอร์ครึ่งแรกจาก API: เติมที่ขาด + ตรวจที่กรอกไว้ (คู่ที่จบแล้วภายใน 3 วัน และคู่ในตัวนับที่ยังขาด)"""
-    import livescore as LS
-    import fhalf as FH
-    key = _ls_key()
-    with st.container(border=True):
-        a_, b_ = st.columns([3, 2])
-        a_.markdown("**③ ดึงสกอร์ครึ่งแรกจาก API** · เติมที่ขาด และตรวจที่กรอกไว้ (คู่ที่จบภายใน 2 วัน + คู่ในตัวนับที่ยังขาด)")
-        if b_.button("ตรวจกับ API", key="fh_lsgo", disabled=not key, use_container_width=True):
-            with st.spinner("กำลังดึงตารางแข่ง... (API ให้ดึงได้ราว 1 วัน/นาที · ครั้งแรกอาจใช้หลายนาที วันที่ดึงแล้วจำไว้)"):
-                with LS.priority():
-                    rows, errs = LS.check_ht(store_.history, key)
-            ss["fh_ls"] = {"rows": [{k: v for k, v in r_.items() if k != "rec"} for r_ in rows], "errs": errs}
-        if not key:
-            st.caption("ยังไม่ได้ตั้งค่า THSCORE_API_KEY (ใส่ที่ Secrets หรือช่องใน “ตั้งค่าขั้นสูง”)")
-        res = ss.get("fh_ls")
-        if not res:
-            return
-        for e_ in res["errs"]:
-            st.warning(e_)
-        recs = {r["id"]: r for r in store_.history}
-        rows = [r_ for r_ in res["rows"] if r_["rid"] in recs]
-        cnt = {k: sum(1 for r_ in rows if r_["kind"] == k) for k in ("fill", "diff", "same", "pick", "none")}
-        st.caption(f'ตรวจ {len(rows)} คู่ · ✅ ตรงกัน {cnt["same"]} · ➕ เติมได้ {cnt["fill"]} · ⚠️ ไม่ตรง {cnt["diff"]} '
-                   f'· ❔ ต้องเลือกคู่ {cnt["pick"]} · ไม่พบ/ยังไม่มีสกอร์ {cnt["none"]}')
-        todo = []
-        for r_ in rows:
-            rec, f_ = recs[r_["rid"]], recs[r_["rid"]]["features"]
-            nm = f'{f_["home"]} {rec["score"][0]}-{rec["score"][1]} {f_["away"]}'
-            if r_["kind"] in ("fill", "diff"):
-                lab = (f'➕ {nm} · ครึ่งแรก {r_["api"][0]}-{r_["api"][1]}' if r_["kind"] == "fill"
-                       else f'⚠️ {nm} · กรอกไว้ {r_["ours"][0]}-{r_["ours"][1]} → API {r_["api"][0]}-{r_["api"][1]}')
-                if st.checkbox(lab, value=True, key=f'fh_lsck_{r_["rid"]}', help=LS.label(r_["m"])):
-                    todo.append((rec, r_["m"]))
-            elif r_["kind"] == "pick":
-                ok_c = [m for m in r_["cands"] if LS.finished(m) and LS.ft(m) == list(rec["score"][:2])] or r_["cands"]
-                opts = [None] + [m["matchId"] for m in ok_c]
-                bym = {m["matchId"]: m for m in ok_c}
-                mid = st.selectbox(f'❔ {nm} · เลือกคู่ใน API', opts, key=f'fh_lssel_{r_["rid"]}',
-                                   format_func=lambda k: "— ไม่ใช้ —" if k is None else LS.label(bym[k]))
-                if mid is not None and LS.ht_ready(bym[mid]):
-                    todo.append((rec, bym[mid]))
-        if st.button(f"บันทึกสกอร์ครึ่งแรกที่เลือก ({len(todo)} คู่)", type="primary", disabled=not todo, key="fh_lssave",
-                     use_container_width=True):
-            bad = []
-            for rec, m in todo:
-                p_ = FH.apply_ht(rec, *LS.ht(m))
-                if p_:
-                    bad.append(f'{rec["features"]["home"]}: {p_}')
-                else:
-                    LS.link(rec, m)
-            store_.save()
-            ss.pop("fh_ls", None)
-            if bad:
-                st.warning("บันทึกไม่ได้บางคู่: " + " | ".join(bad))
-            else:
-                st.rerun()
-
-
 def fh_auto_section(store_):
     """⑫ สูงครึ่งแรกอัตโนมัติจาก API (21 ธ.ค. 2026 เจ้าของสั่ง): หาคู่เอง · ราคาปิดและสกอร์ครึ่งแรกเติมเอง"""
     import apiodds as AO
@@ -3823,6 +3759,59 @@ def fh_auto_section(store_):
                                                     for d, v in sorted(sk.items(), reverse=True)[:7]))
 
 
+def fh_b_section(store_):
+    """⑫b สูงครึ่งแรก · ต่อ 1.5 + สูง 3.5 (23 ธ.ค. 2026 เจ้าของสั่ง: โหมดแยกจาก ⑫ ไม่ใช้เงื่อนไขเรต/น้ำเดิม)"""
+    import apiodds as AO
+    import fhauto as FA
+    import pandas as pd
+    r_ = FA.stats(store_.state.get("fh_auto") or [], "b")
+    try:
+        fa = AO.load(DATA_DIR).get("fhauto") or {}
+    except Exception:  # noqa
+        fa = {}
+    op = FA.open_rows(fa, AO._now(), "b")
+    ln = lambda x: SP._fh_line(x) if x is not None else "—"
+    pr = lambda c: f"{ln(c[0])} · สูง {c[1]:.2f} / ต่ำ {c[2]:.2f} ({c[3]} เจ้า)" if c else "—"
+
+    def ft(c):
+        h, o = (c.get("hf") or {}).get("c"), (c.get("fo") or {}).get("c")
+        if not h or not o:
+            return ""
+        return f'{"เจ้าบ้าน" if h[0] < 0 else "ทีมเยือน"}ต่อ {abs(h[0]):g} · สูง/ต่ำ {o[0]:g}'
+    with st.expander(f"⑫b 🤖 สูงครึ่งแรก · ต่อ 1.5 + สูง 3.5 · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
+                     expanded=bool(op)):
+        st.caption(f"คุณสั่ง 23 ธ.ค. 2026 · โหมดแยกจาก ⑫ (ไม่ใช้เงื่อนไขเรต/น้ำของ ⑫) · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า "
+                   f"· ราคาปิดเต็มเวลา (รอบสุดท้าย ≤ {FA.FHA_CLOSE_MAX} นาทีก่อนเตะ · ค่ากลาง ≥ {FA.FHA_MIN_BOOKS} เจ้า): ทีมต่อ ≥ {FA.FHB_HDP:g} "
+                   f"(ฝั่งไหนก็ได้) และสูง/ต่ำ ≥ {FA.FHB_OU:g} · แทงสูงครึ่งแรกที่เรตปิด ราคาค่ากลาง · สกอร์ครึ่งแรกเติมจาก API เอง "
+                   f"· นับคู่ที่เตะตั้งแต่ {FA.FHB_FROM} · ตัดสินเมื่อครบ {FA.FHA_NEED} ไม้: กำไร > 0 และ z ≥ {FA.FHA_Z:g} (เทียบคนแทงสุ่ม)")
+        st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
+        if r_["n"]:
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+                       + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
+        if op:
+            st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
+            st.dataframe(pd.DataFrame([{"เตะ": c["ko"][5:], "คู่": c["name"], "ลีก": c["league"], "เต็มเวลา": ft(c),
+                                        "สูง/ต่ำครึ่งแรก ล่าสุด": pr(c["close"]), "ดูเมื่อ": c["at"][11:]} for c in op]),
+                         hide_index=True, use_container_width=True)
+        rows = sorted(r_["rows"], key=lambda f: f.get("ko", ""), reverse=True)
+        if rows:
+            def _res(f):
+                b = FA.bet(f)
+                if b:
+                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เต็มเวลา (ปิด)": ft(f),
+                                        "ครึ่งแรก ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
+                                        "ครึ่งแรก · กำไร": _res(f), "อยู่ใน ⑫ ด้วย": "✓" if FA.counted(f) else ""}
+                                       for f in rows[:300]]), hide_index=True, use_container_width=True)
+        sk = dict(store_.state.get("fh_auto_skip_b") or {})
+        for d, v in (fa.get("skip_b") or {}).items():
+            sk.setdefault(d, v)
+        if sk:
+            st.caption("ข้ามรายวัน: " + " · ".join(f'{d[5:]}: ' + ", ".join(f"{FA.SKIP_TH.get(k, k)} {n}" for k, n in sorted(v.items()))
+                                                    for d, v in sorted(sk.items(), reverse=True)[:7]))
+
+
 def _hh_txt(h):
     """แฮนดิแคปครึ่งแรก {"o","c"} -> 'เรต น้ำเหย้า/น้ำเยือน → ...' (เรตมุมเจ้าบ้าน)"""
     if not h or not h.get("o") or not h.get("c"):
@@ -3832,97 +3821,15 @@ def _hh_txt(h):
 
 
 def fh_tab(store_):
-    import fhalf as FH
-    s_ = FH.stats(stat_hist(store_))
-    show(SP.fhalf_top(s_, FH), key="fh_top")
+    """แท็บครึ่งแรก: ⑫ และ ⑫b อัตโนมัติจาก API (ตัวนับสูงครึ่งแรกแบบกรอกเอง ①②③ ถูกลบ 23 ธ.ค. 2026 เจ้าของสั่ง · ข้อมูลเก่ายังอยู่ในประวัติ)"""
     try:
         fh_auto_section(store_)
     except Exception as _e:  # noqa
         st.error(f"แสดง ⑫ ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
-
-    # ---- ① ราคาครึ่งแรก (ก่อนเตะ)
-    pend_ = [r for r in reversed(store_.history) if r.get("status") == "pending" and FH.qualifies(r)]
-    with st.container(border=True):
-        st.markdown("**① ใส่ราคาสูง/ต่ำครึ่งแรก** · ก่อนเตะ")
-        if not pend_:
-            st.caption("ยังไม่มีคู่รอผลที่เข้าเกณฑ์ (ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้ และเต็มเวลา ≥ 3.5)")
-        else:
-            pmap = {r["id"]: r for r in pend_}
-            pid = st.selectbox("เลือกคู่", list(pmap), key="fh_psel", label_visibility="collapsed",
-                               format_func=lambda k: (f'{pmap[k]["features"]["home"]} vs {pmap[k]["features"]["away"]} · '
-                                                      f'ต่อ {abs(pmap[k]["features"]["line_c"]):g} · สูงต่ำ {pmap[k]["features"]["ou_c"]:g}'))
-            pr = pmap[pid]
-            md = FH.fh_model(pr) or {}
-            old = pr.get("fh") or {}
-            if old.get("line"):
-                st.success(f"บันทึกแล้ว: สูงครึ่งแรก {SP._fh_line(old['line'])} · สูง {old['over']:.2f} / ต่ำ {old['under']:.2f} "
-                           f"({old.get('at', '')}) · แก้แล้วกดบันทึกอีกครั้งได้")
-            try:                                       # ราคาครึ่งแรกจาก API (apiodds · เก็บเมื่อใกล้เตะ 6 ชม. หรือหลังวิเคราะห์)
-                import apiodds as _AO
-                e_ = _AO.load(DATA_DIR)["odds"].get(pid) or {}
-                fc_ = _AO.fh_close(e_.get("last"))
-                fill_ = ss.pop(f"fh_fill_{pid}", None)
-                if fill_:
-                    for k_, v_ in fill_.items():
-                        ss[f"fh_{k_}_{pid}"] = v_
-                if fc_:
-                    a1_, a2_ = st.columns([3, 2])
-                    a1_.caption(f"📡 ราคาจาก API ({e_['last'].get('at', '')[11:]}): สูงครึ่งแรก {SP._fh_line(fc_[0])} · "
-                                f"สูง {fc_[1]:.2f} / ต่ำ {fc_[2]:.2f} · ค่ากลาง {fc_[3]} เจ้า")
-                    if a2_.button("ใช้ราคาจาก API", key=f"fh_api_{pid}", use_container_width=True):
-                        ss[f"fh_fill_{pid}"] = {"l": float(fc_[0]), "o": float(fc_[1]), "u": float(fc_[2])}
-                        st.rerun()
-                elif _ls_key():
-                    st.caption("📡 ยังไม่มีราคาครึ่งแรกจาก API (ระบบเก็บเมื่อใกล้เตะ 6 ชม. หรือหลังวิเคราะห์ · ถ้าไม่ได้ใส่เอง ระบบเติมราคาปิดให้หลังเตะ)")
-            except Exception:  # noqa
-                pass
-            k1, k2, k3 = st.columns(3)
-            fl = k1.number_input("เส้น", 0.25, 4.0, float(old.get("line") or md.get("line") or 1.25), 0.25, format="%.2f", key=f"fh_l_{pid}")
-            fo = k2.number_input("น้ำสูง", 0.3, 2.5, float(old.get("over") or 0.9), 0.01, format="%.2f", key=f"fh_o_{pid}")
-            fu = k3.number_input("น้ำต่ำ", 0.3, 2.5, float(old.get("under") or 0.9), 0.01, format="%.2f", key=f"fh_u_{pid}")
-            prob = FH.check_price(fl, fo, fu)
-            if prob:
-                st.warning(prob)
-            else:
-                mf = FH.fh_model(pr, fl)
-                if mf and mf.get("water"):
-                    edge = (1 + fo) / (1 + mf["water"]) - 1
-                    st.caption(f"เส้น {SP._fh_line(fl)} · น้ำยุติธรรมฝั่งสูงโดยประมาณ {mf['water']:.2f} → ราคาที่ใส่ได้เปรียบ {edge:+.1%} "
-                               f"· ครึ่งแรกคาด {mf['lam1']:.2f} ประตู · มีประตู {mf['p05']:.0%} (ข้อมูลประกอบ)")
-            if st.button("บันทึกราคาครึ่งแรก", type="primary", disabled=bool(prob), key=f"fh_go_{pid}", use_container_width=True):
-                try:
-                    FH.set_price(store_, pid, fl, fo, fu)
-                    st.rerun()
-                except ValueError as ex_:
-                    st.error(str(ex_))
-
-    # ---- ② สกอร์ครึ่งแรกที่ยังขาด
-    need = s_["need_ht"]
-    with st.container(border=True):
-        st.markdown(f"**② ใส่สกอร์ครึ่งแรก** · ยังขาด {len(need)} คู่")
-        if not need:
-            st.caption("ครบแล้ว · คู่ใหม่ใส่สกอร์ครึ่งแรกได้ในหน้าต่างใส่ผลจริง (แท็บบันทึกผล)")
-        else:
-            nmap = {r["id"]: r for r in reversed(need)}
-            nid = st.selectbox("เลือกคู่", list(nmap), key="fh_hsel", label_visibility="collapsed",
-                               format_func=lambda k: f'{nmap[k]["features"]["home"]} {nmap[k]["score"][0]}-{nmap[k]["score"][1]} {nmap[k]["features"]["away"]}')
-            nr = nmap[nid]
-            old_ht = (nr.get("fh") or {}).get("ht") or [0, 0]
-            j1, j2 = st.columns(2)
-            hh = j1.number_input(f"{nr['features']['home']}", 0, 30, int(old_ht[0]), key=f"fh_hh_{nid}")
-            ha = j2.number_input(f"{nr['features']['away']}", 0, 30, int(old_ht[1]), key=f"fh_ha_{nid}")
-            bad = FH.ht_problem(nr, int(hh), int(ha))
-            if bad:
-                st.warning(bad)
-            if st.button("บันทึกสกอร์ครึ่งแรก", type="primary", disabled=bool(bad), key=f"fh_hgo_{nid}", use_container_width=True):
-                try:
-                    FH.set_ht(store_, nid, int(hh), int(ha))
-                    st.rerun()
-                except ValueError as ex_:
-                    st.error(str(ex_))
-
-    fh_ls_section(store_)
-    show(SP.fhalf_bottom(s_, FH), key="fh_bottom")
+    try:
+        fh_b_section(store_)
+    except Exception as _e:  # noqa
+        st.error(f"แสดง ⑫b ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 
 with tab_fh:

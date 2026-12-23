@@ -349,6 +349,9 @@ def _sec_systems(history, state=None):
         r = FA.stats((state or {}).get("fh_auto") or [])
         out.append(f'⑫ สูงครึ่งแรกอัตโนมัติ v2 (เรตครึ่งแรกไม่ไหลลง น้ำสูงลง น้ำต่ำขึ้น + แฮนดิแคปครึ่งแรกน้ำฝั่งต่อลง ฝั่งรองขึ้น): {r["n"]}/{FA.FHA_NEED} ไม้'
                    + (f' กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "") + f" · เกณฑ์กำไร > 0 และ z ≥ {FA.FHA_Z:g}")
+        r = FA.stats((state or {}).get("fh_auto") or [], "b")
+        out.append(f'⑫b สูงครึ่งแรก (ราคาปิดเต็มเวลา ทีมต่อ ≥ 1.5 ฝั่งไหนก็ได้ และสูง/ต่ำ ≥ 3.5): {r["n"]}/{FA.FHA_NEED} ไม้'
+                   + (f' กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "") + f" · เกณฑ์กำไร > 0 และ z ≥ {FA.FHA_Z:g}")
     except Exception:  # noqa
         pass
     return out
