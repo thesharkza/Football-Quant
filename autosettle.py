@@ -16,6 +16,7 @@ from datetime import timedelta
 import football_quant_v58 as q
 
 AS_MAX = 10                       # คู่สูงสุดต่อรอบ
+AS_AF_AFTER = 110                 # นาทีหลังเตะ: เริ่มหาคู่เก่าในตาราง API-Football ด้วยชื่อ/เวลา
 AS_WIN_H = 30                     # ดูเฉพาะคู่ที่เตะไม่เกินกี่ ชม.ที่แล้ว
 STATUS = globals().get("STATUS", {})
 
@@ -55,8 +56,8 @@ def _cached_rows():
     return out
 
 
-def due(history, now, rows=None):
-    """[(rec, แถวตาราง, สกอร์ 90 นาที)] ที่บันทึกอัตโนมัติได้"""
+def due(history, now, rows=None, extra=None):
+    """[(rec, แถวตาราง, สกอร์ 90 นาที)] ที่บันทึกอัตโนมัติได้ · extra = {rid: แถว} ที่จับคู่จากตาราง API-Football ด้วยชื่อ/เวลา"""
     import livescore as LS
     import rank
     rows = rows if rows is not None else _cached_rows()
@@ -66,6 +67,8 @@ def due(history, now, rows=None):
             continue
         mid = mid_of(r)
         m = rows.get(mid) if mid else None
+        if (not m or not LS.finished(m)) and extra:
+            m = extra.get(r.get("id"))
         if not m or not LS.finished(m):
             continue
         ko = rank.kickoff(r)
@@ -110,7 +113,24 @@ def step(data_dir, now=None):
                 rows[mid_] = m_
     except Exception as e:  # noqa
         STATUS["af_err"] = f"{type(e).__name__}: {str(e)[:160]}"
-    todo = due(store.history, now, rows)
+    extra = {}                                         # คู่เก่า (รหัส iSports/ไม่มีรหัส) ที่ยังไม่มีผล -> หาในตาราง API-Football ด้วยเวลาเตะ + ชื่อทีม (24 ธ.ค. 2026)
+    try:
+        import rank
+        for r in store.history:
+            if r.get("status") != "pending":
+                continue
+            mid = mid_of(r)
+            if mid and rows.get(mid) and LS.finished(rows[mid]):
+                continue
+            ko = rank.kickoff(r)
+            if ko is None or not (timedelta(minutes=AS_AF_AFTER) <= now - ko <= timedelta(hours=AS_WIN_H)):
+                continue
+            _o, a = LS.af_auto(r)
+            if a is not None and LS.finished(a) and a.get("homeScore") is not None:
+                extra[r["id"]] = dict(a, _name=True)
+    except Exception as e:  # noqa
+        STATUS["af_err"] = f"{type(e).__name__}: {str(e)[:160]}"
+    todo = due(store.history, now, rows, extra)
     n = 0
     n_af = 0
     for r, m, sc in todo[:AS_MAX]:
@@ -125,7 +145,7 @@ def step(data_dir, now=None):
                 FH.apply_ht(rec, *LS.ht(m), sc)
             rec["auto_settle"] = now.strftime("%Y-%m-%d %H:%M")
             if m.get("_src") == "af":
-                rec["auto_settle_src"] = "api-football"
+                rec["auto_settle_src"] = "api-football-name" if m.get("_name") else "api-football"
             q.do_settle(st_, rec, int(sc[0]), int(sc[1]))
             n += 1
             n_af += m.get("_src") == "af"
