@@ -1677,6 +1677,33 @@ def ai_auto_ui():
                f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ⑪ ทายทิศราคา วันนี้ {AIA._used(d, 'dir', now)}/40 · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
                f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
                + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
+    gem_calls_view(stt)
+
+
+def gem_calls_view(stt):
+    """🧮 การเรียก Gemini จริง แยกงาน/โมเดล (24 ธ.ค. 2026 เจ้าของ: เครดิตลดเร็วผิดปกติ) · รวมลองซ้ำและหมดเวลา"""
+    import pandas as pd
+    try:
+        q.gem_mirror(stt)                                 # รวมตัวนับในหน่วยความจำกับที่เก็บไว้ใน state (ไม่บันทึกจากที่นี่)
+    except Exception:  # noqa
+        pass
+    gc = stt.get("gem_calls") or {}
+    with st.expander("🧮 การเรียก Gemini (นับทุกครั้งที่ยิงจริง รวมลองซ้ำ/หมดเวลา)"):
+        if not gc:
+            st.caption("ยังไม่มีการนับ (เริ่มนับตั้งแต่อัปเดตนี้)")
+            return
+        days = sorted({k[:10] for k in gc}, reverse=True)
+        day = st.selectbox("วัน", days, key="gem_day")
+        rows = []
+        for k, v in gc.items():
+            d, tag, model = k.split("|", 2)
+            if d == day:
+                rows.append({"งาน": tag, "โมเดล": model, "ยิง": v[0], "หมดเวลา": v[1], "ผิดพลาด": v[2]})
+        rows.sort(key=lambda r: -r["ยิง"])
+        tot = sum(r["ยิง"] for r in rows)
+        st.caption(f"รวม {tot} ครั้ง · หมดเวลา {sum(r['หมดเวลา'] for r in rows)} · ผิดพลาด {sum(r['ผิดพลาด'] for r in rows)} "
+                   "· คำขอที่หมดเวลา Google ยังคิดเงิน · งานค้นเว็บ (⑩ ⑪ 🏷️ 🤖 ⚡) คิดค่าค้นหาเพิ่มต่อครั้ง")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
 
 def api_value_section(r_vl, book="Sbobet", tag="⑨"):

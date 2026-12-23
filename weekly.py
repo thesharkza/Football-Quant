@@ -756,7 +756,8 @@ def _ask(model, key, prompt, think=None):
     if think is not None:
         cfg["thinkingConfig"] = {"thinkingBudget": think}
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": key},
-                        {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, tries=2)
+                        {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, tries=2,
+                        retry_timeout=False)          # หมดเวลา = คิดเงินแล้ว ไม่ยิงซ้ำ (24 ธ.ค. 2026)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(pt.get("text", "") for pt in (cand.get("content") or {}).get("parts", []) if not pt.get("thought")).strip()
     if text:
@@ -801,7 +802,8 @@ def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
     txt, ai, model = None, False, None
     n = sum(s["total"]["bets"] for s in f["systems"].values())
     if n and not force_plain and (opts or {}).get("api_key"):
-        txt, model, _ = ai_text(f, opts)
+        with q.gem_tag("🗓️ ทบทวนรายสัปดาห์"):
+            txt, model, _ = ai_text(f, opts)
         ai = bool(txt)
     return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": _cap(txt, WK_TEXT_MAX) or "", "plain": plain(f)[:WK_TEXT_MAX],
             "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n, "sys": list(f["systems"])}
@@ -825,7 +827,8 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
     if n and not force_plain and (opts or {}).get("api_key"):
         step("ai", f"ส่งข้อมูล {n} ไม้ ({len(json.dumps(f, ensure_ascii=False)) // 1000} พันตัวอักษร) ให้ AI กำลังวิเคราะห์")
         try:
-            txt, model, part_err = ai_text(f, opts, step)
+            with q.gem_tag("🔬 วิเคราะห์ตามสั่ง"):
+                txt, model, part_err = ai_text(f, opts, step)
             if not txt:
                 err = "Gemini ตอบกลับว่าง"
             elif part_err:

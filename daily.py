@@ -215,7 +215,8 @@ def plain(f):
 def gemini_text(f, opts):
     """Gemini ผิดพลาด -> RuntimeError (q._post_json ใช้ sys.exit ซึ่ง except Exception จับไม่ได้ และเคยทำให้เธรด aiauto หยุด)"""
     try:
-        return _gemini_text(f, opts)
+        with q.gem_tag("📰 สรุปรายวัน"):
+            return _gemini_text(f, opts)
     except SystemExit as e:
         raise RuntimeError(str(e) or "Gemini ผิดพลาด") from None
 
@@ -225,7 +226,7 @@ def _gemini_text(f, opts):
     model = opts.get("model_ai") or A.MODEL_AI
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
                         {"contents": [{"role": "user", "parts": [{"text": PROMPT.format(day=f["day"], data=json.dumps(f, ensure_ascii=False))}]}],
-                         "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.2}}, tries=2)
+                         "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.2}}, tries=2, retry_timeout=False)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(pt.get("text", "") for pt in (cand.get("content") or {}).get("parts", []) if not pt.get("thought")).strip()
     return text[:DS_TEXT_MAX] if text else None

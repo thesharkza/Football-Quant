@@ -460,7 +460,8 @@ def research(m, opts):
     import football_quant_v58 as q
     err = None
     try:
-        r, srcs, qs = q.research_context(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
+        with q.gem_tag("⚡ วิเคราะห์อัตโนมัติ: บริบท"):
+            r, srcs, qs = q.research_context(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
         q.apply_research(m, r, srcs, qs)
     except SystemExit as e:
         err = str(e.code)
@@ -468,7 +469,8 @@ def research(m, opts):
         err = f"{type(e).__name__}: {str(e)[:150]}"
     if opts.get("team_news"):
         try:
-            r2, srcs2, qs2 = q.research_team_news(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
+            with q.gem_tag("⚡ วิเคราะห์อัตโนมัติ: ข่าวทีม"):
+                r2, srcs2, qs2 = q.research_team_news(m.get("home"), m.get("away"), m.get("league"), opts["model_ctx"], opts["api_key"])
             q.apply_team_news(m, r2, srcs2, qs2)
         except SystemExit as e:
             m["team_news"] = {"error": str(e.code)}
