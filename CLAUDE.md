@@ -85,6 +85,15 @@ The owner said the บันทึกผล tab got very slow and the match wind
 - Below the score form, a `segmented_control` ("ดูเพิ่ม", `_dlg_sections`) shows one extra section at a time and computes only that one: 📈 ราคาปิด (CLV panels, ✅/⏳ in the label), 🧭 CLV อัตโนมัติ, 🤖 AI, 📄 รายงานตอนวิเคราะห์ (`_dlg_report`, built on demand), 🗑️ ลบ. Nothing is shown by default.
 - Measured on real data: opening a match 4.6 s → 0.5 s, reruns inside the window 1.2 s → 0.5 s.
 
+## Automatic settling (autosettle.py, 23 Dec 2026)
+
+The owner asked: once a match ends, enter the score and settle it automatically.
+- `autosettle.step` runs in the `apiodds` loop right after `LS.prefetch` (every `PF_GAP` 300 s; `AO_VER` 37). It reads only the cached iSports schedule (`livescore._CACHE`, filled by `prefetch` 110 min – 6 h after kickoff), so it makes no extra API calls.
+- Only safe records are settled: pending, with a known API match id (`rec["api_auto"]["mid"]` or `rec["ls"]["mid"]`; no name matching), kicked off ≤ `AS_WIN_H` 30 h ago, the match is finished (status −1), and the 90-minute score is clear (`score90`: if `extraExplain` carries a 90-minute score that differs from the main score, skip). At most `AS_MAX` 10 per round. Anything else stays for the settle dialog.
+- It does what the dialog's save button does: `LS.link`, the half-time score via `fhalf.apply_ht` (when available and consistent), paper flag = `params["risk_paper_default"]` unless already set, then `q.do_settle` (learning, save, sheet push). The record gets `rec["auto_settle"]` (time).
+- Switch `state["auto_settle"]` (default on), toggle "🤖 บันทึกผลอัตโนมัติเมื่อเกมจบ" at the top of the บันทึกผล tab with the last run / error.
+- Stale page saves: `Store._keep_new` copies `SETTLE_KEYS` from disk when the disk record is auto-settled and this Store still has it pending; the learning state keys (`weights`, `shadow_weights`, `learned_rules`, `lifecycle`, `meta`, `guard_rules`, `rule_stats`) are now in `BG_STATE_KEYS`, so a page that didn't change them keeps the disk value.
+
 ## Login stays on (21 Dec 2026)
 
 The owner asked to stay logged in until they log out or get disconnected, so an open page keeps the app running while data is collected. `app.IDLE_SEC` is `None` by default (no idle logout); `q.session_touch`/`session_alive` treat `None` as no expiry, and password tokens are pruned only after `q.SESSION_PRUNE` 30 days unused. A `keep_alive` fragment (every 60 s) replaces `idle_guard` so an open tab stays connected. Setting Secrets `IDLE_LOGOUT_MINUTES` brings the idle logout back (`SESSION_MINUTES` is no longer read). Password tokens live in server memory, so a server restart still logs out.

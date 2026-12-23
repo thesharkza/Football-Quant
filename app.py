@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "shadow", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "shadow", "telebot", "autosettle", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -3312,6 +3312,23 @@ with tab2:
         pend = {r["id"]: r for r in pend_list}
         if ss.get("settle_sel") not in pend:
             ss["settle_sel"] = pend_list[0]["id"] if pend_list else None
+        try:                                               # บันทึกผลอัตโนมัติ (autosettle · 23 ธ.ค. 2026 เจ้าของสั่ง)
+            import autosettle as _ASET
+            _as_on = _ASET.on(store.state)
+            _as_new = st.toggle("🤖 บันทึกผลอัตโนมัติเมื่อเกมจบ", value=_as_on, key="auto_settle_t",
+                                help="คู่ที่รู้รหัสคู่ใน API (คู่ที่วิเคราะห์จาก API) และจบแล้ว ระบบใส่สกอร์ + ครึ่งแรกแล้วบันทึกให้เอง "
+                                     "ราว 2–3 ชม. หลังเตะ · ต่อเวลา/จุดโทษที่สกอร์ 90 นาทีไม่ชัด หรือคู่ที่ไม่รู้รหัส ต้องบันทึกเอง")
+            if _as_new != _as_on:
+                store.state["auto_settle"] = _as_new
+                store.save()
+                st.rerun()
+            _as_s = _ASET.STATUS
+            if _as_on:
+                st.caption("ระบบเบื้องหลังบันทึกผลคู่ที่จบแล้วให้เอง (คู่ที่วิเคราะห์จาก API) · คู่อื่นแตะการ์ดเพื่อบันทึกเอง"
+                           + (f" · ล่าสุด {_as_s['last']}" if _as_s.get("last") else "")
+                           + (f" · ⚠️ {_as_s['err']}" if _as_s.get("err") else ""))
+        except Exception:  # noqa
+            pass
         st.caption("แตะที่การ์ดเพื่อเปิดหน้าต่างของคู่นั้น: ใส่สกอร์ · ราคาปิดก่อนเตะ (CLV) · ลบรายการ · รายงานตอนวิเคราะห์")
         cards_html = SP.pending_cards(pend_list, ss["settle_sel"])
         try:                                               # การ์ดแตะได้ (คอมโพเนนต์) -> ไม่ต้องมีส่วนรายละเอียดใต้การ์ด ทุกอย่างอยู่ในหน้าต่าง
