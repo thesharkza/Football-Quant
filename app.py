@@ -909,8 +909,10 @@ def quota_line():
                          for x in ks) if len(ks) > 1 else f"{LS.calls_today()}/{LS.day_limit()}")
         st.caption(f"เรียก API วันนี้ {kt} ครั้ง"
                    + (" (" + " · ".join(f"{k} {n}" for k, n in sorted(by.items(), key=lambda x: -x[1])) + ")" if by else "")
-                   + f" · งานเบื้องหลังหยุดที่ {LS.cap(AO.BG_BUDGET)}"
-                   + (f" · ใช้ถึง {LS.cap(LS.SWITCH_AT)} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)"))
+                   + (" · ไม่จำกัดเพดานของแอป: ใช้จน API แจ้งว่าหมด" + (" แล้วสลับไป key ถัดไปเอง" if len(ks) > 1 else "")
+                      if getattr(LS, "NO_LIMIT", False) else
+                      f" · งานเบื้องหลังหยุดที่ {LS.cap(AO.BG_BUDGET)}"
+                      + (f" · ใช้ถึง {LS.cap(LS.SWITCH_AT)} หรือ API แจ้งว่าหมด -> สลับไป key ถัดไปเอง" if len(ks) > 1 else " (เหลือให้ปุ่มกดเอง)")))
         if LS.boost_on() and LS.day_limit() > LS.DAY_LIMIT:
             st.caption(f"🚀 โควตาพิเศษ key หลัก {LS.BOOST_LIMIT:,} ครั้ง/วัน ถึง {LS.BOOST_UNTIL} · เพดานทุกงานขยายตามสัดส่วน · "
                        f"เว้นระยะ {LS.gap()} วินาที · คลังย้อนหลังเก็บได้ {HI_limits()[0]} ครั้ง/วัน")
@@ -920,7 +922,7 @@ def quota_line():
                       if ac_.get("at") else "ยังไม่มี")
                    + f" · สำรองทุก ≥ {AO.AC_GAP} นาที · หลังรีบูตเติมกลับเองถ้าไม่เก่ากว่า {AO.AC_MAX_AGE} นาที")
         if getattr(LS, "quota_out", lambda: None)():
-            st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ชั่วโมงละครั้ง")
+            st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ทุก {LS.LS_OUT_WAIT // 60} นาที")
     except Exception:  # noqa
         pass
 
