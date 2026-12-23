@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 37                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 38                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -635,7 +635,7 @@ def open_snapshot(db, now):
             "value365": {k: _strip(f) for k, f in (v3.get("flags") or {}).items() if f.get("ko", "") > t and VL.counted(f)},
             "value365_day": {d: n for d, n in (v3.get("day") or {}).items() if d[:10] >= t[:10]},
             "trend": {k: _strip(f) for k, f in (((db.get("trend") or {}).get("flags")) or {}).items() if f.get("ko", "") > t and TR.counted(f)},
-            "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t}}
+            "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if (c.get("ok") or c.get("okb")) and c.get("ko", "") > t}}
 
 
 def restore_open(state, db, now):

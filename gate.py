@@ -203,6 +203,12 @@ def table(history, state):
                      "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
                      "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+        r = FA.stats(state.get("fh_auto") or [], "b")           # ⑫b ต่อ 1.5 + สูง 3.5 (23 ธ.ค. 2026)
+        v = r["verdict"]
+        rows.append({"name": "⑫b สูงครึ่งแรก ต่อ 1.5 + สูง 3.5 (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
+                     "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
+                     "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
+                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
     except Exception:  # noqa
         pass
     for nm, need, r in api:

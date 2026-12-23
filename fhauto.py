@@ -18,7 +18,14 @@
   3) แฮนดิแคปครึ่งแรก (ชุดราคาเดียวกัน "hdph" ≥ FHA_MIN_BOOKS เจ้าทั้งเปิดและปิด): น้ำฝั่งต่อตอนปิด < ตอนเปิด
      และ น้ำฝั่งรองตอนปิด > ตอนเปิด (เทียบตรง ๆ · เทียบน้ำทีมเดิมแม้เรตเปลี่ยน) · ไม่เข้า = ข้าม (hcp)
      ฝั่งต่อ = ทีมที่ต่อตอนเปิด (เรตมุมเจ้าบ้าน < 0 = เจ้าบ้าน) · เปิด 0 -> ดูเรตปิด · ปิดก็ 0 / ไม่มีข้อมูล / เจ้าไม่พอ = ข้าม (hcpnone)
-· ทุกคู่เก็บแฮนดิแคปครึ่งแรก (hh) และเต็มเวลา (hf) เปิด/ปิด ไว้ดูประกอบ"""
+· ทุกคู่เก็บแฮนดิแคปครึ่งแรก (hh) และเต็มเวลา (hf) เปิด/ปิด ไว้ดูประกอบ
+
+โหมด b "ต่อ 1.5 + สูง 3.5" (⑫b · 23 ธ.ค. 2026 เจ้าของสั่ง: แยกอีกโหมด ไม่ยุ่งกับเงื่อนไขเดิม · เขียนก่อนนับ ห้ามขยับ):
+  · จักรวาลและราคาปิดเหมือนเดิม (ราคาสูง/ต่ำครึ่งแรก ≥ FHA_MIN_BOOKS เจ้าทั้งเปิดและปิด · รอบสุดท้าย ≤ FHA_CLOSE_MAX นาทีก่อนเตะ)
+  · เงื่อนไข (ไม่ใช้เงื่อนไขเรต/น้ำของ v2 เลย): ราคาปิดเต็มเวลา (ค่ากลางที่เรตส่วนใหญ่ ≥ FHA_MIN_BOOKS เจ้า)
+    แฮนดิแคป ทีมต่อ ≥ FHB_HDP 1.5 (ฝั่งไหนก็ได้) และ สูง/ต่ำ ≥ FHB_OU 3.5 · ไม่เข้า = ข้าม (big) · ข้อมูลเต็มเวลาไม่พอ = ข้าม (bignone)
+  · แทง/ราคา/ผล/เกณฑ์ผ่าน เหมือน ⑫ (สูงครึ่งแรกที่เรตปิด น้ำค่ากลาง · ครบ 150 ไม้ กำไร > 0 z ≥ 2)
+  · นับคู่ที่เตะตั้งแต่ FHB_FROM · ไม้เดียวกับ v2 ได้ (ไม้หนึ่งคู่ ติด mb = True) · ข้ามรายวันแยกใน skip_b / state["fh_auto_skip_b"]"""
 from datetime import datetime, timedelta
 
 FHA_RV = 2
@@ -29,9 +36,12 @@ FHA_WATCH = 180              # นาทีก่อนเตะ: เริ่�
 FHA_CLOSE_MAX = 15           # นาที: รอบสุดท้ายก่อนเตะต้องใกล้เตะพอถึงเป็นราคาปิด
 FHA_CLOSE_FETCH = 12         # นาทีก่อนเตะ: คู่ที่ตอนนี้เข้าเงื่อนไขแต่ยังไม่มีรอบในช่วงปิด -> apiodds ดึงเพิ่ม 1 ครั้ง
 FHA_NEED, FHA_Z = 150, 2.0
+FHB_FROM = "2026-12-24 00:00"      # ⑫b โหมดต่อ 1.5 + สูง 3.5 (เวลาเตะ · ไทย)
+FHB_HDP, FHB_OU = 1.5, 3.5
 FHA_KEEP_DAYS = 60
 SKIP_TH = {"few": "เจ้าไม่ถึง 4", "down": "เรตไหลลง", "water": "น้ำไม่เข้า", "noclose": "ไม่มีราคาปิด",
-           "hcp": "น้ำแฮนดิแคปครึ่งแรกไม่เข้า", "hcpnone": "ไม่มีแฮนดิแคปครึ่งแรก/ไม่มีฝั่งต่อ"}
+           "hcp": "น้ำแฮนดิแคปครึ่งแรกไม่เข้า", "hcpnone": "ไม่มีแฮนดิแคปครึ่งแรก/ไม่มีฝั่งต่อ",
+           "big": "ต่อไม่ถึง 1.5 หรือสูงไม่ถึง 3.5", "bignone": "ไม่มีราคาเต็มเวลา/เจ้าไม่พอ"}
 
 
 def _t(now):
@@ -81,6 +91,14 @@ def hcp_ok(h):
     return c[g] < o[g] and c[u] > o[u]
 
 
+def big_ok(hf, fo):
+    """⑫b: ราคาเต็มเวลาตอนนี้ (ปิด) แฮนดิแคป {"o","c"} + สูง/ต่ำ {"o","c"} -> True / False · ข้อมูลไม่พอ -> None"""
+    h, o = (hf or {}).get("c"), (fo or {}).get("c")
+    if not h or not o or h[3] < FHA_MIN_BOOKS or o[3] < FHA_MIN_BOOKS:
+        return None
+    return abs(h[0]) >= FHB_HDP - 1e-9 and o[0] >= FHB_OU - 1e-9
+
+
 def update(fa, snaps, sched, now):
     """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fa (dict ใน api_odds.json) {"cand", "flags", "skip"}"""
     import livescore as LS
@@ -98,13 +116,18 @@ def update(fa, snaps, sched, now):
         if not rows:
             continue
         ok, why, op, cl, best = judge(rows)
-        hh = _hcp(s.get("hdph"))
+        hh, hf, fo = _hcp(s.get("hdph")), _hcp(s.get("hdp")), _hcp(s.get("ou"))
+        if why == "few":                                # ⑫b ใช้จักรวาลเดียวกัน (ราคาสูง/ต่ำครึ่งแรกเจ้าพอ)
+            okb, whyb = False, "few"
+        else:
+            b = big_ok(hf, fo)
+            okb, whyb = b is True, ("" if b else ("bignone" if b is None else "big"))
         if ok:                                          # v2: + น้ำแฮนดิแคปครึ่งแรก ฝั่งต่อลด ฝั่งรองขึ้น
             h = hcp_ok(hh)
             if h is not True:
                 ok, why = False, ("hcpnone" if h is None else "hcp")
         cand[mid] = {"mid": mid, "ko": _t(ko), "at": t, "ok": ok, "why": why, "open": op, "close": cl, "best": best,
-                     "hh": hh, "hf": _hcp(s.get("hdp")),
+                     "hh": hh, "hf": hf, "fo": fo, "okb": okb, "whyb": whyb,
                      "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                      "league": m.get("leagueShortName") or m.get("leagueName") or ""}
     finalize(fa, now)
@@ -120,26 +143,39 @@ def finalize(fa, now):
         c = cand.pop(mid)
         near = (_parse(c["ko"]) - _parse(c["at"])).total_seconds() / 60 <= FHA_CLOSE_MAX
         why = c["why"] if near else "noclose"
-        if c["ko"] < FHA_FROM:
-            continue
-        if near and c["ok"]:
-            op, cl = c["open"], c["close"]
-            flags[mid] = {"rv": FHA_RV, "mid": mid, "ko": c["ko"], "at": c["at"], "name": c["name"], "league": c["league"],
-                          "open": op, "line": cl[0], "w": cl[1], "wu": cl[2], "n": cl[3], "best": c.get("best"),
-                          "kind": "ou", "side": "a", "half": True, "hh": c.get("hh"), "hf": c.get("hf")}
-        else:
+        in_a, in_b = c["ko"] >= FHA_FROM, c["ko"] >= FHB_FROM
+        ok_a = in_a and near and c["ok"]
+        ok_b = in_b and near and bool(c.get("okb"))
+        if in_a and not ok_a:
             d = skip.setdefault(c["ko"][:10], {})
             d[why] = d.get(why, 0) + 1
+        if in_b and not ok_b:                           # ⑫b ข้ามรายวันแยก
+            wb = (c.get("whyb") or "big") if near else "noclose"
+            d = fa.setdefault("skip_b", {}).setdefault(c["ko"][:10], {})
+            d[wb] = d.get(wb, 0) + 1
+        if ok_a or ok_b:
+            op, cl = c["open"], c["close"]
+            flags[mid] = {"mid": mid, "ko": c["ko"], "at": c["at"], "name": c["name"], "league": c["league"],
+                          "open": op, "line": cl[0], "w": cl[1], "wu": cl[2], "n": cl[3], "best": c.get("best"),
+                          "kind": "ou", "side": "a", "half": True, "hh": c.get("hh"), "hf": c.get("hf"), "fo": c.get("fo")}
+            if ok_a:
+                flags[mid]["rv"] = FHA_RV
+            if ok_b:
+                flags[mid]["mb"] = True
     lim = _t(now - timedelta(days=2))
     for k in [k for k, f in flags.items() if f.get("ko", "") < lim]:
         flags.pop(k, None)
     lim_d = (now - timedelta(days=FHA_KEEP_DAYS)).strftime("%Y-%m-%d")
-    for d in [d for d in skip if d < lim_d]:
-        skip.pop(d, None)
+    for sk_ in (skip, fa.get("skip_b") or {}):
+        for d in [d for d in sk_ if d < lim_d]:
+            sk_.pop(d, None)
 
 
 def counted(f, rv=None):
+    """rv = 1/2 (กฎ v1/v2) · "b" = ⑫b ต่อ 1.5 + สูง 3.5"""
     rv = rv or FHA_RV
+    if rv == "b":
+        return bool(f.get("mb")) and f.get("ko", "") >= FHB_FROM
     return f.get("rv") == rv and f.get("ko", "") >= FHA_FROM_RV[rv]
 
 
@@ -148,7 +184,9 @@ def watch_kos(fa, now):
     t = _t(now)
     out = set()
     for c in (fa.get("cand") or {}).values():
-        if not c.get("ok") or c.get("ko", "") <= t or c["ko"] < FHA_FROM:
+        a_ = c.get("ok") and c.get("ko", "") >= FHA_FROM
+        b_ = c.get("okb") and c.get("ko", "") >= FHB_FROM
+        if not (a_ or b_) or c.get("ko", "") <= t:
             continue
         if (_parse(c["ko"]) - _parse(c["at"])).total_seconds() / 60 <= FHA_CLOSE_MAX:
             continue
@@ -156,7 +194,7 @@ def watch_kos(fa, now):
     return sorted(out)
 
 
-KEEP_KEYS = ("rv", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft", "hh", "hf")
+KEEP_KEYS = ("rv", "mb", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft", "hh", "hf", "fo")
 
 
 def keep(state, fa, now=None):
@@ -165,7 +203,7 @@ def keep(state, fa, now=None):
     have = {x.get("mid"): x for x in kept}
     new = False
     for f in (fa.get("flags") or {}).values():
-        if not any(counted(f, rv) for rv in FHA_FROM_RV):   # v1 ที่ยังรอผลก็อัปเดตต่อ (ดูเทียบ)
+        if not any(counted(f, rv) for rv in list(FHA_FROM_RV) + ["b"]):   # v1 ที่ยังรอผลก็อัปเดตต่อ (ดูเทียบ) · ⑫b
             continue
         if f["mid"] not in have:
             x = {k: f.get(k) for k in KEEP_KEYS if f.get(k) is not None}
@@ -183,9 +221,15 @@ def keep(state, fa, now=None):
         if d < today and sk.get(d) != v:
             sk[d] = dict(v)
             new = True
+    skb = state.setdefault("fh_auto_skip_b", {})          # ⑫b
+    for d, v in (fa.get("skip_b") or {}).items():
+        if d < today and skb.get(d) != v:
+            skb[d] = dict(v)
+            new = True
     lim_d = ((now or datetime.now()) - timedelta(days=FHA_KEEP_DAYS)).strftime("%Y-%m-%d")
-    for d in [d for d in sk if d < lim_d]:
-        sk.pop(d, None)
+    for sk_ in (sk, skb):
+        for d in [d for d in sk_ if d < lim_d]:
+            sk_.pop(d, None)
     return new
 
 
@@ -223,10 +267,11 @@ def stats(done, rv=None):
             "void": sum(1 for f in done if f.get("res") in ("void", "none"))}
 
 
-def open_rows(fa, now):
-    """คู่ที่ยังไม่เตะและรอบล่าสุดเข้าเงื่อนไข (ยังไม่ใช่ไม้จนกว่าราคาปิดจะยืนยัน)"""
+def open_rows(fa, now, mode=None):
+    """คู่ที่ยังไม่เตะและรอบล่าสุดเข้าเงื่อนไข (ยังไม่ใช่ไม้จนกว่าราคาปิดจะยืนยัน) · mode "b" = ⑫b"""
     t = _t(now)
-    return sorted([c for c in (fa.get("cand") or {}).values() if c.get("ok") and c.get("ko", "") > t], key=lambda c: c["ko"])
+    k = "okb" if mode == "b" else "ok"
+    return sorted([c for c in (fa.get("cand") or {}).values() if c.get(k) and c.get("ko", "") > t], key=lambda c: c["ko"])
 
 
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)
