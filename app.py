@@ -1030,7 +1030,7 @@ def afodds_line():
     st.caption(f"💱 แหล่งราคาระบบ ④–⑬ + ราคาปิด: **API-Football** · นับใหม่ตั้งแต่ {AO.PX_FROM} (เกณฑ์เดิม · ไม่รวมกับยุค iSports) "
                f"· เรียกวันนี้ {AFO.used(db, now):,}/{AFO.AFS_FIX_DAY:,} ครั้ง (สแกนทุกคู่หยุดที่ {AFO.AFS_DAY:,})"
                + f" · ตารางแข่ง API-Football {sum(len(v) for v in (db.get('afsx') or {}).values())} คู่"
-               + (f" · สแกนล่าสุด {s['scan_at'][11:]} ได้ราคา {s.get('scan_n', 0)} คู่ ({s.get('scan_calls', 0)} หน้า · ในนี้ {s.get('unmapped', 0)} คู่ไม่อยู่ในตาราง iSports ใช้รหัส af)" if s.get("scan_at") else " · ยังไม่ได้สแกน")
+               + (f" · สแกนล่าสุด {s['scan_at'][11:]} ได้ราคา {s.get('scan_n', 0)} คู่ที่เตะภายใน {AFO.AFS_AHEAD} ชม. ({s.get('scan_calls', 0)} หน้า)" if s.get("scan_at") else " · ยังไม่ได้สแกน")
                + (f" · ดึงเฉพาะคู่ล่าสุด {s['fix_at'][11:]} ({s.get('fix_n', 0)}/{s.get('fix_calls', 0)})" if s.get("fix_at") else "")
                + ("" if nk else " · ⚠️ ยังไม่มี APIFOOTBALL_KEY (เปิดแอปหนึ่งครั้ง)")
                + (f" · ⚠️ {s['err']}" if s.get("err") else "")
