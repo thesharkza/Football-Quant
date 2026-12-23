@@ -3,7 +3,7 @@
 · ทุกวันจันทร์หลัง WK_HOUR (เวลาไทย) เธรด aiauto สรุป "สัปดาห์ที่แล้ว" (จันทร์-อาทิตย์ ตามเวลาเตะ) ครั้งเดียว
 · ไม้ = ไม้ที่นับของกฎรุ่นปัจจุบันที่เตะแล้ว: ④ state["api_scan"] · ⑦ state["api_flow"] · ⑬ state["api_trend"] · ⑫ state["fh_auto"]
 · ตัวเลขทั้งหมดคำนวณในแอป (facts: ผลรวม + แยกตามกฎ/ตลาด/ขนาดน้ำ/ทิศราคาปิด/CLV×ผล/ลีก + รายการไม้)
-  Gemini (โมเดล model_ai ที่บันทึกไว้ ไม่ค้นเว็บ) อ่านแล้วแยก "ฝีมือ" (CLV) ออกจาก "ดวง" (ผลสกอร์) และหารูปแบบ
+  Gemini (โมเดล model_sum = MODEL_SUM ไม่ค้นเว็บ) อ่านแล้วแยก "ฝีมือ" (CLV) ออกจาก "ดวง" (ผลสกอร์) และหารูปแบบ
 · ข้อเสนอของ AI เป็นสมมติฐานเท่านั้น: ห้ามเปลี่ยนกฎ/เกณฑ์ของระบบที่ลงทะเบียนไว้ (ต้องเจ้าของสั่ง + ตั้งเกณฑ์ใหม่ก่อนนับ)
 · ไฟล์ weekly_sum.json -> state["weekly_sum"] (WK_KEEP สัปดาห์ · ซิงก์ชีต + แท็บ "สรุปรายสัปดาห์") · restore หลังรีบูต
 · ส่งเข้า Telegram ด้วยถ้าตั้งค่าบอทไว้ (telebot) · ดูอย่างเดียว ไม่เปลี่ยนไม้หรือการนับใด ๆ
@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 import football_quant_v58 as q
 
 WK_FILE = "weekly_sum.json"
+MODEL_SUM = "gemini-4-neon"       # เฉพาะวิเคราะห์สรุปผล (🗓️ รายสัปดาห์ + 🔬 ตามสั่ง) · 23 ธ.ค. 2026 เจ้าของกำหนด · ปรับได้ที่ตั้งค่าขั้นสูง
 WK_HOUR = 9                       # วันจันทร์หลังเวลานี้ (เวลาไทย) สรุปสัปดาห์ที่แล้ว
 WK_KEEP = 12                      # สัปดาห์ที่เก็บใน state/ชีต
 WK_TRIES = 2                      # Gemini ล้มกี่ครั้งแล้วใช้สรุปแบบตาราง
@@ -410,8 +411,7 @@ def gemini_text(f, opts):
 
 
 def _gemini_text(f, opts):
-    import askai as A
-    model = opts.get("model_ai") or A.MODEL_AI
+    model = opts.get("model_sum") or MODEL_SUM
     data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
                         {"contents": [{"role": "user", "parts": [{"text": _prompt(f)}]}],
                          "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.2}}, tries=2)

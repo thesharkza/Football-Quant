@@ -420,7 +420,8 @@ elif _pw:
 
 
 # ---------------------------------------------------------------- ตัวประมวลผลหลัก
-MODEL_KEYS = ("opt_model", "opt_model_ctx", "opt_model_clv", "opt_model_ai")
+MODEL_KEYS = ("opt_model", "opt_model_ctx", "opt_model_clv", "opt_model_ai", "opt_model_sum")
+OLD_AI_NEON = "gemini-4-neon"   # 23 ธ.ค. 2026: ช่อง 🤖 กลับไปใช้รุ่นเดิม · neon ย้ายไปช่องวิเคราะห์สรุปผล
 
 
 def _model_saved(k, default):
@@ -447,7 +448,36 @@ def _model_save(k):
 
 
 MODEL_DEF = {"opt_model": lambda: q.MODEL_IMAGES, "opt_model_ctx": lambda: q.MODEL_CONTEXT,
-             "opt_model_clv": lambda: q.MODEL_CLV, "opt_model_ai": lambda: _askai_model()}
+             "opt_model_clv": lambda: q.MODEL_CLV, "opt_model_ai": lambda: _askai_model(), "opt_model_sum": lambda: _sum_model()}
+
+
+def _sum_model():
+    try:
+        import weekly as _W
+        return _W.MODEL_SUM
+    except Exception:  # noqa
+        return "gemini-4-neon"
+
+
+def _model_migrate():
+    """ครั้งเดียวต่อเซสชัน: ช่อง 🤖 ที่ยังค้าง gemini-4-neon (จากก่อน 23 ธ.ค.) -> ค่าเริ่มต้นใหม่ ไม่ให้ _model_sync บันทึก neon กลับ"""
+    if ss.get("_mig_ai_v2"):
+        return
+    ss["_mig_ai_v2"] = True
+    try:
+        if (ss.get("opt_model_ai") or "").strip() == OLD_AI_NEON:
+            ss["opt_model_ai"] = _askai_model()
+    except Exception:  # noqa
+        pass
+    try:
+        stt = page_store().state
+        m = dict(stt.get("models") or {})
+        if m.get("opt_model_ai") == OLD_AI_NEON:
+            m.pop("opt_model_ai")
+            stt["models"] = m
+            page_store().save()
+    except Exception:  # noqa
+        pass
 
 
 def _model_sync():
@@ -475,11 +505,13 @@ def _model(k, default):
 
 
 def get_opts():
+    _model_migrate()
     ctx = {k: bool(ss.get("opt_" + k)) for k, _ in CTX_LABELS}
     return {"model": _model("opt_model", q.MODEL_IMAGES),
             "model_ctx": _model("opt_model_ctx", q.MODEL_CONTEXT),
             "model_clv": _model("opt_model_clv", q.MODEL_CLV),
             "model_ai": _model("opt_model_ai", _askai_model()),
+            "model_sum": _model("opt_model_sum", _sum_model()),
             "api_key": q.get_api_key(secret) or (ss.get("opt_key") or "").strip() or None,
             "ctx": ctx, "league_size": int(ss.get("opt_league_size") or 0),
             "desp": ss.get("opt_desp") or "ไม่มี",
@@ -2198,7 +2230,7 @@ def ai_report_view(store_):
     from datetime import date, timedelta
     import telebot as TB
     import weekly as WK
-    model = get_opts()["model_ai"]
+    model = get_opts()["model_sum"]
     st.caption(f"เลือกระบบกี่อันก็ได้ + ช่วงวันเตะ → แอปดึงไม้ทั้งหมดของระบบเหล่านั้น คำนวณตัวเลข (ผลรวม แยกกลุ่ม สถานะการทดสอบ รายการไม้) "
                f"แล้วให้ {model} วิเคราะห์ฝีมือ (CLV) vs ดวง และหาสาเหตุแพ้ชนะ · ข้อเสนอเป็นสมมติฐานเท่านั้น ไม่เปลี่ยนกฎหรือเกณฑ์")
     rs = store_.state.get("ai_reports") or []
@@ -2293,7 +2325,7 @@ def weekly_view(store_):
     from datetime import timedelta
     import weekly as WK
     ws = store_.state.get("weekly_sum") or {}
-    model = get_opts()["model_ai"]
+    model = get_opts()["model_sum"]
     st.caption(f"ทำให้เองทุกวันจันทร์หลัง {WK.WK_HOUR:02d}:00 (สัปดาห์ที่แล้ว จันทร์-อาทิตย์ ตามเวลาเตะ) · โมเดล {model} ไม่ค้นเว็บ "
                "· อ่านไม้ที่นับของระบบที่เลือก แยกฝีมือ (CLV) ออกจากดวง (ผลสกอร์) และหารูปแบบแพ้ชนะ · ส่งเข้า Telegram ด้วยถ้าตั้งบอทไว้ "
                "· ข้อเสนอเป็นสมมติฐานเท่านั้น ไม่เปลี่ยนกฎหรือเกณฑ์ของระบบใด")
@@ -2615,8 +2647,12 @@ with tab1:
                            on_change=_model_save, args=("opt_model_ctx",))
             mc3.text_input("โมเดลอ่านราคาปิด (CLV)", value=_model_saved("opt_model_clv", q.MODEL_CLV), key="opt_model_clv",
                            on_change=_model_save, args=("opt_model_clv",))
-            st.text_input("โมเดล AI วิเคราะห์ (🤖 ในคู่ที่บทสรุปบอกแทง)", value=_model_saved("opt_model_ai", _askai_model()), key="opt_model_ai",
-                          on_change=_model_save, args=("opt_model_ai",))
+            _model_migrate()
+            ma1, ma2 = st.columns(2)
+            ma1.text_input("โมเดล AI งานทั่วไป (🤖 ปุ่ม/อัตโนมัติ · ⑩ ⑪ 🏷️ 📰 🔗)", value=_model_saved("opt_model_ai", _askai_model()), key="opt_model_ai",
+                           on_change=_model_save, args=("opt_model_ai",))
+            ma2.text_input("โมเดลวิเคราะห์สรุปผล (🔬 ตามสั่ง · 🗓️ รายสัปดาห์)", value=_model_saved("opt_model_sum", _sum_model()), key="opt_model_sum",
+                           on_change=_model_save, args=("opt_model_sum",))
             _model_sync()
             ai_auto_ui()
             if not q.get_api_key(secret):
