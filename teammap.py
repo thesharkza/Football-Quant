@@ -18,8 +18,8 @@ import football_quant_v58 as q
 
 TM_FILE = "team_map.json"
 TM_GAP = 30 * 60                 # วินาทีระหว่างรอบ
-TM_AF_DAY = 20
-TM_AF_STEP = 4                   # ครั้งต่อรอบ
+TM_AF_DAY = 300                  # แผน 7,500/วัน (23 ธ.ค. 2026 · เดิม 20 ตอนแผนฟรี)
+TM_AF_STEP = 12                  # ครั้งต่อรอบ
 TM_REFRESH = 6                   # ชม.: วันนี้/อนาคต ดึง fixtures ซ้ำ
 TM_TS = 10                       # นาที
 TM_TEAM, TM_AVG, TM_MARGIN = 0.6, 0.72, 0.15
@@ -31,7 +31,7 @@ TM_KEEP_DAYS = 4                 # fixtures ของ API-Football ที่เ�
 # ดึงตาราง iSports ย้อนหลัง TM_BACK วันเพิ่ม (วันละ 1 ครั้งต่อวันที่ · ผ่าน livescore นับโควตา) และใช้ API-Football ได้ TM_AF_BOOST ครั้ง/วัน
 TM_BACK = 14
 TM_ISP_STEP = 2                  # วันที่ย้อนหลังที่ดึงต่อรอบ
-TM_AF_BOOST = 45                 # จากโควตาฟรี 100/วัน (เหลือให้ปุ่มทดสอบ + afb สำรอง 45 · ลดจาก 80 วันที่ 23 ธ.ค. 2026)
+TM_AF_BOOST = 300                # แผน 7,500/วัน (23 ธ.ค. 2026)
 TM_KEEP_BOOST = TM_BACK + 2
 
 

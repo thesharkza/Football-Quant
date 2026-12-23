@@ -259,7 +259,39 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
     - `odds_summary`: price changes between pulls, median gap between update times, and at the close (last pull ≤ 15 min before kickoff) whether lines match iSports and the median water difference.
     - Mirrored to `state["af_odds"]`/`state["af_day"]` (in `BG_STATE_KEYS`, `bg_mirror`), restored after reboot.
   - Shown in advanced settings under the API-Football test (`app.afb_ui`). `AO_VER` 40.
-- API-Football paused (owner, 23 Dec 2026: the free plan can't fetch current data; pause until the owner buys a plan on 25 Dec, then test again). `apifootball.AF_OFF` = True: `AF._get` makes no call and returns `AF_OFF_MSG`. `afb.af_key()` returns None, and `aiauto.ensure` clears `STATUS["_af"]`. As a result, the following all stop: the afb score/team fallbacks, the 🧪 odds-freshness test, the 🔗 team map (both its API-Football fixtures and the iSports back-fetch, which only ran with a key) and the probe button. Advanced settings show ⏸️ captions. All code and saved data stay. To resume, set `AF_OFF` False; after buying, retest the probe and the odds-freshness test before relying on it.
+- API-Football paid plan and migration test (owner, 23 Dec 2026: bought 7,500 requests/day, all endpoints, all competitions; "test and prepare to move the system").
+  - Was briefly paused the same evening because the free plan had no current data (`apifootball.AF_OFF`). Now `AF_OFF` is False.
+  - `apifootball._get` counts calls per UTC day in `QUOTA` and reads the `x-ratelimit-requests-limit`/`-remaining` headers. When fewer than `AF_RESERVE` 300 requests remain, it refuses calls until the next UTC day.
+  - Limits: `afb.AFB_DAY` 5000, `AFO_DAY` 4000, `teammap.TM_AF_DAY`/`TM_AF_BOOST` 300 (`TM_AF_STEP` 12).
+  - New `afb` background thread (`AFB_VER` 1, every `AFB_TICK` 30 s). `afb.ensure` is called on every page load with Secrets `APIFOOTBALL_KEY`, which is kept in memory only.
+    - It runs the 🔗 team map step, moved out of the aiauto thread (`AIA_VER` 13). Gemini helps with ambiguous matches when `aiauto.STATUS["_opts"]` exists.
+    - It runs the odds test, so neither job waits for Gemini.
+  - Odds test (`odds_due`/`odds_step`) covers every match kicking off within 6 h:
+    - Our `src="api"` pending records: every `AFO_GAP_OUR` 10 min; every `AFO_GAP` 5 min in the last hour.
+    - Other iSports matches already paired in the team map: every `AFO_GAP_OTHER` 30 min.
+    - All matches: every `AFO_GAP_CLOSE` 5 min within `AFO_CLOSE` 15 min of kickoff, to capture the close.
+    - At most `AFO_STEP` 15 calls per tick.
+  - What is kept per match:
+    - Running aggregates: pull count, distinct API update times as epoch minutes (≤ `AFO_UPDS` 80), price changes, last sample and close sample.
+    - Each sample holds the consensus AH/OU, book count, `has` = P/S/B for Pinnacle/Sbobet/Bet365, and the iSports `LAST_SNAPS` consensus.
+    - Old per-sample files are reset.
+    - 30 min after kickoff a match becomes one compact row in `d["done"]` (≤ `AFO_DONE_KEEP` 600). Only `done` is mirrored to `state["af_odds"]` and restored after reboot.
+  - 🚚 Migration criteria (`afb.migrate_check`). Pre-registered 23 Dec 2026, before any result; don't change these numbers.
+    - Counts matches kicking off from `AFM_FROM` 2026-12-24 00:00.
+    - Judged after `AFM_NEED` 30 matches with a close from both sources (both pulled ≤ 15 min before kickoff).
+    - Every item must pass:
+      - API-Football close captured for ≥ `AFM_CAPTURE` 80% of our records.
+      - AH close line equals iSports ≥ `AFM_LINE` 90%.
+      - O/U close line equals iSports ≥ 90%.
+      - Median close water difference on the same line ≤ `AFM_WDIFF` 0.03.
+      - Median gap between API update times ≤ `AFM_GAP` 15 min.
+      - Pinnacle present at the close ≥ `AFM_PIN` 80%.
+    - Sbobet/Bet365 presence and book count are reference only.
+    - Pass means the price systems ④–⑬ may move to API-Football and restart their counts under their existing criteria; the two sources are never pooled.
+    - Fail means iSports prices stay.
+  - Shown in advanced settings (`app.afb_ui`): quota left from the headers, the criteria table and the odds table (open matches plus the last 60 finished).
+  - Scores/team fallbacks are unchanged.
+  - To pause everything again, set `AF_OFF` True.
 - Quota priority: our records first (`BG_BUDGET` 185, raised from 150 on 19 Dec 2026 for auto analysis), scanner-only calls stop at `SCAN_BUDGET` 120, new auto analyses stop at `apiauto.AA_STOP` 175. A simulated day (51 records plus the scanner) used about 97 calls.
 - Auto analysis from the API instead of images (`apiauto.py`, 19 Dec 2026, owner chose "replace images"; owner picks matches; ≤ `AA_DAY_MAX` 60 per schedule day; analysed when ≤ 1 h is left before kickoff (`AA_WIN` (0, 60); owner changed it from 1–3 h on 21 Dec 2026, `AA_VER` 3), down to `AA_LATE` 10 min):
   - Analysis tab, "⚡ วิเคราะห์จาก API": load the next 24 h schedule (shared cache), filter by league/name/books, tick matches → queue in local `api_auto.json`, mirrored in `state["api_auto_q"]` and restored after reboot.

@@ -1010,7 +1010,6 @@ def telegram_ui():
 def afb_ui():
     """API-Football สำรอง + 🧪 ทดสอบความถี่ราคา (afb.py · 23 ธ.ค. 2026 เจ้าของสั่ง)"""
     import afb as AFB
-    import aiauto as AIA
     import pandas as pd
     d = AFB.load(DATA_DIR)
     now = AFB._now()
@@ -1018,23 +1017,41 @@ def afb_ui():
     if AF.AF_OFF:
         st.caption("🛟 API-Football สำรอง: ⏸️ งดใช้ (สกอร์สำรอง · ข้อมูลทีมสำรอง · ทดสอบความถี่ราคา · ตารางจับคู่ทีม 🔗 หยุดหมด)")
         return
-    st.markdown("**🛟 API-Football สำรอง** (ใช้เมื่อ iSports ใช้ไม่ได้)")
+    st.markdown("**🛟 API-Football** (แผน 7,500 ครั้ง/วัน · สำรอง + ทดสอบก่อนย้ายระบบ)")
     st.caption(f"สกอร์ให้บันทึกผลอัตโนมัติ: คู่ที่เตะแล้ว ≥ {AFB.AFB_AFTER} นาที ที่ iSports ยังไม่มีผล และ iSports หมดโควตา หรือเตะไปแล้ว ≥ {AFB.AFB_LATE} นาที "
                "· จับคู่ด้วยตารางจับคู่ทีม 🔗 (ไม่ใช้ชื่อ) · ต่อเวลา/จุดโทษ = บันทึกเอง · ข้อมูลทีมให้ AI: ผู้เล่นเจ็บ + ตัวจริงเมื่อ iSports ล้มเหลว "
-               f"· ใช้วันนี้ {AFB.used(d, now)}/{AFB.AFB_DAY} ครั้ง (โควตา API-Football แยกจาก iSports)"
+               f"· งานในไฟล์นี้ใช้วันนี้ {AFB.used(d, now):,}/{AFB.AFB_DAY:,} ครั้ง (โควตา API-Football แยกจาก iSports)"
                + (f" · ⚠️ {d['err']}" if d.get("err") else ""))
+    import apifootball as AF2
+    qt = AF2.QUOTA
+    st.caption("โควตา API-Football: " + (f"เหลือ {qt['left']:,}/{qt.get('limit') or AF2.AF_PLAN_DAY:,} (จาก API เวลา {qt.get('at')})" if qt.get("left") is not None
+                                         else f"แผน {AF2.AF_PLAN_DAY:,} ครั้ง/วัน · ยังไม่ได้อ่านจาก API")
+               + f" · แอปเรียกวันนี้ (UTC) {qt.get('n', 0):,} ครั้ง · งานเบื้องหลังหยุดเมื่อเหลือ < {AF2.AF_RESERVE}"
+               + (f" · ⚠️ {AFB.STATUS['afo_err']}" if AFB.STATUS.get("afo_err") else "")
+               + (f" · ตารางจับคู่ทีม ⚠️ {AFB.STATUS['tm_err']}" if AFB.STATUS.get("tm_err") else ""))
+    mg = AFB.migrate_check(d)
+    st.markdown(f"**🚚 เกณฑ์ย้ายแหล่งราคาไป API-Football** · {mg['verdict']}")
+    st.caption(f"ตั้งก่อนมีผล (23 ธ.ค. 2026 · ห้ามเปลี่ยนตัวเลข) · นับคู่ที่เตะตั้งแต่ {AFB.AFM_FROM} · ตัดสินเมื่อมีราคาปิดทั้งสองแหล่ง (ดึง ≤ {AFB.AFO_CLOSE} นาทีก่อนเตะ) "
+               f"≥ {AFB.AFM_NEED} คู่ · ต้องผ่านทุกข้อ · ผ่านแล้วระบบราคา ④–⑬ เริ่มนับใหม่ด้วยเกณฑ์เดิม (ไม่รวมข้อมูลสองแหล่ง)")
+    def _val(r, x):
+        if x is None:
+            return "—"
+        return f"{x * 100:.0f}%" if r["kind"] == "pct" else (f"{x:.3f}" if r["kind"] == "w" else f"{x:.0f} นาที")
+    st.dataframe(pd.DataFrame([{"ข้อ": r["name"], "ตอนนี้": _val(r, r["v"]), "เกณฑ์": f"{r['op']} {_val(r, r['th'])}",
+                                "ผล": "—" if r["ok"] is None else ("✅" if r["ok"] else "❌")} for r in mg["items"]]),
+                 hide_index=True, use_container_width=True)
+    rf = mg["ref"]
+    st.caption(f"ดูเทียบ (ไม่ใช้ตัดสิน): คู่ที่จบ {rf['rows']} (ของเรา {rf['ours']}) · มี Sbobet ตอนปิด "
+               + (f"{rf['sbo'] * 100:.0f}%" if rf["sbo"] is not None else "—") + " · มี Bet365 "
+               + (f"{rf['b365'] * 100:.0f}%" if rf["b365"] is not None else "—") + " · จำนวนเจ้า (ค่ากลาง) "
+               + (f"{rf['books']:.0f}" if rf["books"] else "—"))
     summ, rows = AFB.odds_summary(d)
-    with st.expander(f"🧪 ทดสอบความถี่ราคา API-Football · {summ['pairs']} คู่ · ดึง {summ['pulls']} ครั้ง"):
-        st.caption(f"เธรดเบื้องหลังดึงราคาคู่ของเราที่จะเตะใน {AFB.AFO_AHEAD} ชม. ทุก {AFB.AFO_GAP} นาที (≤ {AFB.AFO_DAY} ครั้ง/วัน) "
-                   "แล้วเทียบกับราคา iSports รอบเดียวกัน · ใช้ดูว่าราคาของ API-Football เปลี่ยนถี่พอใช้แทน iSports ในระบบราคาไหม (ดูอย่างเดียว)"
-                   + (f" · ดึงล่าสุด {AIA.STATUS['afo_at']}" if AIA.STATUS.get("afo_at") else "")
-                   + (f" · ⚠️ {AIA.STATUS['afo_err']}" if AIA.STATUS.get("afo_err") else ""))
-        if summ["pulls"]:
-            sa, so = summ["same_ah"], summ["same_ou"]
-            st.caption(f"ราคาเปลี่ยนระหว่างรอบดึง {summ['chg']}/{summ['n']} ครั้ง · ช่วงห่างระหว่างเวลาอัปเดตของ API (ค่ากลาง) "
-                       + (f"{summ['gap']:.0f} นาที" if summ["gap"] is not None else "—")
-                       + f" · ราคาปิด {summ['close']} คู่: เรตแฮนดิแคปตรง iSports {sa[0]}/{sa[1]} · สูง/ต่ำ {so[0]}/{so[1]}"
-                       + (f" · น้ำต่างกัน (ค่ากลาง) {summ['wdiff']:.3f}" if summ["wdiff"] is not None else ""))
+    with st.expander(f"🧪 ทดสอบความถี่ราคา API-Football · รอเตะ {summ['open']} คู่ · จบแล้ว {summ['done']} คู่ · ดึง {summ['pulls']:,} ครั้ง"):
+        st.caption(f"เธรด API-Football ดึงราคาทุกคู่ที่จะเตะใน {AFB.AFO_AHEAD} ชม.: คู่ของเรา ทุก {AFB.AFO_GAP_OUR} นาที (≤ 60 นาทีก่อนเตะ ทุก {AFB.AFO_GAP} นาที) · "
+                   f"นัดอื่นที่จับคู่ทีมแล้ว ทุก {AFB.AFO_GAP_OTHER} นาที · ≤ {AFB.AFO_CLOSE} นาทีก่อนเตะ ทุก {AFB.AFO_GAP_CLOSE} นาที (ราคาปิด) · ≤ {AFB.AFO_DAY:,} ครั้ง/วัน · "
+                   "เทียบกับราคา iSports ล่าสุด · เจ้า: P = Pinnacle · S = Sbobet · B = Bet365"
+                   + (f" · ดึงล่าสุด {AFB.STATUS['afo_at']}" if AFB.STATUS.get("afo_at") else ""))
+        if rows:
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         else:
             st.caption("ยังไม่มีผล (ต้องมี APIFOOTBALL_KEY และคู่ที่อยู่ในตารางจับคู่ทีม 🔗)")
@@ -1594,7 +1611,7 @@ def team_map_ui():
     la = sm.get("last") or {}
     st.caption(f"🔗 ตารางจับคู่ทีม iSports ↔ API-Football: {sm['teams']} ทีม ({by or '—'}) · {sm['leagues']} ลีก · ขัดกัน {sm['conf']} "
                f"· ใช้ API-Football วันนี้ {sm['af_today']}/{TM.TM_AF_DAY} ครั้ง · Gemini {sm['gem_today']}/{TM.TM_GEM_DAY} ครั้ง "
-               "· ใช้ตารางแข่ง iSports ที่อยู่ในแคชเท่านั้น (ไม่ใช้โควตา iSports) · ทำเองทุก 30 นาทีเมื่อเปิดสวิตช์ 🤖 ใช้ Gemini อัตโนมัติ"
+               "· ใช้ตารางแข่ง iSports ที่อยู่ในแคช · ทำเองทุก 30 นาทีในเธรด API-Football (Gemini ช่วยคู่ที่กำกวมเมื่อมีค่าตั้ง Gemini)"
                + (f" · รอบล่าสุด {la.get('at')}: ดึง fixtures {la.get('af')} ครั้ง จับได้จากชื่อ {la.get('name')} คู่ · Gemini {la.get('gemini')}/{la.get('amb')} คู่" if la else "")
                + (f" · ⚠️ {sm['err']}" if sm.get("err") else "")
                + (" · ⏸️ หยุดอยู่: งดใช้ API-Football" if getattr(__import__("apifootball"), "AF_OFF", False)
@@ -2115,6 +2132,11 @@ if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
 try:                                                # ราคาเปิด/ปิดจาก iSportsAPI (apiodds.py · 19 ธ.ค. 2026)
     import apiodds as _AO
     _AO.ensure(DATA_DIR, _ls_key())                  # เธรดเบื้องหลังเก็บราคาก่อนเตะ (ครั้งเดียวต่อเซิร์ฟเวอร์)
+    try:                                             # API-Football (afb.py · แผน 7,500/วัน): ทดสอบราคา + ตารางจับคู่ทีม ในเธรดของตัวเอง
+        import afb as _AFB0
+        _AFB0.ensure(DATA_DIR, secret("APIFOOTBALL_KEY"))
+    except Exception:  # noqa
+        pass
     if IS_ADMIN:                                     # วิเคราะห์อัตโนมัติจาก API (apiauto.py · 19 ธ.ค. 2026): เธรด + คิวกันรีบูต
         try:
             import apiauto as _AA

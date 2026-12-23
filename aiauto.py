@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 12                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 13                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -597,19 +597,6 @@ def _loop(data_dir, ver):
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)
                 c = mod.step_why(data_dir, opts)
-                try:                                   # ตารางจับคู่ทีม iSports ↔ API-Football (teammap.py)
-                    import teammap as TM
-                    tm = TM.step(data_dir, mod.STATUS.get("_af"), opts, isp_key=key)
-                    if tm:
-                        mod.STATUS["tm"] = tm
-                except Exception as e:  # noqa
-                    mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
-                try:                                   # 🧪 ทดสอบความถี่ราคา API-Football (afb.py · 23 ธ.ค. 2026)
-                    import afb as AFB
-                    if mod.STATUS.get("_af") and AFB.odds_step(data_dir, q_hist(data_dir), key=mod.STATUS.get("_af")):
-                        mod.STATUS["afo_at"] = _fmt(mod._now())
-                except Exception as e:  # noqa
-                    mod.STATUS["afo_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # ⑪ AI ทายทิศราคาปิด (aidir.py)
                     import aidir as AID
                     n11 = AID.step(data_dir, opts)
