@@ -1,0 +1,257 @@
+"""ราคาจาก API-Football แทน iSports odds/main (23 ธ.ค. 2026 · เจ้าของซื้อแผน Pro 7,500 ครั้ง/วัน แล้วสั่ง "ย้ายราคาทั้งหมดทันที")
+
+ให้ผลรูปแบบเดียวกับ apiodds.parse (ระบบ ④–⑬ ใช้ต่อได้โดยไม่แก้กฎ):
+  {mid iSports (str): {"hdp"/"ou"/"hdph"/"ouh": [[รหัสเจ้า, เรตเปิด, น้ำ, น้ำ, เรตล่าสุด, น้ำ, น้ำ]], "x12": [[รหัสเจ้า, เปิด H D A, ล่าสุด H D A]]}}
+· ใช้รหัสคู่ของ iSports เป็นกุญแจ (ตารางจับคู่ทีม 🔗 teammap: pairs = นัด iSports -> fixture API-Football) เพื่อให้ระเบียน/ตารางแข่ง/ระบบเดิมใช้ได้
+  นัดที่ยังจับคู่ไม่ได้ = ไม่มีราคา (ไม่ใช้ราคา iSports แทน · ไม่ปนสองแหล่ง)
+· รหัสเจ้า: Pinnacle = "47" · Sbobet = "31" · Bet365 = "8" (รหัสเดียวกับ iSports ที่ระบบ ⑧ ⑨ อ้างถึง) · เจ้าอื่น = "af<รหัส API-Football>"
+· ราคาเปิด: API-Football ไม่มีราคาเปิด -> ใช้ราคาแรกที่แอปเห็นของแต่ละเจ้า/ตลาด (เก็บใน api_odds.json "afopen")
+  สแกนคู่ที่จะเตะภายใน AFS_AHEAD ชม. -> "ราคาเปิด" = ราคาแรกที่เห็นภายในช่วงนั้น (ต่างจาก iSports ที่ให้ราคาเปิดของเจ้ามือ)
+· เรตแฮนดิแคปมุมเจ้าบ้าน ลบ = เจ้าบ้านต่อ (เหมือนหลัง apiodds.parse) · ค่าน้ำฮ่องกง = ราคายุโรป − 1
+· ดึงสองแบบ: สแกนทุกคู่ (odds?date= ทีละหน้า) ทุก apiodds.AO_SCAN_GAP · ดึงเฉพาะคู่ (odds?fixture=) ช่วงใกล้เตะ/ระเบียนของเรา
+"""
+import time
+from datetime import datetime, timedelta
+
+AFS_AHEAD = 12                   # ชม.: สแกนเก็บราคาคู่ที่จะเตะภายในเท่านี้
+AFS_MAX_PAGES = 150              # หน้าสูงสุดต่อวันที่ต่อการสแกน
+AFS_DAY = 5500                   # ครั้ง/วัน (ไทย): เกินแล้วหยุดสแกนทุกคู่ ดึงเฉพาะคู่ใกล้เตะ/ระเบียนของเรา (แผน 7,500 · เผื่อตารางจับคู่ทีม/สกอร์)
+AFS_FIX_DAY = 6500               # ครั้ง/วัน: เพดานรวมทั้งสแกน + ดึงเฉพาะคู่
+AFS_FIX_MAX = 40                 # คู่สูงสุดที่ดึงแยกต่อรอบ
+AFS_OPEN_KEEP_H = 30             # ชม.หลังเตะ: ลบราคาเปิดที่จำไว้
+BOOK_ID = {"pinnacle": "47", "sbobet": "31", "sbo": "31", "bet365": "8"}
+BETS = {"Asian Handicap": "hdp", "Goals Over/Under": "ou", "Asian Handicap First Half": "hdph",
+        "Goals Over/Under First Half": "ouh", "Match Winner": "x12"}
+STATUS = {}
+
+
+def _af():
+    import apifootball as AF
+    return AF
+
+
+def book_code(bk):
+    nm = str(bk.get("name") or "").lower().replace(" ", "")
+    return BOOK_ID.get(nm) or f"af{bk.get('id')}"
+
+
+def _x12(values):
+    o = {}
+    for v in values or []:
+        try:
+            o[str(v.get("value"))] = float(v.get("odd"))
+        except (TypeError, ValueError):
+            pass
+    h, d, a = o.get("Home"), o.get("Draw"), o.get("Away")
+    if not (h and d and a) or not all(1.01 <= x <= 200 for x in (h, d, a)):
+        return None
+    return [round(h, 3), round(d, 3), round(a, 3)]
+
+
+def item_snap(item, opens):
+    """หนึ่ง fixture ของ /odds -> snap รูปแบบ apiodds.parse · opens = ราคาเปิดที่จำไว้ของคู่นี้ (แก้ไขในที่)"""
+    import apiodds as AO
+    AF = _af()
+    snap = {k: [] for k, _ in AO.KINDS}
+    for bk in item.get("bookmakers") or []:
+        code = book_code(bk)
+        if code in AO.SKIP_BOOKS:
+            continue
+        for b in bk.get("bets") or []:
+            kind = BETS.get(str(b.get("name") or ""))
+            if not kind:
+                continue
+            if kind == "x12":
+                cur = _x12(b.get("values"))
+            elif kind in ("hdp", "hdph"):
+                m = AF._ah_main(b.get("values"))
+                cur = [m[0], m[1], m[2]] if m else None
+            else:
+                m = AF._ou_main(b.get("values"))
+                cur = [m[0], m[1], m[2]] if m else None
+            if not cur:
+                continue
+            if kind != "x12" and not all(AO.W_MIN <= w <= AO.W_MAX for w in (cur[1], cur[2])):
+                continue
+            op = opens.setdefault(kind, {}).setdefault(code, list(cur))
+            snap.setdefault(kind, []).append([code] + [round(float(x), 3) for x in op] + [round(float(x), 3) for x in cur])
+    return snap
+
+
+def _ko(item):
+    try:
+        return datetime(1970, 1, 1) + timedelta(seconds=int(item["fixture"]["timestamp"]) + 7 * 3600)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def fid_index(tm):
+    """ตารางจับคู่ทีม -> ({fid: mid}, {mid: fid})"""
+    f2m, m2f = {}, {}
+    for mid, pr in (tm.get("pairs") or {}).items():
+        fid = str((pr or [None])[0] or "")
+        if fid:
+            f2m[fid] = str(mid)
+            m2f[str(mid)] = fid
+    return f2m, m2f
+
+
+def _opens(db, mid, ko):
+    o = db.setdefault("afopen", {}).setdefault(mid, {})
+    if ko:
+        o["_ko"] = ko.strftime("%Y-%m-%d %H:%M")
+    return o
+
+
+def prune(db, now):
+    op = db.get("afopen") or {}
+    for mid in [m for m, v in op.items() if v.get("_ko") and
+                (now - datetime.strptime(v["_ko"], "%Y-%m-%d %H:%M")).total_seconds() > AFS_OPEN_KEEP_H * 3600]:
+        op.pop(mid, None)
+    lf = db.get("af_last") or {}
+    for mid in [m for m in lf if m not in op]:
+        lf.pop(mid, None)
+
+
+def used(db, now):
+    return int((db.get("af_calls") or {}).get(now.strftime("%Y-%m-%d"), 0))
+
+
+def _count(db, now, n=1):
+    d = now.strftime("%Y-%m-%d")
+    db["af_calls"] = {d: used(db, now) + n}
+    STATUS["calls_today"] = db["af_calls"][d]
+
+
+def scan(db, key, now, f2m):
+    """สแกนทุกคู่ที่จับคู่แล้วและจะเตะภายใน AFS_AHEAD ชม. -> (snaps, จำนวนครั้งที่เรียก)"""
+    AF = _af()
+    snaps, calls = {}, 0
+    days = sorted({(now + timedelta(hours=h)).strftime("%Y-%m-%d") for h in (0, AFS_AHEAD)})
+    unmapped = 0
+    for ds in days:
+        page, total = 1, 1
+        while page <= total and page <= AFS_MAX_PAGES:
+            if used(db, now) >= AFS_DAY:
+                STATUS["err"] = f"สแกนครบเพดานวันนี้ {AFS_DAY} ครั้ง · ดึงเฉพาะคู่ใกล้เตะ"
+                break
+            resp, err = AF._get("/odds", {"date": ds, "timezone": AF.AF_TZ, "page": page}, key)
+            calls += 1
+            _count(db, now)
+            if err or not isinstance(resp, dict):
+                STATUS["err"] = f"สแกน {ds} หน้า {page}: {err or 'ไม่มีข้อมูล'}"
+                break
+            try:
+                total = int((resp.get("paging") or {}).get("total") or 1)
+            except (TypeError, ValueError):
+                total = 1
+            for it in resp.get("response") or []:
+                fid = str((it.get("fixture") or {}).get("id") or "")
+                ko = _ko(it)
+                if not ko or not (now < ko <= now + timedelta(hours=AFS_AHEAD)):
+                    continue
+                mid = f2m.get(fid)
+                if not mid:
+                    unmapped += 1
+                    continue
+                s = item_snap(it, _opens(db, mid, ko))
+                if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
+                    snaps[mid] = s
+                    db.setdefault("af_last", {})[mid] = now.strftime("%Y-%m-%d %H:%M")
+            page += 1
+    STATUS.update(scan_at=now.strftime("%Y-%m-%d %H:%M"), scan_calls=calls, scan_n=len(snaps), unmapped=unmapped)
+    return snaps, calls
+
+
+def fetch_fixtures(db, key, now, want):
+    """want = {mid: fid} -> (snaps, จำนวนครั้งที่เรียก) · ดึงทีละคู่"""
+    AF = _af()
+    snaps, calls = {}, 0
+    for mid, fid in list(want.items())[:AFS_FIX_MAX]:
+        if used(db, now) >= AFS_FIX_DAY:
+            STATUS["err"] = f"ครบเพดานวันนี้ {AFS_FIX_DAY} ครั้ง"
+            break
+        resp, err = AF._get("/odds", {"fixture": fid}, key)
+        calls += 1
+        _count(db, now)
+        if err or not isinstance(resp, dict):
+            STATUS["err"] = f"คู่ {fid}: {err or 'ไม่มีข้อมูล'}"
+            continue
+        for it in resp.get("response") or []:
+            s = item_snap(it, _opens(db, mid, _ko(it)))
+            if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
+                snaps[mid] = s
+        db.setdefault("af_last", {})[mid] = now.strftime("%Y-%m-%d %H:%M")
+    STATUS.update(fix_at=now.strftime("%Y-%m-%d %H:%M"), fix_calls=calls, fix_n=len(snaps))
+    return snaps, calls
+
+
+def close_need(db, now, tm, close_min, every_s):
+    """คู่ที่จับคู่แล้ว เตะภายใน close_min นาที และไม่ได้ดึงมา ≥ every_s วินาที -> {mid: fid} (เก็บราคาปิดทุกคู่ ราว 12/7/2 นาทีก่อนเตะ)"""
+    f2m, m2f = fid_index(tm)
+    afx = {str(x[0]): x for xs in (tm.get("afx") or {}).values() for x in xs}
+    out = {}
+    for fid, mid in f2m.items():
+        x = afx.get(fid)
+        if not x:
+            continue
+        ko = datetime(1970, 1, 1) + timedelta(seconds=int(x[1]) + 7 * 3600)
+        if not (0 < (ko - now).total_seconds() <= close_min * 60):
+            continue
+        last = (db.get("af_last") or {}).get(mid)
+        if last and (now - datetime.strptime(last, "%Y-%m-%d %H:%M")).total_seconds() < every_s:
+            continue
+        out[mid] = fid
+    return out
+
+
+def snap_for(data_dir, mid, key, now, max_age_min):
+    """ราคาคู่เดียว (apiauto) -> (snap, เวลา) · ใช้ LAST_SNAPS ถ้าคู่นี้ไม่เก่ากว่า max_age_min ไม่งั้นดึงใหม่ทีละคู่"""
+    import apiodds as AO
+    import teammap as TM
+    ls_ = getattr(AO, "LAST_SNAPS", None) or {}
+    t = (ls_.get("ats") or {}).get(str(mid))
+    s = (ls_.get("snaps") or {}).get(str(mid))
+    if s and t and (now - t).total_seconds() <= max_age_min * 60:
+        return s, t
+    tm = TM.load(data_dir)
+    _f2m, m2f = fid_index(tm)
+    fid = m2f.get(str(mid))
+    if not fid or not key:
+        return {}, None
+    with AO._LOCK:
+        db = AO.load(data_dir)
+    sn, _n = fetch_fixtures(db, key, now, {str(mid): fid})
+    with AO._LOCK:
+        cur = AO.load(data_dir)
+        cur.setdefault("afopen", {}).update({k: v for k, v in (db.get("afopen") or {}).items() if k not in cur.get("afopen", {})})
+        cur.setdefault("af_last", {}).update(db.get("af_last") or {})
+        cur["af_calls"] = {k: max(v, (cur.get("af_calls") or {}).get(k, 0)) for k, v in (db.get("af_calls") or {}).items()}
+        AO.save(data_dir, cur)
+    merge_last(sn, now)
+    return sn.get(str(mid)) or {}, now
+
+
+def merge_last(snaps, now):
+    """รวมเข้า apiodds.LAST_SNAPS พร้อมเวลาต่อคู่ ("ats") · ตัดคู่ที่เก่ากว่า 13 ชม."""
+    import apiodds as AO
+    ls_ = getattr(AO, "LAST_SNAPS", None) or {}
+    old, ats = dict(ls_.get("snaps") or {}), dict(ls_.get("ats") or {})
+    for mid, s in snaps.items():
+        old[mid] = s
+        ats[mid] = now
+    for mid in [m for m, t in ats.items() if (now - t).total_seconds() > 13 * 3600]:
+        ats.pop(mid, None)
+        old.pop(mid, None)
+    AO.LAST_SNAPS = {"at": now, "snaps": old, "ats": ats, "src": "af"}
+
+
+def key():
+    try:
+        import afb as AFB
+        return AFB.af_key()
+    except Exception:  # noqa
+        return None
+
+
+_LOADED_AT = time.time()

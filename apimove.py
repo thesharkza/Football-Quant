@@ -15,7 +15,7 @@ import math
 import statistics as _st
 from datetime import timedelta
 
-MV_FROM = "2026-12-19 00:00"
+MV_FROM = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-19 00:00"
 MV_MIN_BOOKS = 4
 MV_P = 0.05
 MV_MAX_GAP = 180                  # นาที: รอบก่อนต้องไม่เก่ากว่านี้

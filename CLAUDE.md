@@ -292,6 +292,28 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
   - Shown in advanced settings (`app.afb_ui`): quota left from the headers, the criteria table and the odds table (open matches plus the last 60 finished).
   - Scores/team fallbacks are unchanged.
   - To pause everything again, set `AF_OFF` True.
+- Prices moved to API-Football (`afodds.py`, 23 Dec 2026). The owner bought the Pro plan (7,500/day) and chose "move all prices now" over waiting for the 🚚 test.
+  - Switch: `apiodds.PX_SRC` = "af" (set "isp" to go back to iSports `odds/main`).
+  - What uses it: ④ ⑤ ⑦ ⑧ ⑨b ⑪ ⑫ ⑫b ⑬, the ⑤w/⑤n/⑬n/⑤r counters, ⑩, record closes (`apply`/`bg_close`), and auto-analysis prices (`apiauto._snaps` → `afodds.snap_for`).
+  - Snapshot format: `afodds` builds the same snapshots as `apiodds.parse`, keyed by the iSports match id via the 🔗 team map (`pairs`), so no system's rules change.
+    - Matches without a team-map pair get no price. Nothing falls back to iSports.
+    - Book codes: Pinnacle "47", Sbobet/SBO "31", Bet365 "8"; other books are "af<id>".
+    - Main lines come from `apifootball._ah_main`/`_ou_main`. Water is decimal − 1. Handicap uses the home view, negative = home gives.
+  - Opening price: API-Football has none, so the open is the first price the app saw per book and market (`api_odds.json` `afopen`). This affects ⑦ ⑬ ⑫ opens.
+  - Fetching, inside `apiodds.cycle`:
+    - A full scan (`odds?date=`, 10 fixtures/page, today plus tomorrow when kickoffs within `AFS_AHEAD` 12 h cross midnight) every `AO_SCAN_GAP` 50 min.
+    - Per-fixture fetches (`odds?fixture=`) for every mapped match ≤ `AO_CLOSE_WIN` 12 min before kickoff, about every 5 min, to get the close.
+    - Per-fixture fetches for our records that are near kickoff, just matched, or just analysed.
+  - Limits: the scan stops at `AFS_DAY` 5,500 calls/day; all fetches stop at `AFS_FIX_DAY` 6,500 (`af_calls`).
+  - `LAST_SNAPS` carries a fetch time per match (`ats`), which ⑪ `track_close` and `snap_for` use.
+  - On the first cycle after a source change (`db["px_src"]`), it clears ⑤/⑧ `prev`, ⑦/⑬ `path`, ⑫ `cand` and `afopen` once. `restore_cache` skips cached prices from the other source (`api_cache.px`).
+  - Counts restart for every price system under unchanged criteria. The two sources are never pooled.
+    - From 2026-12-24 00:00: `AS_FROM2`, `MV_FROM`, `FL_FROM`, `SH_FROM`, `FHA_FROM`, `TR_FROM`, `SV_FROM`, `AID_FROM`, `AIN_FROM` (`FHB_FROM` was already that date). `PX_FROM` documents it.
+    - ⑨ stays stopped.
+    - The 🏁 analysis-system gate (`GATE_*`) is unchanged; its CLV now uses API-Football closes.
+  - The 🚚 migration test is cancelled: it would compare API-Football with itself. `afb.AFO_DAY` is 0 and the table is kept as history.
+  - The status line `app.afodds_line` appears in `quota_line` and in the 🛟 section.
+  - Thread versions: `AO_VER` 42, `AA_VER` 6, `AIA_VER` 14.
 - Quota priority: our records first (`BG_BUDGET` 185, raised from 150 on 19 Dec 2026 for auto analysis), scanner-only calls stop at `SCAN_BUDGET` 120, new auto analyses stop at `apiauto.AA_STOP` 175. A simulated day (51 records plus the scanner) used about 97 calls.
 - Auto analysis from the API instead of images (`apiauto.py`, 19 Dec 2026, owner chose "replace images"; owner picks matches; ≤ `AA_DAY_MAX` 60 per schedule day; analysed when ≤ 1 h is left before kickoff (`AA_WIN` (0, 60); owner changed it from 1–3 h on 21 Dec 2026, `AA_VER` 3), down to `AA_LATE` 10 min):
   - Analysis tab, "⚡ วิเคราะห์จาก API": load the next 24 h schedule (shared cache), filter by league/name/books, tick matches → queue in local `api_auto.json`, mirrored in `state["api_auto_q"]` and restored after reboot.
