@@ -5151,6 +5151,21 @@ def tmp_name(p):
     return f"{p}.{os.getpid()}.{_threading.get_ident()}.tmp"
 
 
+
+def _json_read(p):
+    """อ่าน JSON ไฟล์ใหญ่ (history.json ~30 MB): ใช้ orjson ถ้ามี (เร็วกว่า ~2.5 เท่า · 23 ธ.ค. 2026 หน้าบันทึกผลช้า)
+    ไฟล์ที่ orjson อ่านไม่ได้ (เช่นมี NaN ที่ json เขียนไว้) -> อ่านด้วย json ตามเดิม"""
+    with open(p, "rb") as fh:
+        raw = fh.read()
+    try:
+        import orjson
+        return orjson.loads(raw)
+    except ImportError:
+        pass
+    except ValueError:
+        pass
+    return json.loads(raw.decode("utf-8"))
+
 class Store:
     _CORRUPT = set()      # ไฟล์ในเครื่องที่อ่านไม่ได้ในรอบนี้ -> ต้องดึงจากชีตใหม่เสมอ
 
@@ -5219,8 +5234,7 @@ class Store:
         ข้อมูลจริงอยู่ในชีต: ถ้ามีคลาวด์ ระบบดึงจากชีตต่อทันที (ดึงไม่สำเร็จ = ล็อกไม่ให้ส่งทับชีต)"""
         if os.path.exists(p):
             try:
-                with open(p, "r", encoding="utf-8") as fh:
-                    return json.load(fh)
+                return _json_read(p)
             except (ValueError, UnicodeDecodeError):
                 Store._CORRUPT.add(os.path.abspath(p))
                 try:
