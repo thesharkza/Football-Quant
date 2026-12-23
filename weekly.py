@@ -634,10 +634,77 @@ def plain(f):
     return "\n".join(x for x in L if x)
 
 
+PART_NOTE = """
+หมายเหตุสำคัญ: นี่คือส่วนที่ {i} จาก {n} ของรายงานหลายระบบ (แอปส่งให้วิเคราะห์ทีละระบบเพื่อให้ครบทุกระบบ)
+เขียนเฉพาะหัวข้อของระบบนี้ เริ่มบรรทัดแรกด้วยชื่อระบบ แล้วตามด้วยเนื้อหาข้อ 1-6 ของระบบนี้ (สมมติฐานใส่ท้ายหัวข้อของระบบนี้)
+ไม่ต้องเขียน 📊 ภาพรวม และ ⚠️ ข้อควรระวัง (แอปใส่ให้เอง) · ระบบอื่นที่เลือกพร้อมกัน (ไว้เทียบเท่านั้น): {others}
+"""
+RP_ONE_CALL = 2                   # เลือกไม่เกินเท่านี้ = AI ครั้งเดียว · มากกว่า = AI ทีละระบบ (23 ธ.ค. 2026: เลือกหลายระบบแล้วรายงานไม่ครบ)
+RP_PART_WORDS = 900
+
+
 def _prompt(f):
     names = list(f["systems"])
-    return PROMPT.format(week=f["week"], k=len(names), names=", ".join(names), words=min(1800, 600 + 150 * len(names)),
-                         data=json.dumps(f, ensure_ascii=False))
+    pt = f.get("_part")
+    words = RP_PART_WORDS if pt else min(1800, 600 + 150 * len(names))
+    data = {k: v for k, v in f.items() if not k.startswith("_")}
+    txt = PROMPT.format(week=f["week"], k=len(names), names=", ".join(names), words=words, data=json.dumps(data, ensure_ascii=False))
+    if pt:
+        txt = txt.replace("\nข้อมูล:\n", PART_NOTE.format(**pt) + "\nข้อมูล:\n", 1)
+    return txt
+
+
+def _overview(f):
+    """📊 ภาพรวมจากตัวเลขของแอป (โหมดทีละระบบ)"""
+    L = ["📊 ภาพรวม (ตัวเลขจากแอป)"]
+    for name, s in f["systems"].items():
+        t = s["total"]
+        if not t["bets"]:
+            L.append(f"· {name}: ไม่มีไม้")
+            continue
+        x = f'· {name}: {t["bets"]} ไม้'
+        if t["settled"]:
+            x += f' · ได้ {t["W"]} เสมอ {t["D"]} เสีย {t["L"]} · กำไร {t["profit"]:+.2f} หน่วย'
+        if t["clv"]["n"]:
+            x += f' · CLV {_pct(t["clv"]["mean"])} ({t["clv"]["n"]} ไม้' + (f', z {t["clv"]["z"]:+.1f}' if t["clv"]["z"] is not None else "") + ")"
+        cum = s.get("cumulative_test") or {}
+        if cum.get("status"):
+            x += f' · สะสม {cum["status"]} {cum.get("n")}/{cum.get("need")}'
+        L.append(x)
+    return "\n".join(L)
+
+
+def ai_text(f, opts, step=None):
+    """-> (ข้อความ, โมเดล, ข้อผิดพลาดบางส่วน) · ≤ RP_ONE_CALL ระบบ = ครั้งเดียว · มากกว่า = ทีละระบบแล้วต่อกัน
+    ทุกส่วนผิดพลาด -> RuntimeError"""
+    step = step or (lambda *a: None)
+    names = list(f["systems"])
+    if len(names) <= RP_ONE_CALL:
+        t, m = gemini_text(f, opts)
+        return t, m, None
+    parts, errs, model, good = [], [], None, 0
+    with_bets = [n for n in names if f["systems"][n]["total"]["bets"]]
+    for i, nm in enumerate(names, 1):
+        sub = dict(f, systems={nm: f["systems"][nm]})
+        if not f["systems"][nm]["total"]["bets"]:
+            parts.append(f"{nm}\nไม่มีไม้ในช่วงนี้")
+            continue
+        step("ai", f"AI กำลังวิเคราะห์ระบบที่ {with_bets.index(nm) + 1}/{len(with_bets)}: {nm}")
+        sub["_part"] = {"i": i, "n": len(names), "others": ", ".join(x for x in names if x != nm)}
+        try:
+            t, model = gemini_text(sub, opts)
+            parts.append(t.strip())
+            good += 1
+        except Exception as e:  # noqa
+            errs.append(f"{nm}: {str(e)[:120]}")
+            body = "\n".join(x for x in plain(sub).split("\n")[1:] if not x.startswith("🧻"))
+            parts.append(f"{nm}\n⚠️ AI ไม่สำเร็จ ใช้ตารางแทน\n{body}")
+    if not good:
+        raise RuntimeError("AI ไม่สำเร็จทุกระบบ: " + " | ".join(errs)[:280])
+    tail = "⚠️ ข้อควรระวัง\n" + ("ยังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ · " if f.get("paper") else "") + \
+        "ข้อสังเกตทั้งหมดเป็นสมมติฐานที่ต้องลงทะเบียนทดสอบล่วงหน้าแยกต่างหาก ห้ามเปลี่ยนกฎหรือเกณฑ์ของระบบที่กำลังทดสอบ"
+    sep = "\n\n" + "─" * 12 + "\n\n"
+    return _overview(f) + sep + sep.join(parts) + sep + tail, model, ("; ".join(errs) if errs else None)
 
 
 def gemini_text(f, opts):
@@ -703,7 +770,7 @@ def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
     txt, ai, model = None, False, None
     n = sum(s["total"]["bets"] for s in f["systems"].values())
     if n and not force_plain and (opts or {}).get("api_key"):
-        txt, model = gemini_text(f, opts)
+        txt, model, _ = ai_text(f, opts)
         ai = bool(txt)
     return {"at": f["made"], "ai": ai, "model": model if ai else None, "text": _cap(txt, WK_TEXT_MAX) or "", "plain": plain(f)[:WK_TEXT_MAX],
             "partial": now.strftime("%Y-%m-%d") <= week_end(wk), "n": n, "sys": list(f["systems"])}
@@ -727,9 +794,11 @@ def report(state, start, end, opts, sel, history=None, now=None, force_plain=Fal
     if n and not force_plain and (opts or {}).get("api_key"):
         step("ai", f"ส่งข้อมูล {n} ไม้ ({len(json.dumps(f, ensure_ascii=False)) // 1000} พันตัวอักษร) ให้ AI กำลังวิเคราะห์")
         try:
-            txt, model = gemini_text(f, opts)
+            txt, model, part_err = ai_text(f, opts, step)
             if not txt:
                 err = "Gemini ตอบกลับว่าง"
+            elif part_err:
+                err = "AI ไม่สำเร็จบางระบบ (ใช้ตารางแทนเฉพาะระบบนั้น): " + part_err
         except Exception as e:  # noqa
             err = str(e)[:300]
     elif n and not (opts or {}).get("api_key") and not force_plain:
@@ -746,7 +815,9 @@ def put_report(state, it):
 
 def _body(it):
     head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n"
-    if it.get("err"):
+    if it.get("err") and it.get("text"):
+        head += f'⚠️ {it["err"][:300]}\n'
+    elif it.get("err"):
         head += f'⚠️ AI ไม่สำเร็จ ({it["err"][:200]}) · ส่งสรุปแบบตารางแทน\n'
     head += "\n"
     return head + (it.get("text") or it.get("plain") or "")

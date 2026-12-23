@@ -2274,7 +2274,9 @@ def ai_report_view(store_):
                 except (SystemExit, Exception) as e_:  # noqa
                     it = WK.report(store_.state, str(a_), str(b_), None, sel_, store_.history, force_plain=True)
                     it["err"] = f"{type(e_).__name__}: {str(e_)[:200]}"
-                if it.get("err"):
+                if it.get("err") and it.get("text"):
+                    st.warning(it["err"])
+                elif it.get("err"):
                     st.error(f'AI ไม่สำเร็จ: {it["err"]} · ใช้สรุปแบบตารางแทน')
                 if not it["n"]:
                     st.warning("ระบบที่เลือกไม่มีไม้ในช่วงนี้ (ระบบอาจเริ่มนับหลังช่วงที่เลือก) · ลองเลือก \"ทั้งหมด\" หรือระบบอื่น")
