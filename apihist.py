@@ -20,11 +20,31 @@ HIST_STOP = 135          # ใช้โควตาทั้งวันถึ�
 HIST_GAP = 15            # นาทีระหว่างครั้ง
 HIST_MAX_BOOST = 400     # ช่วงโควตาพิเศษของ key หลัก (livescore.boost_on · ถึง 25 ธ.ค. 2026): เก็บให้มากที่สุดก่อนย้ายไป API-Football
 HIST_GAP_BOOST = 2
+# ใช้ iSports เต็มที่ (24 ธ.ค. 2026 เจ้าของ: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่") -> เมื่อราคาย้ายไป API-Football แล้ว
+# (apiodds.PX_SRC "af") คลังมีเธรดของตัวเอง เรียกต่อเนื่องจน API แจ้งว่า key หมด (เว้นระยะตาม livescore._get_paced เท่านั้น)
+HIST_VER = 1                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
+HIST_MAX_FULL = 100000       # ครั้ง/วัน (ไม่จำกัดจริง ๆ · หยุดเมื่อ API แจ้งว่าหมด)
+HIST_IDLE = 300              # วินาที: ไม่มีคู่ให้เก็บ/โควตาหมด -> รอเท่านี้แล้วลองใหม่
+HIST_DAYS = 4                # วัน: โหมดเต็มที่เลือกคู่จากตารางแข่งวันนี้ + ข้างหน้าเท่านี้วัน
+HIST_RESEEN = 7              # วัน: โหมดเต็มที่ ทีมที่เก็บไว้นานกว่านี้เก็บซ้ำได้ (ได้นัดใหม่ ๆ เพิ่ม)
+HIST_SCHED_TTL = 1800        # วินาที: ตารางแข่ง iSports ที่ใช้เลือกคู่ ดึงใหม่ไม่บ่อยกว่านี้
+STATUS = globals().get("STATUS", {})
+
+
+def full():
+    """เก็บเต็มที่ไหม (ราคาไม่ใช้ iSports แล้ว)"""
+    try:
+        import apiodds as AO
+        return getattr(AO, "PX_SRC", "isp") == "af"
+    except Exception:  # noqa
+        return False
 
 
 def limits():
     """-> (ครั้ง/วัน, นาทีระหว่างครั้ง) ตามโควตาที่ใช้อยู่"""
     import livescore as LS
+    if full():
+        return HIST_MAX_FULL, 0
     if LS.boost_on() and LS.limit_of(LS.active_key()) > LS.DAY_LIMIT:
         return HIST_MAX_BOOST, HIST_GAP_BOOST
     return HIST_MAX, HIST_GAP
@@ -119,6 +139,8 @@ def pick(d, sched, now, our_lgs):
     ลีกที่เราวิเคราะห์ก่อน · แล้วทีมที่ยังไม่เคยเก็บ (ทีมละครั้งก็ได้ 20 นัดล่าสุด)"""
     import livescore as LS
     best, bs = None, -1
+    old = (now - timedelta(days=HIST_RESEEN)).strftime("%Y-%m-%d") if full() else ""
+    unseen = lambda t: t not in d["seen"] or (old and d["seen"][t] < old)   # noqa: E731
     for mid, m in sched.items():
         if mid in d["done"] or str(m.get("status")) not in ("0", "None"):
             continue
@@ -126,7 +148,7 @@ def pick(d, sched, now, our_lgs):
         if ko is None or ko <= now:
             continue
         h, a = str(m.get("homeId") or ""), str(m.get("awayId") or "")
-        s = (3 if str(m.get("leagueId") or "") in our_lgs else 0) + (h not in d["seen"]) + (a not in d["seen"])
+        s = (3 if str(m.get("leagueId") or "") in our_lgs else 0) + unseen(h) + unseen(a)
         if s > bs:
             best, bs = m, s
     return best if bs >= 1 else None
@@ -142,7 +164,8 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     with _LOCK:
         d = load(data_dir)
     hmax, hgap = limits()
-    if d["day"].get(day, 0) >= hmax or LS.calls_today() >= LS.cap(HIST_STOP):
+    fl = full()
+    if d["day"].get(day, 0) >= hmax or (not fl and LS.calls_today() >= LS.cap(HIST_STOP)):
         return None
     last = d.get("last")
     if last:
@@ -151,14 +174,14 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
                 return None
         except ValueError:
             pass
-    if any(k and 0 <= (k - now).total_seconds() <= HIST_QUIET * 60 for k in kos):
+    if not fl and any(k and 0 <= (k - now).total_seconds() <= HIST_QUIET * 60 for k in kos):
         return None
     m = pick(d, sched, now, set(our_lgs))
     if m is None:
         return None
     mid = str(m["matchId"])
     d["last"] = now.strftime("%Y-%m-%d %H:%M")
-    _NEXT[data_dir] = now + timedelta(minutes=hgap)
+    _NEXT[data_dir] = now + timedelta(minutes=hgap) if hgap else now
     d["done"][mid] = day
     d["day"][day] = d["day"].get(day, 0) + 1
     try:
@@ -183,6 +206,53 @@ def step(data_dir, key, sched, now, kos=(), our_lgs=()):
             cur[k] = d.get(k)
         save(data_dir, cur)
     return new
+
+
+def _loop(data_dir, ver):
+    """เธรดคลังย้อนหลัง (โหมดเต็มที่): เรียกทีละคู่ต่อเนื่อง · livescore เว้นระยะ/สลับ key/หยุดเมื่อหมดเอง"""
+    import time
+    import livescore as LS
+    sched, sat = {}, 0.0
+    while True:
+        mod = __import__("sys").modules.get("apihist")
+        if mod is None or getattr(mod, "HIST_VER", None) != ver or not mod.full():
+            return
+        key = mod.STATUS.get("_key")
+        wait = HIST_IDLE
+        try:
+            if key and not LS.quota_out():
+                import apiodds as AO
+                now = AO._now()
+                if time.time() - sat > HIST_SCHED_TTL or not sched:
+                    sched, sat = {}, time.time()
+                    for k in range(HIST_DAYS + 1):
+                        try:
+                            for m in LS.fetch_day((now + timedelta(days=k)).strftime("%Y-%m-%d"), key, HIST_SCHED_TTL):
+                                sched[str(m.get("matchId"))] = m
+                        except LS.LSError:
+                            pass
+                r = mod.step(data_dir, key, sched, now)
+                mod.STATUS.update(at=now.strftime("%Y-%m-%d %H:%M"), err=None)
+                if r is not None:
+                    mod.STATUS["n"] = mod.STATUS.get("n", 0) + 1
+                    wait = 1                           # เรียกต่อทันที (livescore เว้นระยะให้เอง)
+            else:
+                mod.STATUS["state"] = "โควตา iSports หมด · รอ" if key else "ยังไม่มี key iSports"
+        except Exception as e:  # noqa
+            mod.STATUS["err"] = f"{type(e).__name__}: {str(e)[:150]}"
+        time.sleep(wait)
+
+
+def ensure(data_dir, key):
+    """เริ่มเธรดคลัง (โหมดเต็มที่เท่านั้น) · อัปเดต key"""
+    if key and key != "-":
+        STATUS["_key"] = key
+    if not full() or not STATUS.get("_key"):
+        return
+    name = f"apihist-{HIST_VER}"
+    if any(t.name == name and t.is_alive() for t in threading.enumerate()):
+        return
+    threading.Thread(target=_loop, args=(data_dir, HIST_VER), name=name, daemon=True).start()
 
 
 def rows(d):
