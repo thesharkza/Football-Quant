@@ -926,7 +926,12 @@ def quota_line():
         except Exception:  # noqa
             pass
         if getattr(LS, "quota_out", lambda: None)():
-            st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ทุก {LS.LS_OUT_WAIT // 60} นาที")
+            if getattr(AO, "PX_SRC", "isp") == "af":
+                st.warning(f"iSports แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ลองใหม่ทุก {LS.LS_OUT_WAIT // 60} นาที · "
+                           "ราคา ④–⑬ + ราคาปิด ใช้ API-Football ไม่กระทบ · ที่หยุดรอ: ตารางแข่ง/จับคู่ระเบียนของ iSports, คลังย้อนหลัง, "
+                           "วิเคราะห์อัตโนมัติ (ข้อมูลฟอร์มทีม), สกอร์จาก iSports (บันทึกผลอัตโนมัติใช้ API-Football สำรอง)")
+            else:
+                st.error(f"API แจ้งว่าโควตาวันนี้หมดแล้ว ({LS.quota_out()[:80]}) · ทุกระบบหยุดเรียก API แล้วลองใหม่ทุก {LS.LS_OUT_WAIT // 60} นาที")
     except Exception:  # noqa
         pass
 
@@ -1024,11 +1029,12 @@ def afodds_line():
     nk = AFO.key()
     st.caption(f"💱 แหล่งราคาระบบ ④–⑬ + ราคาปิด: **API-Football** · นับใหม่ตั้งแต่ {AO.PX_FROM} (เกณฑ์เดิม · ไม่รวมกับยุค iSports) "
                f"· เรียกวันนี้ {AFO.used(db, now):,}/{AFO.AFS_FIX_DAY:,} ครั้ง (สแกนทุกคู่หยุดที่ {AFO.AFS_DAY:,})"
-               + (f" · สแกนล่าสุด {s['scan_at'][11:]} ได้ {s.get('scan_n', 0)} คู่ ({s.get('scan_calls', 0)} หน้า · ยังไม่จับคู่ทีม {s.get('unmapped', 0)})" if s.get("scan_at") else " · ยังไม่ได้สแกน")
+               + f" · ตารางแข่ง API-Football {sum(len(v) for v in (db.get('afsx') or {}).values())} คู่"
+               + (f" · สแกนล่าสุด {s['scan_at'][11:]} ได้ราคา {s.get('scan_n', 0)} คู่ ({s.get('scan_calls', 0)} หน้า · ในนี้ {s.get('unmapped', 0)} คู่ไม่อยู่ในตาราง iSports ใช้รหัส af)" if s.get("scan_at") else " · ยังไม่ได้สแกน")
                + (f" · ดึงเฉพาะคู่ล่าสุด {s['fix_at'][11:]} ({s.get('fix_n', 0)}/{s.get('fix_calls', 0)})" if s.get("fix_at") else "")
                + ("" if nk else " · ⚠️ ยังไม่มี APIFOOTBALL_KEY (เปิดแอปหนึ่งครั้ง)")
                + (f" · ⚠️ {s['err']}" if s.get("err") else "")
-               + " · ราคาเปิด = ราคาแรกที่แอปเห็น (API-Football ไม่มีราคาเปิดของเจ้ามือ) · ได้ราคาเฉพาะคู่ที่อยู่ในตารางจับคู่ทีม 🔗")
+               + " · ราคาเปิด = ราคาแรกที่แอปเห็น (API-Football ไม่มีราคาเปิดของเจ้ามือ) · ชื่อ/เวลาเตะ/ผลจากตารางแข่ง API-Football เอง (ไม่พึ่ง iSports)")
 
 
 def afb_ui():

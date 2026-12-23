@@ -25,16 +25,46 @@ def _sched_day(ko):
     return (ko - timedelta(hours=LS.LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d")
 
 
-def fill(flags, key, now):
-    """flags = รายการ dict (scan/move) -> จำนวนที่ใส่ผลรอบนี้ · เรียก API ผ่าน livescore.fetch_day (นับโควตา)"""
+def _put(f, m, now, LS):
+    """ใส่ผลจากแถวตาราง -> True ถ้าใส่แล้ว"""
+    ko = _p(f["ko"])
+    if m and f.get("half") and LS.ht_ready(m) and m.get("status") not in VOID and not m.get("_noht"):
+        f["res"] = LS.ht(m)
+        if LS.finished(m):
+            f["ft"] = LS.ft(m)
+        return True
+    if m and LS.finished(m) and m.get("homeScore") is not None and not f.get("half"):
+        f["res"] = LS.ft(m)
+        return True
+    if m and m.get("status") in VOID:
+        f["res"] = "void"
+        return True
+    if now > ko + timedelta(hours=AR_GIVEUP):
+        f["res"] = "none"
+        return True
+    return False
+
+
+def fill(flags, key, now, rows=None):
+    """flags = รายการ dict (scan/move) -> จำนวนที่ใส่ผลรอบนี้ · เรียก API ผ่าน livescore.fetch_day (นับโควตา)
+    rows = ตารางแข่ง API-Football แบบ iSports (afodds.sched · 23 ธ.ค. 2026) -> ใช้ก่อน · รหัส "af…" ไม่ถาม iSports"""
     import livescore as LS
     need = {}
+    got = 0
     for f in flags:
         ko = _p(f.get("ko"))
         if f.get("res") is not None or ko is None or now < ko + timedelta(minutes=AR_AFTER):
             continue
+        if rows is not None and str(f.get("mid")) in rows:
+            if _put(f, rows[str(f.get("mid"))], now, LS):
+                got += 1
+            continue
+        if str(f.get("mid", "")).startswith("af"):
+            if now > ko + timedelta(hours=AR_GIVEUP):
+                f["res"] = "none"
+                got += 1
+            continue
         need.setdefault(_sched_day(ko), []).append(f)
-    got = 0
     for day in sorted(need)[:AR_DAYS]:
         try:
             rows = {str(m.get("matchId")): m for m in LS.fetch_day(day, key, AR_TTL)}
