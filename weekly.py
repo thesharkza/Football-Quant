@@ -410,14 +410,44 @@ def gemini_text(f, opts):
         raise RuntimeError(str(e) or "Gemini ผิดพลาด") from None
 
 
-def _gemini_text(f, opts):
-    model = opts.get("model_sum") or MODEL_SUM
-    data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
-                        {"contents": [{"role": "user", "parts": [{"text": _prompt(f)}]}],
-                         "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.2}}, tries=2)
+WK_MAX_OUT = 32768                # โมเดลคิดก่อนตอบ (thinking) ใช้โควตาคำตอบด้วย · 8192 เดิมหมดก่อนได้ข้อความ (23 ธ.ค. 2026)
+WK_THINK_RETRY = 4096             # ลองใหม่ด้วยงบคิดจำกัด ถ้าครั้งแรกตอบว่าง
+
+
+def _ask(model, key, prompt, think=None):
+    """-> (ข้อความ, เหตุผลถ้าว่าง)"""
+    cfg = {"maxOutputTokens": WK_MAX_OUT, "temperature": 0.2}
+    if think is not None:
+        cfg["thinkingConfig"] = {"thinkingBudget": think}
+    data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": key},
+                        {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, tries=2)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(pt.get("text", "") for pt in (cand.get("content") or {}).get("parts", []) if not pt.get("thought")).strip()
-    return (text[:WK_TEXT_MAX] if text else None), model
+    if text:
+        return text, None
+    fb = (data.get("promptFeedback") or {}).get("blockReason")
+    us = data.get("usageMetadata") or {}
+    why = [f"finishReason={cand.get('finishReason') or '-'}"]
+    if fb:
+        why.append(f"blockReason={fb}")
+    if us:
+        why.append(f"thoughts={us.get('thoughtsTokenCount', '-')} out={us.get('candidatesTokenCount', '-')} in={us.get('promptTokenCount', '-')}")
+    return None, " ".join(why)
+
+
+def _gemini_text(f, opts):
+    model = opts.get("model_sum") or MODEL_SUM
+    prompt = _prompt(f)
+    text, why = _ask(model, opts["api_key"], prompt)
+    if not text and "blockReason" not in (why or ""):
+        try:                                            # คิดนานจนหมดโควตาคำตอบ -> ลองอีกครั้งโดยจำกัดงบคิด
+            text, why2 = _ask(model, opts["api_key"], prompt, think=WK_THINK_RETRY)
+            why = why2 and f"{why} · ลองใหม่: {why2}"
+        except SystemExit as e:
+            why = f"{why} · ลองใหม่ไม่สำเร็จ: {str(e)[:120]}"
+    if not text:
+        raise RuntimeError(f"Gemini ตอบกลับว่าง ({why})")
+    return text[:WK_TEXT_MAX], model
 
 
 def make(state, wk, opts, now=None, force_plain=False, sel=None, history=None):
