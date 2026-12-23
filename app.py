@@ -59,7 +59,30 @@ def page_store():
     """Store เดียวต่อการรันหน้า: อ่านไฟล์ประวัติครั้งเดียวแทนหลายครั้ง (ไฟล์ใหญ่ขึ้นเรื่อยๆ)
     หน้าต่างใส่ผล และงานวิเคราะห์เบื้องหลัง ยังสร้าง Store ของตัวเอง (ข้อมูลล่าสุด ไม่เขียนทับกัน)"""
     if "s" not in _PAGE:
+        _PAGE["stamp"] = _file_stamp()
         _PAGE["s"] = q.Store(DATA_DIR)
+    return _PAGE["s"]
+
+
+def _file_stamp():
+    """ลายเซ็นไฟล์ข้อมูล (เวลาแก้ไข + ขนาด) ของ history.json / state.json"""
+    out = []
+    for fn in ("history.json", "state.json"):
+        try:
+            s_ = os.stat(os.path.join(DATA_DIR, fn))
+            out.append((s_.st_mtime_ns, s_.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def dlg_store():
+    """Store สำหรับหน้าต่างใส่ผล (23 ธ.ค. 2026 แตะการ์ดช้า): ใช้ Store ของหน้านี้ซ้ำถ้าไฟล์ยังไม่เปลี่ยนตั้งแต่อ่าน
+    (เดิมอ่าน history.json ~30 MB ใหม่ทุกครั้งที่หน้าต่างรัน) · ไฟล์เปลี่ยน (บันทึกจากที่อื่น/เธรดเบื้องหลัง) -> อ่านใหม่"""
+    if "s" in _PAGE and _PAGE.get("stamp") == _file_stamp():
+        return _PAGE["s"]
+    _PAGE["stamp"] = _file_stamp()
+    _PAGE["s"] = q.Store(DATA_DIR)
     return _PAGE["s"]
 
 CSS = """
@@ -3141,7 +3164,7 @@ def ls_panel(store_, rec, rid):
 @st.dialog("ใส่ผลจริง", width="large", on_dismiss=_dlg_close)
 def settle_dialog(rid):
     """หน้าต่างใส่สกอร์ของคู่ที่แตะ · โชว์ชื่อคู่ชัดๆ กันใส่ผิดคู่"""
-    store_ = q.Store(DATA_DIR)
+    store_ = dlg_store()
     rec = next((r for r in store_.history if r["id"] == rid), None)
     if not rec or rec.get("status") != "pending":
         _dlg_clear()
@@ -3180,6 +3203,13 @@ def settle_dialog(rid):
     ok_ = st.checkbox("ตรวจแล้ว ชื่อคู่และสกอร์ถูกต้อง", key=f"dlg_ok_{rid}")
     b1, b2 = st.columns(2)
     if b1.button("✓ บันทึกผลจริง & ให้ระบบเรียนรู้", type="primary", disabled=not ok_ or bool(ht_bad), key=f"dlg_go_{rid}", use_container_width=True):
+        store_ = q.Store(DATA_DIR)                      # บันทึกจากข้อมูลล่าสุดในไฟล์
+        rec = next((r for r in store_.history if r["id"] == rid), None)
+        if not rec or rec.get("status") != "pending":
+            _dlg_clear()
+            st.warning("คู่นี้ไม่ได้รอผลแล้ว (อาจถูกบันทึกหรือลบไปแล้ว)")
+            return
+        _PAGE.pop("s", None)
         rec["paper"] = bool(paper_)
         _lsm = ss.get(f"dlg_lsm_{rid}")
         if _lsm:
@@ -3201,42 +3231,66 @@ def settle_dialog(rid):
     if b2.button("ยกเลิก", key=f"dlg_no_{rid}", use_container_width=True):
         _dlg_clear()
         st.rerun()
-    # ช่องกรอกเวลาเตะเอง: เอาออก 4 ธ.ค. 2026 (ไม่ใช้ตัดสินไม้ · เวลาเตะยังดึงอัตโนมัติจากการค้นข้อมูลตอนวิเคราะห์)
-    try:
-        import blend as _BL
-        flow_lean_view(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
-    except Exception:  # noqa
-        pass
-    clv_panel(store_, rec, kp="dlg_")
-    try:                                            # ไม้ของบทสรุปอยู่คนละตลาดกับระบบหลัก -> ต้องส่งรูปตลาดนั้นด้วย
-        import verdict as _V
-        vd_ = _V.decide(rec)
-        if vd_["act"] in ("bet", "check") and q.needs_alt_clv(rec, vd_["m"]):
-            clv_panel(store_, rec, kp="dlg_", alt_m=vd_["m"])
-    except Exception:  # noqa
-        pass
-    try:
-        ai_panel(store_, rec, key=f"dlg_{rid}")
-    except Exception:  # noqa
-        pass
-    delete_panel(store_, rid, kp="dlg_")
-    st.divider()
+    # ส่วนเสริม (23 ธ.ค. 2026 เจ้าของบอกหน้าต่างรายละเอียดเยอะและช้า): แสดง/คำนวณเฉพาะส่วนที่เลือก
+    # (เดิมแสดงทุกส่วนเสมอ รวมรายงานตอนวิเคราะห์ที่ใช้เวลาสร้างหลายวินาที)
+    _secs = _dlg_sections(rec)
+    sec = st.segmented_control("ดูเพิ่ม", list(_secs), format_func=lambda k: _secs[k], key=f"dlg_sec_{rid}",
+                               label_visibility="collapsed")
+    if sec == "clv":
+        clv_panel(store_, rec, kp="dlg_")
+        try:                                        # ไม้ของบทสรุปอยู่คนละตลาดกับระบบหลัก -> ต้องส่งรูปตลาดนั้นด้วย
+            import verdict as _V
+            vd_ = _V.decide(rec)
+            if vd_["act"] in ("bet", "check") and q.needs_alt_clv(rec, vd_["m"]):
+                clv_panel(store_, rec, kp="dlg_", alt_m=vd_["m"])
+        except Exception:  # noqa
+            pass
+    elif sec == "flow":
+        try:
+            import blend as _BL
+            flow_lean_view(rec, (_BL.for_record(store_.history, rec) or {}).get("m"))
+        except Exception:  # noqa
+            st.caption("แสดงกล่อง CLV อัตโนมัติไม่ได้")
+    elif sec == "ai":
+        try:
+            ai_panel(store_, rec, key=f"dlg_{rid}")
+        except Exception:  # noqa
+            st.caption("แสดงส่วน AI ไม่ได้")
+    elif sec == "del":
+        delete_panel(store_, rid, kp="dlg_")
+    elif sec == "rep":
+        _dlg_report(store_, rec, rid, fe)
+
+
+def _dlg_sections(rec):
+    """ตัวเลือกส่วนเสริมในหน้าต่างใส่ผล (ป้ายบอกสถานะ ไม่ต้องเปิดดู)"""
+    clv_ok = bool(rec.get("clv"))
+    ai_ = rec.get("ai") or {}
+    return {"clv": "📈 ราคาปิด " + ("✅" if clv_ok else "⏳"),
+            "flow": "🧭 CLV อัตโนมัติ",
+            "ai": "🤖 AI" + (" ✅" if ai_.get("decision") or ai_.get("act") or ai_.get("text") else ""),
+            "rep": "📄 รายงานตอนวิเคราะห์",
+            "del": "🗑️ ลบ"}
+
+
+def _dlg_report(store_, rec, rid, fe):
     st.markdown("**ข้อมูลคู่นี้** (รายงานตอนวิเคราะห์)")
     ck = ss.get("dlg_story")
     if not ck or ck[0] != rid or len(ck) < 3:           # สร้างครั้งเดียวต่อคู่ ไม่ต้องคำนวณใหม่ทุกครั้งที่พิมพ์สกอร์
-        try:
-            res_ = res_from_record(rec, store_)
+        with st.spinner("กำลังสร้างรายงาน..."):
             try:
-                import lab as _LAB
-                res_["lab_fwd"] = _LAB.lab_fwd(store_.history)
+                res_ = res_from_record(rec, store_)
+                try:
+                    import lab as _LAB
+                    res_["lab_fwd"] = _LAB.lab_fwd(store_.history)
+                except Exception:  # noqa
+                    pass
+                add_side_live(res_, store_.history, rec.get("id"))
+                add_blend(res_, store_.history, rec.get("id"))
+                add_fade(res_, store_.history)
+                ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
             except Exception:  # noqa
-                pass
-            add_side_live(res_, store_.history, rec.get("id"))
-            add_blend(res_, store_.history, rec.get("id"))
-            add_fade(res_, store_.history)
-            ck = (rid, SP.analysis_story(res_), SP.analysis_document(res_))
-        except Exception:  # noqa
-            ck = (rid, None, None)
+                ck = (rid, None, None)
         ss["dlg_story"] = ck
     if ck[1]:
         show(ck[1], key=f"dlg_story_{rid}")
@@ -3320,14 +3374,7 @@ with tab2:
 # ================================================================ TAB 3
 def _data_stamp():
     """ลายเซ็นของไฟล์ข้อมูล (เวลาแก้ไข + ขนาด) เปลี่ยนเมื่อมีการบันทึกผล/แก้ไขจากเครื่องใดก็ได้"""
-    out = []
-    for fn in ("history.json", "state.json"):
-        try:
-            s_ = os.stat(os.path.join(DATA_DIR, fn))
-            out.append((s_.st_mtime_ns, s_.st_size))
-        except OSError:
-            out.append(None)
-    return tuple(out)
+    return _file_stamp()
 
 
 def stats_live():

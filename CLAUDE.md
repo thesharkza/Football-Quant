@@ -73,6 +73,14 @@ The owner wants the app to run like a bot in the background and send Telegram al
 - Per-system send switches (owner, 22 Dec 2026): `telebot.SYSTEMS` (s ④, f ⑦, t ⑬, h ⑫) shown as toggles in `telegram_ui`; the switched-off list is `state["tg_off"]` (`off_of`; missing = `TG_OFF_DEFAULT` ["t"]: ⑬ paused until the owner trusts its back-end data). `step` reads it from `state.json` and skips those keys without marking them sent, so switching back on sends flags that haven't kicked off. Switches only stop sending; every system keeps collecting and counting.
 - The apiodds thread now starts on any page load, including the login screen (`app` top, after `AUTH_ON`; pulls from the sheet first when `state.json` is missing), so the bot resumes after a reboot without an admin page. The server must still be awake. `AO_VER` 33.
 
+## Settle tab speed (23 Dec 2026)
+
+The owner said the บันทึกผล tab got very slow and the match window showed too much. Each tap reran the page, read `history.json` (~30 MB) twice (`page_store` plus a fresh `Store` in `settle_dialog`), and built the full analysis report (~3 s the first time).
+- `q.Store._load` reads files with `q._json_read`: orjson when installed (about 2.5× faster, in `requirements.txt`), else `json`; files orjson rejects (e.g. NaN) fall back to `json`.
+- `settle_dialog` uses `app.dlg_store()`: the page's Store is reused while `_file_stamp()` (mtime + size of history/state) is unchanged; the save button still loads a fresh `Store` and re-finds the record before `do_settle`.
+- Below the score form, a `segmented_control` ("ดูเพิ่ม", `_dlg_sections`) shows one extra section at a time and computes only that one: 📈 ราคาปิด (CLV panels, ✅/⏳ in the label), 🧭 CLV อัตโนมัติ, 🤖 AI, 📄 รายงานตอนวิเคราะห์ (`_dlg_report`, built on demand), 🗑️ ลบ. Nothing is shown by default.
+- Measured on real data: opening a match 4.6 s → 0.5 s, reruns inside the window 1.2 s → 0.5 s.
+
 ## Login stays on (21 Dec 2026)
 
 The owner asked to stay logged in until they log out or get disconnected, so an open page keeps the app running while data is collected. `app.IDLE_SEC` is `None` by default (no idle logout); `q.session_touch`/`session_alive` treat `None` as no expiry, and password tokens are pruned only after `q.SESSION_PRUNE` 30 days unused. A `keep_alive` fragment (every 60 s) replaces `idle_guard` so an open tab stays connected. Setting Secrets `IDLE_LOGOUT_MINUTES` brings the idle logout back (`SESSION_MINUTES` is no longer read). Password tokens live in server memory, so a server restart still logs out.
