@@ -234,9 +234,10 @@ def gemini_pick(amb, opts):
         for j, x in enumerate(cs):
             lines.append(f"  ตัวเลือก {j}: {x[6]} v {x[8]} · ลีก {x[3]} ({x[4]})")
     model = opts.get("model_ai") or A.MODEL_AI
-    data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
-                        {"contents": [{"role": "user", "parts": [{"text": GEM_PROMPT + "\n".join(lines)}]}],
-                         "generationConfig": {"maxOutputTokens": 4096, "temperature": 0}}, tries=2)
+    with q.gem_tag("🔗 จับคู่ทีม"):
+        data = q._post_json(q.GEMINI_URL.format(model=model), {"content-type": "application/json", "x-goog-api-key": opts["api_key"]},
+                            {"contents": [{"role": "user", "parts": [{"text": GEM_PROMPT + "\n".join(lines)}]}],
+                             "generationConfig": {"maxOutputTokens": 4096, "temperature": 0}}, tries=2, retry_timeout=False)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(pt.get("text", "") for pt in (cand.get("content") or {}).get("parts", []) if not pt.get("thought"))
     try:
@@ -270,7 +271,7 @@ def step(data_dir, af_key, opts, now=None, isp_key=None):
     n_af = fetch_af(d, af_key, now, _af_dates(rows)) if af_key else 0
     got, amb = match(d, now)
     g = 0
-    if amb and (opts or {}).get("api_key") and _used(d, "gem", now) < TM_GEM_DAY:
+    if amb and (opts or {}).get("api_key") and _used(d, "gem", now) < TM_GEM_DAY and not getattr(q, "GEM_PAUSED", False):
         amb = amb[:TM_GEM_BATCH]
         _bump(d, "gem", now)
         try:

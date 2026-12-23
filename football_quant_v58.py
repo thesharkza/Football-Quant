@@ -2654,6 +2654,7 @@ BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องท�
 BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
                  "api_value", "api_value365", "fh_auto", "fh_auto_skip", "fh_auto_skip_b", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
                  "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum", "af_odds", "af_day",
+                 "gem_calls", "aia_day",
                  # การเรียนรู้ตอนบันทึกผล (autosettle บันทึกผลจากเธรดเบื้องหลัง · 23 ธ.ค. 2026) -> หน้าเว็บที่โหลดไว้ก่อนไม่เขียนทับ
                  "weights", "shadow_weights", "learned_rules", "lifecycle", "meta", "guard_rules", "rule_stats")
 SETTLE_KEYS = ("status", "score", "pick_r", "pick_profit", "pick_profit_best", "role_r", "settle_seq", "settled_at",
@@ -6938,12 +6939,82 @@ def _job_check():
     return left
 
 
-def _post_json(url, headers, payload, tries=3):
+# ⏸️ พัก AI ทั้งหมด (24 ธ.ค. 2026 เจ้าของสั่ง): True = ไม่ยิง Gemini เลยทุกงาน (ค่าเริ่มต้นหลังรีบูตจนหน้าเว็บอ่าน state["ai_pause"])
+GEM_PAUSED = globals().get("GEM_PAUSED", True)
+GEM_PAUSE_MSG = "⏸️ พัก AI อยู่ (ตั้งค่าขั้นสูง) · ไม่เรียก Gemini"
+
+# 🧮 ตัวนับการเรียก Gemini (24 ธ.ค. 2026 เจ้าของ: เครดิตลดเร็วผิดปกติ) · ทุกครั้งที่ยิงจริง รวมลองซ้ำ/หมดเวลา
+# GEM_CALLS = {"YYYY-MM-DD|งาน|โมเดล": [ครั้ง, หมดเวลา, ผิดพลาด]} · ชื่องานจาก gem_tag() หรือชื่อเธรด
+GEM_CALLS = globals().get("GEM_CALLS") or {}
+GEM_KEEP_DAYS = 7
+_GEM_TL = globals().get("_GEM_TL") or _threading.local()
+_GEM_LOCK = globals().get("_GEM_LOCK") or _threading.Lock()
+
+
+class gem_tag:
+    """with q.gem_tag("news"): ... -> การเรียก Gemini ในบล็อกนี้นับเป็นงาน news"""
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.old = getattr(_GEM_TL, "tag", None)
+        _GEM_TL.tag = self.name
+        return self
+
+    def __exit__(self, *a):
+        _GEM_TL.tag = self.old
+        return False
+
+
+def _gem_count(url, payload, what):
+    if "generativelanguage" not in str(url):
+        return
+    try:
+        model = (payload or {}).get("model") or str(url).split("/models/")[1].split(":")[0]
+    except Exception:  # noqa
+        model = "?"
+    tn = _threading.current_thread().name
+    tag = getattr(_GEM_TL, "tag", None) or ("หน้าเว็บ" if (_threading.current_thread() is _threading.main_thread()
+                                                          or tn.startswith("ScriptRunner")) else tn.split("-")[0])
+    k = f"{now_th('%Y-%m-%d')}|{tag}|{model}"
+    with _GEM_LOCK:
+        v = GEM_CALLS.setdefault(k, [0, 0, 0])
+        v[{"call": 0, "timeout": 1, "err": 2}[what]] += 1
+        lim = (_dt_mod.datetime.now(TZ_TH) - _dt_mod.timedelta(days=GEM_KEEP_DAYS)).strftime("%Y-%m-%d")
+        for kk in [kk for kk in GEM_CALLS if kk[:10] < lim]:
+            GEM_CALLS.pop(kk)
+
+
+def gem_mirror(state):
+    """ตัวนับในหน่วยความจำ -> state["gem_calls"] (ค่ามากกว่าชนะ ไม่หายตอนรีบูต) -> True ถ้าเปลี่ยน"""
+    with _GEM_LOCK:
+        cur = {k: list(v) for k, v in GEM_CALLS.items()}
+    old = state.get("gem_calls") or {}
+    out = dict(old)
+    for k, v in cur.items():
+        o = old.get(k) or [0, 0, 0]
+        out[k] = [max(a, b) for a, b in zip(v, o)]
+    lim = (_dt_mod.datetime.now(TZ_TH) - _dt_mod.timedelta(days=GEM_KEEP_DAYS)).strftime("%Y-%m-%d")
+    out = {k: v for k, v in out.items() if k[:10] >= lim}
+    with _GEM_LOCK:                                      # หลังรีบูต: เติมค่าที่เคยนับไว้กลับเข้าหน่วยความจำ
+        for k, v in out.items():
+            GEM_CALLS[k] = [max(a, b) for a, b in zip(v, GEM_CALLS.get(k) or [0, 0, 0])]
+    if out != old:
+        state["gem_calls"] = out
+        return True
+    return False
+
+
+def _post_json(url, headers, payload, tries=3, retry_timeout=True):
     """เรียก API: ลองใหม่อัตโนมัติเมื่อเซิร์ฟเวอร์ไม่ว่าง/ตอบช้า (รอ 2, 5 วินาที) และแจ้งความคืบหน้าให้หน้าจอเห็น
-    ถ้าอยู่ในงานเบื้องหลัง จะไม่เกินเวลารวมของงาน และหยุดเมื่อผู้ใช้กดยกเลิก"""
+    ถ้าอยู่ในงานเบื้องหลัง จะไม่เกินเวลารวมของงาน และหยุดเมื่อผู้ใช้กดยกเลิก
+    retry_timeout=False: หมดเวลาแล้วไม่ยิงซ้ำ (Gemini คิดเงินคำขอที่หมดเวลาแล้วด้วย)"""
+    if GEM_PAUSED and "generativelanguage" in str(url):
+        sys.exit(GEM_PAUSE_MSG)
     body = json.dumps(payload).encode("utf-8")
     waits = [2, 5, 10]
     for k in range(tries):
+        _gem_count(url, payload, "call")
         left = _job_check()
         timeout = CALL_TIMEOUT if left is None else max(10, min(CALL_TIMEOUT, left - 5))
         req = urllib.request.Request(url, data=body, headers=headers)
@@ -6955,6 +7026,7 @@ def _post_json(url, headers, payload, tries=3):
             return out
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "ignore")[:300]
+            _gem_count(url, payload, "err")
             if e.code in RETRY_CODES and k < tries - 1:
                 why = API_ERR_TH.get(e.code, f"รหัส {e.code}")
             else:
@@ -6962,12 +7034,14 @@ def _post_json(url, headers, payload, tries=3):
                 extra = f" (ลองแล้ว {tries} ครั้ง) — รอสักครู่แล้วกดวิเคราะห์ใหม่" if e.code in RETRY_CODES else ""
                 sys.exit(f"{msg}{extra} [รหัส {e.code}]" + ("" if e.code in RETRY_CODES or e.code == 402 else f": {detail}"))
         except (TimeoutError, _socket.timeout):
-            if k >= tries - 1:
+            _gem_count(url, payload, "timeout")
+            if k >= tries - 1 or not retry_timeout:
                 sys.exit(f"Gemini ไม่ตอบภายใน {int(timeout)} วินาที (ลองแล้ว {tries} ครั้ง) — รอสักครู่แล้วกดวิเคราะห์ใหม่")
             why = f"Gemini ไม่ตอบภายใน {int(timeout)} วินาที"
         except urllib.error.URLError as e:
             if isinstance(getattr(e, "reason", None), (TimeoutError, _socket.timeout)):
-                if k >= tries - 1:
+                _gem_count(url, payload, "timeout")
+                if k >= tries - 1 or not retry_timeout:
                     sys.exit(f"Gemini ไม่ตอบภายใน {int(timeout)} วินาที (ลองแล้ว {tries} ครั้ง) — รอสักครู่แล้วกดวิเคราะห์ใหม่")
                 why = f"Gemini ไม่ตอบภายใน {int(timeout)} วินาที"
             elif k < tries - 1:
@@ -7117,7 +7191,8 @@ def gemini_search(prompt, model, api_key, max_tokens=4096, temperature=None):
         sys.exit(f"รองรับเฉพาะโมเดล Gemini (ได้รับ '{model}')")
     hdr = {"content-type": "application/json", "x-goog-api-key": api_key}
     try:
-        data = _post_json(INTERACTIONS_URL, hdr, {"model": model, "input": prompt, "tools": [{"type": "google_search"}]}, tries=2)
+        data = _post_json(INTERACTIONS_URL, hdr, {"model": model, "input": prompt, "tools": [{"type": "google_search"}]}, tries=2,
+                          retry_timeout=False)
         acc = {"text": [], "sources": [], "queries": [], "searched": False}
         steps = data.get("steps") if isinstance(data, dict) and data.get("steps") is not None else data
         _walk_interaction(steps, acc)
@@ -7130,14 +7205,17 @@ def gemini_search(prompt, model, api_key, max_tokens=4096, temperature=None):
                     shape.append(str(st_.get("type")) + ":" + ",".join(sorted(k for k in st_ if k != "type"))[:80])
             return {"text": text, "sources": src, "queries": acc["queries"], "api": "interactions",
                     "searched": bool(acc["searched"] or src), "shape": shape if not src else None}
-    except (SystemExit, Exception):  # noqa  (รุ่น/บัญชีที่ยังใช้ช่องทางใหม่ไม่ได้ -> ใช้ช่องทางเดิม)
+    except SystemExit as e:  # noqa  (รุ่น/บัญชีที่ยังใช้ช่องทางใหม่ไม่ได้ -> ใช้ช่องทางเดิม)
+        if "ไม่ตอบภายใน" in str(e.code):                 # หมดเวลา = คิดเงินไปแล้ว -> ไม่ยิงซ้ำทางเดิม (24 ธ.ค. 2026)
+            raise
+    except Exception:  # noqa
         pass
     gen = {"maxOutputTokens": max_tokens}
     if temperature is not None:
         gen["temperature"] = temperature
     data = _post_json(GEMINI_URL.format(model=model), hdr,
                       {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                       "tools": [{"google_search": {}}], "generationConfig": gen})
+                       "tools": [{"google_search": {}}], "generationConfig": gen}, retry_timeout=False)
     cands = data.get("candidates") or []
     if not cands:
         sys.exit("Gemini ไม่ส่งผลการค้นหากลับมา")

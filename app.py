@@ -294,6 +294,13 @@ def _auth_configured():
 
 
 AUTH_ON = _auth_configured()
+if not getattr(q, "_GEM_PAUSE_LOADED", False):      # ⏸️ พัก AI (24 ธ.ค. 2026): อ่านสวิตช์จาก state ครั้งเดียวต่อเซิร์ฟเวอร์ (ไม่มี = พักไว้)
+    try:
+        _sp = os.path.join(DATA_DIR, "state.json")
+        q.GEM_PAUSED = bool((q._json_read(_sp) if os.path.exists(_sp) else {}).get("ai_pause", True))
+        q._GEM_PAUSE_LOADED = True
+    except Exception:  # noqa
+        pass
 try:                                                # 🤖 บอทเบื้องหลัง (22 ธ.ค. 2026): เริ่มเธรดตั้งแต่หน้าแรก (รวมหน้าล็อกอิน) หลังเซิร์ฟเวอร์รีบูต
     import telebot as _TB                           # ไม่ต้องรอ admin เปิดหน้า · Telegram token/chat จาก Secrets (หน่วยความจำเท่านั้น)
     _TB.set_conf(secret("TELEGRAM_BOT_TOKEN"), secret("TELEGRAM_CHAT_ID"))
@@ -1664,6 +1671,18 @@ def ai_auto_ui():
     except Exception:  # noqa
         return
     stt = page_store().state
+    pz = bool(stt.get("ai_pause", True))
+    q.GEM_PAUSED = pz
+    q._GEM_PAUSE_LOADED = True
+    p2 = st.toggle("⏸️ พัก AI ทั้งหมด (ไม่เรียก Gemini ทุกงาน: 🤖 ⑩ ⑪ 🏷️ 📰 🗓️ 🔬 🔗 ค้นบริบทตอนวิเคราะห์อัตโนมัติ อ่านรูป)",
+                   value=pz, key="ai_pause_t")
+    if p2 != pz:
+        stt["ai_pause"] = p2
+        q.GEM_PAUSED = p2
+        page_store().save()
+        st.rerun()
+    if pz:
+        st.caption("พักอยู่: วิเคราะห์อัตโนมัติจาก API ยังทำต่อด้วยราคา/ฟอร์ม แต่ไม่ค้นบริบทและข่าวทีม · ปุ่ม AI กดไม่ได้ · ระบบราคาทุกตัวนับต่อ")
     on = bool(stt.get("ai_auto", True))
     t = st.toggle("🤖 ใช้ Gemini อัตโนมัติ: กด AI วิเคราะห์ให้เอง + ⑩ ตรวจข่าวเมื่อราคาขยับแรง + 🏷️ เหตุผลราคาปิด + 🔗 จับคู่ทีม API-Football",
                   value=on, key="ai_auto_t")
@@ -1677,6 +1696,33 @@ def ai_auto_ui():
                f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ⑪ ทายทิศราคา วันนี้ {AIA._used(d, 'dir', now)}/40 · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
                f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
                + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
+    gem_calls_view(stt)
+
+
+def gem_calls_view(stt):
+    """🧮 การเรียก Gemini จริง แยกงาน/โมเดล (24 ธ.ค. 2026 เจ้าของ: เครดิตลดเร็วผิดปกติ) · รวมลองซ้ำและหมดเวลา"""
+    import pandas as pd
+    try:
+        q.gem_mirror(stt)                                 # รวมตัวนับในหน่วยความจำกับที่เก็บไว้ใน state (ไม่บันทึกจากที่นี่)
+    except Exception:  # noqa
+        pass
+    gc = stt.get("gem_calls") or {}
+    with st.expander("🧮 การเรียก Gemini (นับทุกครั้งที่ยิงจริง รวมลองซ้ำ/หมดเวลา)"):
+        if not gc:
+            st.caption("ยังไม่มีการนับ (เริ่มนับตั้งแต่อัปเดตนี้)")
+            return
+        days = sorted({k[:10] for k in gc}, reverse=True)
+        day = st.selectbox("วัน", days, key="gem_day")
+        rows = []
+        for k, v in gc.items():
+            d, tag, model = k.split("|", 2)
+            if d == day:
+                rows.append({"งาน": tag, "โมเดล": model, "ยิง": v[0], "หมดเวลา": v[1], "ผิดพลาด": v[2]})
+        rows.sort(key=lambda r: -r["ยิง"])
+        tot = sum(r["ยิง"] for r in rows)
+        st.caption(f"รวม {tot} ครั้ง · หมดเวลา {sum(r['หมดเวลา'] for r in rows)} · ผิดพลาด {sum(r['ผิดพลาด'] for r in rows)} "
+                   "· คำขอที่หมดเวลา Google ยังคิดเงิน · งานค้นเว็บ (⑩ ⑪ 🏷️ 🤖 ⚡) คิดค่าค้นหาเพิ่มต่อครั้ง")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
 
 def api_value_section(r_vl, book="Sbobet", tag="⑨"):
@@ -2036,8 +2082,10 @@ def ai_panel(store_, rec, key):
             if _ls_key():
                 st.caption("ก่อนเรียก AI จะดึงข้อมูลทีมจาก API: H2H + นัดล่าสุดพร้อมราคาปิด + โปรแกรมถัดไป (1 ครั้ง) "
                            "และตัวจริงถ้าเหลือไม่เกิน 90 นาทีก่อนเตะ (+1 ครั้ง) · API เว้นระยะราว 1 นาทีต่อครั้ง จึงอาจรอนานขึ้น")
-            dis = bool(why) or not in_hist or not o_["api_key"]
-            if why:
+            dis = bool(why) or not in_hist or not o_["api_key"] or q.GEM_PAUSED
+            if q.GEM_PAUSED:
+                st.caption("กดไม่ได้: " + q.GEM_PAUSE_MSG)
+            elif why:
                 st.caption(f"กดไม่ได้: {why}")
             elif not in_hist:
                 st.caption("กดไม่ได้: ต้องบันทึกการวิเคราะห์ก่อน")
@@ -2414,7 +2462,9 @@ def ai_report_view(store_):
         tg_ = st.checkbox("ส่งผลเข้า Telegram", value=TB.ready(), disabled=not TB.ready(), key="rp_tg",
                           help=None if TB.ready() else "ยังไม่ได้ตั้งค่าบอท (ตั้งค่าขั้นสูง)")
         ml_ = WK.mail_ready() and st.checkbox("ส่งอีเมลด้วย", value=False, key="rp_ml")   # อีเมลแสดงเฉพาะเมื่อใส่ SMTP ใน Secrets
-        if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_, use_container_width=True):
+        if q.GEM_PAUSED:
+            st.caption("กดไม่ได้: " + q.GEM_PAUSE_MSG)
+        if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_ or q.GEM_PAUSED, use_container_width=True):
             store_.state["rp_sel"] = sel_
             import time as _t
             box_ = st.status("⏳ เริ่มวิเคราะห์...", expanded=True)

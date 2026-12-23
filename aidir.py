@@ -245,18 +245,17 @@ def step(data_dir, opts, now=None):
     todo.sort(key=lambda x: str(x[1].get("ko") or ""))
     done = 0
     for mid, it in todo[:AID_PER_TICK]:
-        if AIA._used(d, "dir", now) >= AID_DAY_MAX:
+        if not AIA.take(data_dir, "dir", AID_DAY_MAX, now):
             break
-        AIA._bump(d, "dir", now)
         try:
-            out = ask(dict(it, mid=mid), snaps[mid], now, opts)
+            with q.gem_tag("⑪ ทายทิศราคาปิด"):
+                out = ask(dict(it, mid=mid), snaps[mid], now, opts)
         except (SystemExit, Exception) as e:  # noqa
             out = {"mid": mid, "ko": it.get("ko"), "name": f'{it.get("home", "")} v {it.get("away", "")}', "at": _fmt(now),
                    "picks": {}, "err": f"{type(e).__name__}: {str(e)[:160]}"}
         with AIA._LOCK:
             dd = AIA.load(data_dir)
             dd.setdefault("dir", {})[mid] = out
-            dd["day"] = d["day"]
             AIA.save(data_dir, dd)
         done += 1
     with AIA._LOCK:                                      # ล้างของเก่าที่ปิดผลแล้ว (ผลอยู่ใน state แล้ว)

@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 14                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 16                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -93,6 +93,34 @@ def _used(d, kind, now):
     return d["day"].get(f"{kind}|{_fmt(now)[:10]}", 0)
 
 
+def take(data_dir, kind, cap, now):
+    """จองโควตา Gemini ของวันนี้ 1 ครั้ง บนไฟล์ใต้ล็อก -> True ถ้ายังไม่เกิน cap
+    (24 ธ.ค. 2026: เดิมนับในตัวแปรของแต่ละเธรดแล้วเขียนทับไฟล์ + ตัวนับหายตอนรีบูต -> ⑩ ค้นเกินเพดาน 40/วัน)"""
+    with _LOCK:
+        dd = load(data_dir)
+        if _used(dd, kind, now) >= cap:
+            return False
+        _bump(dd, kind, now)
+        save(data_dir, dd)
+        return True
+
+
+def day_restore(state, data_dir):
+    """state["aia_day"] -> ไฟล์ (ค่ามากกว่าชนะ) · ตัวนับรายวันไม่กลับเป็น 0 หลังรีบูต"""
+    sd = state.get("aia_day") or {}
+    if not sd:
+        return
+    with _LOCK:
+        d = load(data_dir)
+        ch = False
+        for k, v in sd.items():
+            if int(v) > d["day"].get(k, 0):
+                d["day"][k] = int(v)
+                ch = True
+        if ch:
+            save(data_dir, d)
+
+
 # ----------------------------------------------------------------------------- ก) AI อัตโนมัติ
 def ai_due(rec, now):
     """-> True ถ้าคู่นี้ถึงช่วงกด AI ให้อัตโนมัติ"""
@@ -130,16 +158,16 @@ def step_ai(data_dir, key, opts, now=None):
             continue
     done = 0
     for r in sorted(todo, key=lambda x: str(A._ko(x)))[:AIA_PER_TICK]:
-        if _used(d, "ai", now) >= AIA_DAY_MAX:
+        if not take(data_dir, "ai", AIA_DAY_MAX, now):
             break
         t = d["ai"].setdefault(r["id"], {"n": 0})
         t["n"] += 1
         t["at"] = _fmt(_now())
-        _bump(d, "ai", now)
         try:
             isp = key if key and LS.calls_today() < LS.cap(AIA_ISP_STOP) else None
             st_ = q.Store(data_dir)                      # โหลดใหม่ก่อนเขียน (ข้อมูลล่าสุด)
-            out = A.run(st_, r["id"], opts.get("model_ai") or A.MODEL_AI, opts["api_key"], isp_key=isp, data_dir=data_dir)
+            with q.gem_tag("🤖 AI อัตโนมัติ"):
+                out = A.run(st_, r["id"], opts.get("model_ai") or A.MODEL_AI, opts["api_key"], isp_key=isp, data_dir=data_dir)
             out["auto"] = True
             st_.save()
             t.update(ok=True, err=None)
@@ -149,7 +177,6 @@ def step_ai(data_dir, key, opts, now=None):
         with _LOCK:
             dd = load(data_dir)
             dd["ai"][r["id"]] = t
-            dd["day"] = d["day"]
             save(data_dir, dd)
     return done
 
@@ -276,18 +303,17 @@ def step_news(data_dir, opts, now=None):
     todo = [(k, f) for k, f in sorted(candidates(db, now).items(), key=lambda x: x[1].get("at", "")) if k not in d["news"]]
     done = 0
     for k, f in todo[:AIN_PER_TICK]:
-        if _used(d, "news", now) >= AIN_DAY_MAX:
+        if not take(data_dir, "news", AIN_DAY_MAX, now):
             break
-        _bump(d, "news", now)
         try:
-            out = check_news(f, opts)
+            with q.gem_tag("⑩ ข่าวราคาขยับ"):
+                out = check_news(f, opts)
         except (SystemExit, Exception) as e:  # noqa
             out = {"label": "unclear", "err": f"{type(e).__name__}: {str(e)[:160]}", "at": _fmt(_now()), "seen": f.get("at"),
                    "ko": f.get("ko"), "name": f.get("name"), "mid": f["mid"], "kind": f["kind"], "side": f["side"]}
         with _LOCK:
             dd = load(data_dir)
             dd["news"][k] = out
-            dd["day"] = d["day"]
             save(data_dir, dd)
         done += 1
     with _LOCK:                                          # ล้างของเก่าในไฟล์
@@ -390,12 +416,12 @@ def step_why(data_dir, opts, now=None):
     todo.sort(key=lambda x: str(x[0].get("created") or ""), reverse=True)    # ใหม่สุดก่อน
     done = 0
     for r, ln in todo[:WHY_PER_TICK]:
-        if _used(d, "why", now) >= WHY_DAY_MAX:
+        if not take(data_dir, "why", WHY_DAY_MAX, now):
             break
-        _bump(d, "why", now)
         d["why_try"][r["id"]] = d["why_try"].get(r["id"], 0) + 1
         try:
-            out = why_one(r, ln, opts)
+            with q.gem_tag("🏷️ เหตุผลราคาปิด"):
+                out = why_one(r, ln, opts)
         except (SystemExit, Exception):  # noqa
             out = None
         if out:
@@ -407,7 +433,7 @@ def step_why(data_dir, opts, now=None):
                 done += 1
         with _LOCK:
             dd = load(data_dir)
-            dd["day"], dd["why_try"] = d["day"], d["why_try"]
+            dd.setdefault("why_try", {})[r["id"]] = d["why_try"][r["id"]]
             save(data_dir, dd)
     return done
 
@@ -488,8 +514,19 @@ def mirror(state, data_dir, now=None):
     now = now or _now()
     with _LOCK:
         d = load(data_dir)
-    sn = state.setdefault("ai_news", {})
     ch = False
+    lim_d = _fmt(now - timedelta(days=2))[:10]           # ตัวนับรายวัน (โควตา Gemini) -> state · หลังรีบูตไม่เริ่มนับ 0 ใหม่
+    old_d = state.get("aia_day") or {}
+    new_d = {k: max(int(v), int(old_d.get(k, 0))) for k, v in d["day"].items() if k.split("|")[-1] >= lim_d}
+    new_d.update({k: v for k, v in old_d.items() if k not in new_d and k.split("|")[-1] >= lim_d})
+    if new_d != old_d:
+        state["aia_day"] = new_d
+        ch = True
+    try:
+        ch = bool(q.gem_mirror(state)) | ch
+    except Exception:  # noqa
+        pass
+    sn = state.setdefault("ai_news", {})
     for k, v in d["news"].items():
         if k not in sn and v.get("label"):
             sn[k] = [v["label"], v.get("seen"), v.get("ko"), str(v.get("summary") or "")[:60]]
@@ -511,6 +548,11 @@ def mirror(state, data_dir, now=None):
 
 def restore(state, data_dir):
     """หลังรีบูต: ป้ายที่ยังไม่ปิดใน state -> ไฟล์ (ไม่ค้นซ้ำ ไม่เขียนทับ)"""
+    try:
+        day_restore(state, data_dir)
+        q.gem_mirror(dict(state))                        # เติมตัวนับ Gemini ในหน่วยความจำจาก state
+    except Exception:  # noqa
+        pass
     sn = state.get("ai_news") or {}
     if not sn:
         return
@@ -587,12 +629,24 @@ def bg_mirror(data_dir):
 
 
 def _loop(data_dir, ver):
+    try:                                                 # ตัวนับรายวันจาก state ก่อนเริ่มเรียก Gemini (หลังรีบูต)
+        _st = q.Store(data_dir).state
+        day_restore(_st, data_dir)
+        q.gem_mirror(dict(_st))
+    except Exception:  # noqa
+        pass
     while True:
         mod = sys.modules.get("aiauto")
         if mod is None or getattr(mod, "AIA_VER", None) != ver:
             return
         opts, key, on = mod.STATUS.get("_opts"), mod.STATUS.get("_key"), mod.STATUS.get("_on", True)
-        if opts and opts.get("api_key") and on:
+        if getattr(q, "GEM_PAUSED", False):              # ⏸️ พัก AI ทั้งหมด: ไม่เรียก Gemini แต่ยังสำรองผลขึ้น state
+            mod.STATUS.update(state="พัก AI")
+            try:
+                mod.bg_mirror(data_dir)
+            except Exception as e:  # noqa
+                mod.STATUS["mirror_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+        elif opts and opts.get("api_key") and on:
             try:
                 a = mod.step_ai(data_dir, key, opts)
                 b = mod.step_news(data_dir, opts)
