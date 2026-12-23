@@ -28,6 +28,7 @@ VAL_CLOSE_MAX = 15
 VAL_CLOSE_FETCH = 12                     # นาทีก่อนเตะ: ไม้ที่นับยังไม่มีราคาปิด -> apiodds ดึงเพิ่ม 1 ครั้ง
 VAL_NEED, VAL_CLV, VAL_Z = 60, 0.010, 2.0
 VAL_DAY_MAX = 30
+VAL_STOP = "2026-12-23 12:00"            # เจ้าของสั่งหยุดนับ ⑨ และ ⑨b (23 ธ.ค. 2026): ไม่สร้างไม้ใหม่ ไม้ที่เปิดอยู่ติดตามราคาปิด/ผลจนจบ
 VAL_KEEP = 500
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
 
@@ -117,7 +118,7 @@ def update(vl, snaps, sched, now, books=None):
                             cl["clv_c"] = round((1 + f["w"]) * pc - 1, 4)
                         f["close"] = cl
                 continue
-            if not (VAL_LEAD[0] <= lead <= VAL_LEAD[1]):
+            if t >= VAL_STOP or not (VAL_LEAD[0] <= lead <= VAL_LEAD[1]):
                 continue
             hit = find(rows, books)
             if not hit:
@@ -156,7 +157,7 @@ def update(vl, snaps, sched, now, books=None):
 
 def counted(f):
     frm = VAL365_FROM if str(f.get("bid")) in VAL365_BET else VAL_FROM
-    return f.get("rv") == VAL_RV and f.get("at", "") >= frm and not f.get("cap")
+    return f.get("rv") == VAL_RV and frm <= f.get("at", "") < VAL_STOP and not f.get("cap")
 
 
 def watch_kos(vl, now):
@@ -218,7 +219,8 @@ def stats(done, book="Sbobet"):
              "—" if mean is None else f"{mean:+.2%}", None if mean is None else mean >= VAL_CLV),
             ("z", f"≥ {VAL_Z:g}", "—" if z is None else f"{z:.2f}", None if z is None else z >= VAL_Z)]
     if n < VAL_NEED:
-        verdict = f"รอข้อมูล: {n}/{VAL_NEED} ไม้"
+        verdict = (f"หยุดนับ {VAL_STOP[:10]} (เจ้าของสั่ง) · ได้ {n}/{VAL_NEED} ไม้"
+                   + ("" if mean is None else f" · CLV {mean:+.2%}") + " · ไม่ได้ตัดสิน")
     else:
         verdict = f"ผ่าน: ราคา {book} ที่ดีกว่า Pinnacle ได้เปรียบจริงถึงราคาปิด" if all(c[3] for c in crit) else "ไม่ผ่าน: ได้เปรียบตอนเจอไม่คงถึงราคาปิด"
     return {"n": n, "mean": mean, "z": z, "moved": (moved.count("for"), moved.count("against")), "crit": crit,
