@@ -164,6 +164,14 @@ def fetch(rec, key, data_dir=None, history=None, now=None, ko=None):
         at["err"].append(str(e)[:160])
     except Exception as e:  # noqa
         at["err"].append(f"{type(e).__name__}: {str(e)[:120]}")
+    if at["err"] and not at.get("lu"):                  # iSports ไม่ได้ข้อมูลครบ -> ผู้เล่นเจ็บ/ตัวจริงจาก API-Football (afb · 23 ธ.ค. 2026)
+        try:
+            import afb as AFB
+            af = AFB.team_fallback(dict(rec, api_team=at), data_dir, now, ko)
+            if af:
+                at["af"] = af
+        except Exception as e:  # noqa
+            at["err"].append(f"API-Football: {type(e).__name__}: {str(e)[:100]}")
     rec["api_team"] = at
     return at
 
@@ -233,6 +241,11 @@ def context_lines(rec, ko=None):
             out.append(f'  {th} {lu.get(side + "Formation") or ""}: ' + ", ".join(lu.get(side + "Lineup") or []))
             if lu.get(side + "Backup"):
                 out.append(f'  สำรอง{th}: ' + ", ".join(lu[side + "Backup"]))
+    try:
+        import afb as AFB
+        out += AFB.context_lines(at.get("af"))
+    except Exception:  # noqa
+        pass
     for e in at.get("err") or []:
         out.append(f"หมายเหตุ: {e}")
     return out

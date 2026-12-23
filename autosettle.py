@@ -94,8 +94,17 @@ def step(data_dir, now=None):
         return 0
     STATUS["state"] = "ทำงานอยู่"
     STATUS["at"] = now.strftime("%Y-%m-%d %H:%M")
-    todo = due(store.history, now)
+    rows = _cached_rows()
+    try:                                               # สำรองจาก API-Football เมื่อ iSports ไม่มีผล (afb · 23 ธ.ค. 2026 เจ้าของสั่ง)
+        import afb as AFB
+        for mid_, m_ in AFB.score_rows(data_dir, store.history, now, rows).items():
+            if not (rows.get(mid_) and LS.finished(rows[mid_])):
+                rows[mid_] = m_
+    except Exception as e:  # noqa
+        STATUS["af_err"] = f"{type(e).__name__}: {str(e)[:160]}"
+    todo = due(store.history, now, rows)
     n = 0
+    n_af = 0
     for r, m, sc in todo[:AS_MAX]:
         st_ = q.Store(data_dir)                        # ข้อมูลล่าสุดก่อนบันทึกแต่ละคู่ (หน้าเว็บ/เธรดอื่นอาจเพิ่งบันทึก)
         rec = next((x for x in st_.history if x.get("id") == r["id"]), None)
@@ -104,16 +113,19 @@ def step(data_dir, now=None):
         try:
             rec.setdefault("paper", bool(st_.params.get("risk_paper_default", False)))
             LS.link(rec, m)
-            if LS.ht_ready(m) and not FH.ht_problem(rec, *LS.ht(m), sc):
+            if LS.ht_ready(m) and not m.get("_noht") and not FH.ht_problem(rec, *LS.ht(m), sc):
                 FH.apply_ht(rec, *LS.ht(m), sc)
             rec["auto_settle"] = now.strftime("%Y-%m-%d %H:%M")
+            if m.get("_src") == "af":
+                rec["auto_settle_src"] = "api-football"
             q.do_settle(st_, rec, int(sc[0]), int(sc[1]))
             n += 1
+            n_af += m.get("_src") == "af"
         except Exception as e:  # noqa
             STATUS["err"] = f"{rec.get('id')}: {type(e).__name__}: {str(e)[:160]}"
     if n:
         STATUS["n"] = STATUS.get("n", 0) + n
-        STATUS["last"] = f'{now.strftime("%H:%M")} บันทึก {n} คู่'
+        STATUS["last"] = f'{now.strftime("%H:%M")} บันทึก {n} คู่' + (f" (จาก API-Football {n_af})" if n_af else "")
     return n
 
 
