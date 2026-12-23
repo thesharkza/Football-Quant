@@ -1,6 +1,6 @@
 """API-Football เป็นแหล่งสำรองเมื่อ iSports ใช้ไม่ได้ (23 ธ.ค. 2026 · เจ้าของสั่ง "ถ้าไม่ได้จริง ๆ ให้ไปใช้ API-Football")
 
-โควตา API-Football ของตัวเอง (แผนฟรี 100 ครั้ง/วัน) · key จาก Secrets APIFOOTBALL_KEY (aiauto.STATUS["_af"] · ไม่บันทึกที่ไหน)
+โควตา API-Football ของตัวเอง (เจ้าของซื้อแผน 7,500 ครั้ง/วัน 23 ธ.ค. 2026 · เดิมแผนฟรี 100) · key จาก Secrets APIFOOTBALL_KEY (aiauto.STATUS["_af"] · ไม่บันทึกที่ไหน)
 นับครั้งในไฟล์ af_fb.json · งานในไฟล์นี้รวมกันไม่เกิน AFB_DAY ครั้ง/วัน (teammap ใช้ของตัวเองอีกไม่เกิน TM_AF_*)
 
 1) สกอร์สำรองให้บันทึกผลอัตโนมัติ (autosettle.step เรียก score_rows)
@@ -10,29 +10,46 @@
      ไม่จับจากชื่อ · ทีมเหย้า/เยือนกลับด้านกับรหัสทีมที่รู้ = ข้าม
    · fixtures?ids= (ครั้งละ ≤ 20 คู่) ทุก ≥ AFB_GAP นาที · จบ (FT) = สกอร์ 90 นาที score.fulltime · ต่อเวลา/จุดโทษ (AET/PEN) = ข้าม
 2) ข้อมูลทีมสำรองให้ AI (apiteam.fetch): iSports ล้มเหลว -> ผู้เล่นเจ็บ/แบน + ตัวจริง (ภายใน 90 นาทีก่อนเตะ) จาก API-Football
-3) 🧪 ทดสอบความถี่ราคา API-Football (odds_step จากเธรด aiauto): คู่ของเราที่จะเตะใน AFO_AHEAD ชม. (ใกล้เตะก่อน)
+3) 🧪 ทดสอบความถี่ราคา + 🚚 เกณฑ์ย้ายแหล่งราคา (odds_step / migrate_check ในเธรดของไฟล์นี้ · ดูรายละเอียดใน CLAUDE.md)
+   (เดิม: odds_step จากเธรด aiauto): คู่ของเราที่จะเตะใน AFO_AHEAD ชม. (ใกล้เตะก่อน)
    ดึง odds?fixture= ทุก AFO_GAP นาที (≤ AFO_DAY ครั้ง/วัน) เก็บเวลาอัปเดตของ API + เรต/น้ำหลัก Pinnacle/Bet365/ค่ากลาง
    เทียบกับราคา iSports รอบเดียวกัน (apiodds.LAST_SNAPS) -> ดูว่าราคาเปลี่ยนถี่พอใช้กับระบบราคาไหม · ดูอย่างเดียว ไม่นับเป็นระบบ
 """
 import json
 import os
 import statistics as _st
+import sys
 import time
 from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
 AFB_FILE = "af_fb.json"
-AFB_DAY = 45                     # ครั้ง/วัน รวมทุกงานในไฟล์นี้
+AFB_VER = 1                      # เธรดของไฟล์นี้ (เปลี่ยนเมื่อแก้ลูป)
+AFB_TICK = 30                    # วินาทีต่อรอบ
+AFB_DAY = 5000                   # ครั้ง/วัน รวมทุกงานในไฟล์นี้ (แผน 7,500/วัน · 23 ธ.ค. 2026 · เดิม 45 ตอนแผนฟรี)
 AFB_AFTER = 130                  # นาทีหลังเตะ
 AFB_LATE = 180                   # นาทีหลังเตะ: iSports ยังไม่ให้ผล -> ใช้ API-Football แม้ iSports ยังไม่หมด
 AFB_GAP = 20                     # นาทีระหว่างการดึงสกอร์
 AFB_IDS = 20                     # fixtures?ids= รับได้ครั้งละ 20
-AFO_GAP = 15                     # นาทีระหว่างการดึงราคา (ทดสอบ)
-AFO_DAY = 24
+AFO_GAP_OUR = 10                 # นาทีระหว่างรอบ: คู่ของเรา (เกิน 60 นาทีก่อนเตะ)
+AFO_GAP = 5                      # คู่ของเรา ≤ 60 นาทีก่อนเตะ
+AFO_GAP_OTHER = 30               # นัดอื่นที่จับคู่ทีมแล้ว
+AFO_GAP_CLOSE = 5                # ทุกคู่ ≤ AFO_CLOSE นาทีก่อนเตะ (เก็บราคาปิด)
+AFO_DAY = 4000
+AFO_STEP = 15                    # ครั้งต่อรอบเธรด
+AFO_UPDS = 80                    # เวลาอัปเดตที่เก็บต่อคู่
+AFO_DONE_KEEP = 600              # แถวย่อของคู่ที่จบแล้ว
+# เกณฑ์ย้ายแหล่งราคา (ตั้ง 23 ธ.ค. 2026 ก่อนมีผล · ห้ามเปลี่ยนภายหลัง)
+AFM_FROM = "2026-12-24 00:00"    # นับคู่ที่เตะตั้งแต่เวลานี้ (ไทย)
+AFM_NEED = 30
+AFM_CAPTURE = 0.80
+AFM_LINE = 0.90
+AFM_WDIFF = 0.03
+AFM_GAP = 15
+AFM_PIN = 0.80
 AFO_AHEAD = 6                    # ชม.
 AFO_CLOSE = 15                   # นาทีก่อนเตะ: รอบสุดท้ายในช่วงนี้ = ราคาปิด
-AFO_KEEP = 40                    # คู่ที่เก็บผลทดสอบ
 FT_OK = ("FT",)                  # จบใน 90 นาที (AET/PEN = ข้าม เพราะต้องใช้สกอร์ 90 นาที)
 
 
@@ -48,6 +65,10 @@ def load(data_dir):
         d = {}
     for k in ("day", "fx", "odds"):
         d.setdefault(k, {})
+    if not isinstance(d.get("done"), list):
+        d["done"] = []
+    if any("s" in o for o in d["odds"].values()):       # รูปแบบเก่า (เก็บทุกรอบ) -> เริ่มใหม่
+        d["odds"] = {}
     return d
 
 
@@ -61,6 +82,11 @@ def save(data_dir, d):
 
 def af_key():
     try:
+        import apifootball as AF
+        if AF.AF_OFF:
+            return None
+        if STATUS.get("_key"):
+            return STATUS["_key"]
         import aiauto as AIA
         return AIA.STATUS.get("_af")
     except Exception:  # noqa
@@ -282,7 +308,7 @@ def _cons(rows):
 
 
 def _isp_now(mid):
-    """ค่ากลาง iSports ตอนนี้ (apiodds.LAST_SNAPS) -> {"at", "hdp": [...], "ou": [...]} หรือ None"""
+    """ค่ากลาง iSports ล่าสุด (apiodds.LAST_SNAPS) -> {"at", "hdp": [...], "ou": [...]} หรือ None"""
     try:
         import apiodds as AO
         ls_ = getattr(AO, "LAST_SNAPS", None) or {}
@@ -301,10 +327,38 @@ def _isp_now(mid):
     return out
 
 
-def odds_pick(history, now, tm, d):
-    """คู่ที่จะทดสอบรอบนี้ (ใกล้เตะก่อน) -> (rec, fid, ko) หรือ None"""
+def _pt(s):
+    try:
+        return datetime.strptime(str(s)[:16], "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _upd_min(iso):
+    """เวลาอัปเดตของ API (ISO) -> นาทีนับจาก epoch (int) หรือ None"""
+    try:
+        t = datetime.fromisoformat(str(iso))
+    except (TypeError, ValueError):
+        return None
+    if t.tzinfo is not None:
+        t = t.astimezone(__import__("datetime").timezone.utc).replace(tzinfo=None)
+    return int((t - datetime(1970, 1, 1)).total_seconds() // 60)
+
+
+def _due_gap(our, mins_left):
+    """นาทีระหว่างรอบของคู่นี้"""
+    if mins_left <= AFO_CLOSE:
+        return AFO_GAP_CLOSE
+    if our:
+        return AFO_GAP if mins_left <= 60 else AFO_GAP_OUR
+    return AFO_GAP_OTHER
+
+
+def odds_due(history, now, tm, d):
+    """คู่ที่ถึงรอบดึงราคา -> [(fid, ko, ชื่อ, mid, ของเรา)] ใกล้เตะก่อน
+    ของเรา = ระเบียน src="api" ที่รอผล · อื่น ๆ = นัด iSports ที่จับคู่กับ API-Football แล้ว (ตารางจับคู่ทีม 🔗)"""
     import rank
-    best = None
+    cand = {}
     for r in history:
         if r.get("src") != "api" or r.get("status") != "pending":
             continue
@@ -312,104 +366,193 @@ def odds_pick(history, now, tm, d):
         if ko is None or not (0 < (ko - now).total_seconds() <= AFO_AHEAD * 3600):
             continue
         fid, _ok = fid_of(r, tm)
-        if not fid:
+        if fid:
+            f_ = r.get("features") or {}
+            cand[str(fid)] = (ko, f'{f_.get("home", "")} v {f_.get("away", "")}', str((r.get("api_auto") or {}).get("mid") or ""), True)
+    afx = {str(x[0]): x for xs in (tm.get("afx") or {}).values() for x in xs}
+    for mid, pr in (tm.get("pairs") or {}).items():
+        fid = str((pr or [None])[0] or "")
+        x = afx.get(fid)
+        if not x or fid in cand:
             continue
-        o = d["odds"].get(str(fid)) or {}
-        last = o.get("s", [{}])[-1].get("t") if o.get("s") else None
-        if last and (now - datetime.strptime(last, "%Y-%m-%d %H:%M")).total_seconds() < AFO_GAP * 60:
+        ko = datetime(1970, 1, 1) + timedelta(seconds=int(x[1]) + 7 * 3600)
+        if 0 < (ko - now).total_seconds() <= AFO_AHEAD * 3600:
+            cand[fid] = (ko, f"{x[6]} v {x[8]}", str(mid), False)
+    out = []
+    for fid, (ko, nm, mid, our) in cand.items():
+        o = d["odds"].get(fid) or {}
+        last = _pt((o.get("last") or {}).get("t"))
+        left = (ko - now).total_seconds() / 60
+        if last and (now - last).total_seconds() < _due_gap(our, left) * 60 - 20:
             continue
-        if best is None or ko < best[2]:
-            best = (r, str(fid), ko)
-    return best
+        out.append((fid, ko, nm, mid, our))
+    out.sort(key=lambda x: (not x[4], x[1]))
+    return out
+
+
+def _sample(resp, mid, now):
+    import apifootball as AF
+    v = AF.odds_view(resp.get("response"))
+    smp = {"t": now.strftime("%Y-%m-%d %H:%M"), "upd": (v.get("upd") or "")[:19], "nb": v.get("books")}
+    names = {str(b[0]).lower().replace(" ", "") for mk in ("ah", "ou") for b in (v.get(mk) or [])}
+    names |= {str(x).lower().replace(" ", "") for x in v.get("sharp") or []}
+    smp["has"] = "".join(c for c, k in (("P", "pinnacle"), ("S", "sbobet"), ("B", "bet365")) if k in names)
+    for mk in ("ah", "ou"):
+        smp[mk] = _cons(v.get(mk) or [])
+    smp["isp"] = _isp_now(mid)
+    return smp
 
 
 def odds_step(data_dir, history, now=None, key=None):
-    """หนึ่งรอบทดสอบ (เรียกจากเธรด aiauto) -> True ถ้าดึง"""
-    import apifootball as AF
+    """หนึ่งรอบ (เธรด afb) -> จำนวนครั้งที่ดึง"""
     import teammap as TM
     now = now or _now()
     key = key or af_key()
     if not key:
-        return False
+        return 0
     d = load(data_dir)
-    if d["day"].get("o|" + now.strftime("%Y-%m-%d"), 0) >= AFO_DAY or used(d, now) >= AFB_DAY:
-        return False
-    pk = odds_pick(history, now, TM.load(data_dir), d)
-    if not pk:
-        return False
-    r, fid, ko = pk
-    resp, err = _get(d, now, "/odds", {"fixture": fid}, key)
     k = "o|" + now.strftime("%Y-%m-%d")
-    d["day"][k] = d["day"].get(k, 0) + 1
-    o = d["odds"].setdefault(fid, {"name": f'{(r.get("features") or {}).get("home", "")} v {(r.get("features") or {}).get("away", "")}',
-                                   "ko": ko.strftime("%Y-%m-%d %H:%M"), "mid": str((r.get("api_auto") or {}).get("mid") or ""), "s": []})
-    smp = {"t": now.strftime("%Y-%m-%d %H:%M")}
-    if err or not isinstance(resp, dict):
-        smp["err"] = (err or "ไม่มีข้อมูล")[:80]
-    else:
-        v = AF.odds_view(resp.get("response"))
-        smp["upd"] = (v.get("upd") or "")[:19]
-        smp["books"] = v.get("books")
-        for mk in ("ah", "ou"):
-            rows = v.get(mk) or []
-            smp[mk] = _cons(rows)
-            for bk in ("Pinnacle", "Bet365"):
-                b = next((x for x in rows if x[0] == bk), None)
-                if b:
-                    smp[f"{mk}_{bk[0]}"] = [b[1], b[2], b[3]]
-        smp["isp"] = _isp_now(o["mid"])
-    o["s"].append(smp)
-    if len(d["odds"]) > AFO_KEEP:
-        for f in sorted(d["odds"], key=lambda f: d["odds"][f].get("ko", ""))[:len(d["odds"]) - AFO_KEEP]:
-            d["odds"].pop(f, None)
+    due = odds_due(history, now, TM.load(data_dir), d)
+    n = 0
+    for fid, ko, nm, mid, our in due[:AFO_STEP]:
+        if d["day"].get(k, 0) >= AFO_DAY or used(d, now) >= AFB_DAY:
+            break
+        resp, err = _get(d, now, "/odds", {"fixture": fid}, key)
+        d["day"][k] = d["day"].get(k, 0) + 1
+        n += 1
+        o = d["odds"].setdefault(fid, {"name": nm, "ko": ko.strftime("%Y-%m-%d %H:%M"), "mid": mid, "our": our,
+                                       "n": 0, "err": 0, "upds": [], "chg": 0})
+        o["our"] = o.get("our") or our
+        if err or not isinstance(resp, dict) or not (resp.get("response") or []):
+            o["err"] = o.get("err", 0) + 1
+            o["last_err"] = (err or "ไม่มีราคา")[:80]
+            o["last"] = dict(o.get("last") or {}, t=now.strftime("%Y-%m-%d %H:%M"))
+            continue
+        smp = _sample(resp, mid, now)
+        sig = json.dumps([smp.get("ah"), smp.get("ou")])
+        if o.get("sig") is not None and sig != o["sig"]:
+            o["chg"] = o.get("chg", 0) + 1
+        o["sig"] = sig
+        o["n"] = o.get("n", 0) + 1
+        um = _upd_min(smp.get("upd"))
+        if um is not None and um not in o["upds"]:
+            o["upds"] = (o["upds"] + [um])[-AFO_UPDS:]
+        o["last"] = smp
+        if (ko - now).total_seconds() / 60 <= AFO_CLOSE:
+            o["close"] = smp
+    _finalize(d, now)
     save(data_dir, d)
-    return True
+    return n
+
+
+def _gaps(upds):
+    xs = sorted(upds or [])
+    return [b - a for a, b in zip(xs, xs[1:])]
+
+
+def _close_cmp(o):
+    """ราคาปิดของทั้งสองแหล่ง (ดึง ≤ AFO_CLOSE นาทีก่อนเตะทั้งคู่) -> {"ah": (เส้นตรง, น้ำต่าง|None), "ou": ...} หรือ None"""
+    c = o.get("close")
+    ko = _pt(o.get("ko"))
+    if not c or not ko:
+        return None
+    isp = c.get("isp") or {}
+    it = _pt(isp.get("at"))
+    if not it or not (0 <= (ko - it).total_seconds() / 60 <= AFO_CLOSE):
+        return None
+    out = {}
+    for mk, ik in (("ah", "hdp"), ("ou", "ou")):
+        a_, i_ = c.get(mk), isp.get(ik)
+        if a_ and i_:
+            same = abs(float(a_[0]) - float(i_[0])) < 1e-6
+            out[mk] = (same, round(abs(a_[1] - i_[1]), 3) if same else None)
+    return out or None
+
+
+def _finalize(d, now):
+    """คู่ที่เตะไปแล้ว > 30 นาที -> แถวย่อใน d["done"] แล้วลบออกจาก d["odds"]"""
+    for fid in list(d["odds"]):
+        o = d["odds"][fid]
+        ko = _pt(o.get("ko"))
+        if not ko or (now - ko).total_seconds() < 1800:
+            continue
+        g = _gaps(o.get("upds"))
+        cc = _close_cmp(o) or {}
+        c = o.get("close") or {}
+        d["done"].append([fid, o.get("ko"), bool(o.get("our")), o.get("n", 0), len(o.get("upds") or []),
+                          _st.median(g) if g else None, o.get("chg", 0), bool(o.get("close")),
+                          (cc.get("ah") or (None, None))[0], (cc.get("ou") or (None, None))[0],
+                          (cc.get("ah") or (None, None))[1], (cc.get("ou") or (None, None))[1],
+                          c.get("has", ""), c.get("nb"), o.get("name", "")[:60]])
+        d["odds"].pop(fid)
+    if len(d["done"]) > AFO_DONE_KEEP:
+        d["done"] = d["done"][-AFO_DONE_KEEP:]
+
+
+# ----------------------------------------------------------------------------- เกณฑ์ย้ายราคาไป API-Football (ลงทะเบียนก่อนนับ)
+def migrate_check(d, history=None):
+    """เกณฑ์ย้ายแหล่งราคา iSports -> API-Football (ตั้ง 23 ธ.ค. 2026 ก่อนมีผล · ห้ามเปลี่ยนตัวเลขภายหลัง)
+    นับคู่ที่เตะตั้งแต่ AFM_FROM · ตัดสินเมื่อมีราคาปิดทั้งสองแหล่ง ≥ AFM_NEED คู่"""
+    rows = [x for x in d.get("done") or [] if str(x[1] or "") >= AFM_FROM]
+    ours = [x for x in rows if x[2]]
+    both = [x for x in rows if x[8] is not None or x[9] is not None]
+    ah = [x[8] for x in both if x[8] is not None]
+    ou = [x[9] for x in both if x[9] is not None]
+    wd = [w for x in both for w in (x[10], x[11]) if w is not None]
+    gp = [x[5] for x in rows if x[5] is not None]
+    pin = [("P" in (x[12] or "")) for x in rows if x[7]]
+    def pct(xs):
+        return (sum(xs) / len(xs)) if xs else None
+    items = [
+        ("ได้ราคาปิด API-Football ของคู่เรา", pct([x[7] for x in ours]), AFM_CAPTURE, "≥", "pct"),
+        ("เรตแฮนดิแคปปิดตรง iSports", pct(ah), AFM_LINE, "≥", "pct"),
+        ("เรตสูง/ต่ำปิดตรง iSports", pct(ou), AFM_LINE, "≥", "pct"),
+        ("น้ำปิดต่างกัน (ค่ากลาง · เรตเดียวกัน)", _st.median(wd) if wd else None, AFM_WDIFF, "≤", "w"),
+        ("ห่างระหว่างอัปเดตราคาของ API (ค่ากลาง)", _st.median(gp) if gp else None, AFM_GAP, "≤", "min"),
+        ("มี Pinnacle ตอนราคาปิด", pct(pin), AFM_PIN, "≥", "pct"),
+    ]
+    res = []
+    for nm, v, th, op, kind in items:
+        ok = None if v is None else (v >= th if op == "≥" else v <= th)
+        res.append({"name": nm, "v": v, "th": th, "op": op, "ok": ok, "kind": kind})
+    n = len(both)
+    if n < AFM_NEED:
+        verdict = f"⏳ เก็บอยู่ {n}/{AFM_NEED} คู่ที่มีราคาปิดทั้งสองแหล่ง"
+    elif all(r["ok"] for r in res):
+        verdict = "✅ ผ่าน: ย้ายแหล่งราคาไป API-Football ได้ (ระบบ ④–⑬ เริ่มนับใหม่ เกณฑ์เดิม)"
+    else:
+        verdict = "❌ ไม่ผ่าน: ยังใช้ราคา iSports ต่อ"
+    ref = {"rows": len(rows), "ours": len(ours), "sbo": pct([("S" in (x[12] or "")) for x in rows if x[7]]),
+           "b365": pct([("B" in (x[12] or "")) for x in rows if x[7]]),
+           "books": _st.median([x[13] for x in rows if x[13]]) if any(x[13] for x in rows) else None}
+    return {"n": n, "need": AFM_NEED, "items": res, "verdict": verdict, "ref": ref}
 
 
 def odds_summary(d):
-    """ผลทดสอบความถี่ราคา -> (สรุปรวม dict, [แถวต่อคู่])"""
-    rows, gaps_all, chg_all, n_all = [], [], 0, 0
-    close_cmp = []
-    for fid, o in sorted(d.get("odds", {}).items(), key=lambda x: x[1].get("ko", ""), reverse=True):
-        ss = [s for s in o.get("s") or [] if not s.get("err")]
-        if not ss:
-            continue
-        upds = sorted({s.get("upd") for s in ss if s.get("upd")})
-        gaps = []
-        for a, b in zip(upds, upds[1:]):
-            try:
-                gaps.append((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 60)
-            except ValueError:
-                pass
-        sig = [(json.dumps(s.get("ah")), json.dumps(s.get("ou"))) for s in ss]
-        chg = sum(1 for a, b in zip(sig, sig[1:]) if a != b)
-        n_all += max(len(ss) - 1, 0)
-        chg_all += chg
-        gaps_all += gaps
-        last = ss[-1]
-        try:
-            near = (datetime.strptime(o["ko"], "%Y-%m-%d %H:%M") - datetime.strptime(last["t"], "%Y-%m-%d %H:%M")).total_seconds() / 60 <= AFO_CLOSE
-        except (KeyError, ValueError):
-            near = False
+    """ผลทดสอบความถี่ราคา -> (สรุปรวม dict, [แถวต่อคู่ที่ยังไม่เตะ/เพิ่งเตะ + คู่ที่จบแล้วล่าสุด])"""
+    rows = []
+    for fid, o in sorted(d.get("odds", {}).items(), key=lambda x: x[1].get("ko", "")):
+        last = o.get("last") or {}
+        g = _gaps(o.get("upds"))
         isp = last.get("isp") or {}
-        cmpv = {}
-        for mk, ik in (("ah", "hdp"), ("ou", "ou")):
-            a_, i_ = last.get(mk), isp.get(ik)
-            if a_ and i_:
-                cmpv[mk] = (a_[0] == i_[0], round(abs(a_[1] - i_[1]), 3) if a_[0] == i_[0] else None)
-        if near and cmpv:
-            close_cmp.append(cmpv)
-        rows.append({"คู่": o.get("name", ""), "เตะ": o.get("ko", "")[5:], "ดึง": len(ss), "เวลาอัปเดตต่างกัน": len(upds),
-                     "ราคาเปลี่ยน (ครั้ง)": chg, "ห่างระหว่างอัปเดต (นาที)": f"{_st.median(gaps):.0f}" if gaps else "—",
-                     "อัปเดตล่าสุดของ API": _th(last.get("upd")),
-                     "แฮนดิแคป AF / iSports": _cmp_txt(last.get("ah"), isp.get("hdp")),
-                     "สูง/ต่ำ AF / iSports": _cmp_txt(last.get("ou"), isp.get("ou")), "ราคาปิด": "✓" if near else ""})
-    same = {mk: [c[mk][0] for c in close_cmp if mk in c] for mk in ("ah", "ou")}
-    wd = [c[mk][1] for c in close_cmp for mk in ("ah", "ou") if mk in c and c[mk][1] is not None]
-    summ = {"pairs": len(rows), "pulls": sum(r["ดึง"] for r in rows), "chg": chg_all, "n": n_all,
-            "gap": _st.median(gaps_all) if gaps_all else None, "close": len(close_cmp),
-            "same_ah": (sum(same["ah"]), len(same["ah"])), "same_ou": (sum(same["ou"]), len(same["ou"])),
-            "wdiff": _st.median(wd) if wd else None}
+        rows.append({"คู่": o.get("name", ""), "ของเรา": "✓" if o.get("our") else "", "เตะ": o.get("ko", "")[5:], "ดึง": o.get("n", 0),
+                     "เวลาอัปเดตต่างกัน": len(o.get("upds") or []), "ราคาเปลี่ยน": o.get("chg", 0),
+                     "ห่างระหว่างอัปเดต (นาที)": f"{_st.median(g):.0f}" if g else "—",
+                     "อัปเดตล่าสุดของ API": _th(last.get("upd")), "เจ้า": f'{last.get("nb") or "—"} {last.get("has", "")}',
+                     "แฮนดิแคป AF | iSports": _cmp_txt(last.get("ah"), isp.get("hdp")),
+                     "สูง/ต่ำ AF | iSports": _cmp_txt(last.get("ou"), isp.get("ou")),
+                     "ราคาปิด": "✓" if o.get("close") else "", "ผิดพลาด": o.get("err", 0) or ""})
+    for x in reversed((d.get("done") or [])[-60:]):
+        f = lambda b: "—" if b is None else ("✓" if b else "✗")   # noqa: E731
+        rows.append({"คู่": x[14], "ของเรา": "✓" if x[2] else "", "เตะ": str(x[1])[5:], "ดึง": x[3], "เวลาอัปเดตต่างกัน": x[4],
+                     "ราคาเปลี่ยน": x[6], "ห่างระหว่างอัปเดต (นาที)": f"{x[5]:.0f}" if x[5] is not None else "—",
+                     "อัปเดตล่าสุดของ API": "จบแล้ว", "เจ้า": f'{x[13] or "—"} {x[12] or ""}',
+                     "แฮนดิแคป AF | iSports": f"เรตปิด {f(x[8])}" + (f" น้ำต่าง {x[10]:.3f}" if x[10] is not None else ""),
+                     "สูง/ต่ำ AF | iSports": f"เรตปิด {f(x[9])}" + (f" น้ำต่าง {x[11]:.3f}" if x[11] is not None else ""),
+                     "ราคาปิด": "✓" if x[7] else "", "ผิดพลาด": ""})
+    pulls = sum(o.get("n", 0) for o in d.get("odds", {}).values()) + sum(x[3] for x in d.get("done") or [])
+    summ = {"open": len(d.get("odds", {})), "done": len(d.get("done") or []), "pulls": pulls,
+            "pairs": len(d.get("odds", {})) + len(d.get("done") or [])}
     return summ, rows
 
 
@@ -429,30 +572,81 @@ def _cmp_txt(a, i):
     return f"{f(a)} | {f(i)}"
 
 
+# ----------------------------------------------------------------------------- เธรดของตัวเอง (ไม่รอ Gemini)
+STATUS = {}
+
+
+def set_key(key):
+    if key:
+        STATUS["_key"] = key
+
+
+def _loop(data_dir, ver):
+    while True:
+        mod = sys.modules.get("afb")
+        if mod is None or getattr(mod, "AFB_VER", None) != ver:
+            return
+        key = mod.af_key()
+        if key:
+            try:
+                import teammap as TM
+                try:
+                    import aiauto as AIA
+                    opts = AIA.STATUS.get("_opts")
+                    isp_key = AIA.STATUS.get("_key")
+                except Exception:  # noqa
+                    opts, isp_key = None, None
+                tm = TM.step(data_dir, key, opts, isp_key=isp_key)
+                if tm:
+                    mod.STATUS["tm"] = tm
+            except Exception as e:  # noqa
+                mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+            try:
+                n = mod.odds_step(data_dir, q.Store(data_dir).history, key=key)
+                if n:
+                    mod.STATUS["afo_at"] = mod._now().strftime("%Y-%m-%d %H:%M")
+                    mod.STATUS["afo_n"] = n
+                mod.STATUS.pop("afo_err", None)
+            except (SystemExit, Exception) as e:  # noqa
+                mod.STATUS["afo_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+        time.sleep(AFB_TICK)
+
+
+def ensure(data_dir, key=None):
+    """เริ่มเธรด (ครั้งเดียวต่อเซิร์ฟเวอร์) · ทุกหน้าโหลดส่ง key ใหม่ (เก็บในหน่วยความจำเท่านั้น)"""
+    import threading
+    set_key(key)
+    name = f"afb-{AFB_VER}"
+    if any(t.name == name and t.is_alive() for t in threading.enumerate()):
+        return
+    threading.Thread(target=_loop, args=(data_dir, AFB_VER), name=name, daemon=True).start()
+
+
 # ----------------------------------------------------------------------------- สำรองขึ้น state (aiauto.bg_mirror)
 def mirror(state, data_dir):
-    """ผลทดสอบราคา (ย่อ) -> state["af_odds"] · ตัวนับวันนี้ -> state["af_day"] -> True ถ้าเปลี่ยน"""
+    """ผลทดสอบราคา (ย่อ: คู่ที่ยังไม่จบไม่เก็บรายละเอียด) -> state["af_odds"] · ตัวนับ -> state["af_day"] -> True ถ้าเปลี่ยน"""
     d = load(data_dir)
-    if not d["odds"] and not d["day"]:
+    if not d["done"] and not d["day"]:
         return False
-    new = {"odds": d["odds"], "day": d["day"]}
-    old = {"odds": state.get("af_odds") or {}, "day": state.get("af_day") or {}}
-    if new == old:
+    new = {"done": d["done"]}
+    if new == (state.get("af_odds") or {}) and d["day"] == (state.get("af_day") or {}):
         return False
-    state["af_odds"], state["af_day"] = d["odds"], d["day"]
+    state["af_odds"], state["af_day"] = new, d["day"]
     return True
 
 
 def restore(state, data_dir):
-    """หลังรีบูต: ไฟล์ไม่มีผลทดสอบ/ตัวนับ -> เติมจาก state (ไม่เขียนทับ)"""
+    """หลังรีบูต: เติมผลที่จบแล้ว/ตัวนับจาก state (ไม่เขียนทับ)"""
     d = load(data_dir)
     ch = False
-    for f, o in (state.get("af_odds") or {}).items():
-        if f not in d["odds"]:
-            d["odds"][f] = o
-            ch = True
+    so = state.get("af_odds") or {}
+    have = {x[0] for x in d["done"]}
+    add = [x for x in (so.get("done") or []) if isinstance(x, list) and x and x[0] not in have]
+    if add:
+        d["done"] = sorted(d["done"] + add, key=lambda x: str(x[1]))[-AFO_DONE_KEEP:]
+        ch = True
     for k, v in (state.get("af_day") or {}).items():
-        if v > d["day"].get(k, 0):
+        if isinstance(v, int) and v > d["day"].get(k, 0):
             d["day"][k] = v
             ch = True
     if ch:

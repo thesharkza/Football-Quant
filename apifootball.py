@@ -16,11 +16,42 @@ AF_TZ = "Asia/Bangkok"
 SHARP = {"pinnacle": "Pinnacle", "sbobet": "Sbobet", "bet365": "Bet365", "188bet": "188Bet", "1xbet": "1xBet"}
 
 
+AF_OFF = False  # 23 ธ.ค. 2026: เคยงดใช้ (แผนฟรี) -> เจ้าของซื้อแผน 7,500 ครั้ง/วัน ทุก endpoint ทุกลีก -> เปิดใช้
+AF_OFF_MSG = "งดใช้ API-Football (แผนฟรีดึงข้อมูลปัจจุบันไม่ได้)"
+AF_PLAN_DAY = 7500               # ครั้ง/วัน ตามแผนที่ซื้อ (ไว้แสดงผล · ตัวเลขจริงอ่านจาก header ของ API)
+AF_RESERVE = 300                 # เหลือน้อยกว่านี้ (จาก header) -> งานเบื้องหลังหยุดเรียกจนวันใหม่ (UTC)
+QUOTA = {}                       # {"day": วันที่ UTC, "limit", "left", "at", "n": จำนวนที่แอปเรียกวันนี้}
+
+
+def _utc_day():
+    import datetime as _dt
+    return _dt.datetime.utcnow().strftime("%Y-%m-%d")
+
+
+def quota_low():
+    return QUOTA.get("day") == _utc_day() and QUOTA.get("left") is not None and QUOTA["left"] < AF_RESERVE
+
+
 def _get(path, params, key):
+    if AF_OFF:
+        return None, AF_OFF_MSG
+    if quota_low():
+        return None, f"โควตา API-Football เหลือ {QUOTA.get('left')} (< {AF_RESERVE}) · หยุดจนวันใหม่"
+    day = _utc_day()
+    if QUOTA.get("day") != day:
+        QUOTA.clear()
+        QUOTA.update(day=day, n=0)
+    QUOTA["n"] = QUOTA.get("n", 0) + 1
     url = AF_URL + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"x-apisports-key": key, "User-Agent": "football-quant-test"})
     try:
         with urllib.request.urlopen(req, timeout=25) as r_:
+            for hk, qk in (("x-ratelimit-requests-limit", "limit"), ("x-ratelimit-requests-remaining", "left")):
+                try:
+                    QUOTA[qk] = int(r_.headers.get(hk))
+                except (TypeError, ValueError):
+                    pass
+            QUOTA["at"] = time.strftime("%H:%M")
             d = json.loads(r_.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return None, f"HTTP {e.code}"
