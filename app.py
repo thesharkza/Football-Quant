@@ -2679,7 +2679,7 @@ def api_auto_panel():
     with st.expander("➕ เลือกคู่ให้วิเคราะห์อัตโนมัติ", expanded=not act):
         if st.button(f"โหลดรายการคู่ที่จะเตะใน {AA.AA_LIST_H} ชม.", key="aa_load"):
             try:
-                ss["aa_list"] = AA.choices(key, now)
+                ss["aa_list"] = AA.choices(key, now, DATA_DIR)
             except LS.LSError as e_:
                 st.error(f"ดึงตารางแข่งไม่ได้: {e_}")
         lst, snap_at = ss.get("aa_list") or ([], None)

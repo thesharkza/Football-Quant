@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 43                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 44                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -370,6 +370,7 @@ def cycle(data_dir, key, now=None):
         scan_due = (sl is None or (now - sl).total_seconds() >= AO_SCAN_GAP * 60)
         af_want = AFO.close_need(db, now, tm, AO_CLOSE_WIN, AO_EVERY - 5)
         _f2m, m2f = AFO.fid_index(tm)
+        AFO.rows_all(db, tm)                           # แถวตารางในหน่วยความจำ (ปุ่มดึงสกอร์/บันทึกผลอัตโนมัติ)
         try:
             import afb as AFB
         except Exception:  # noqa
@@ -383,11 +384,12 @@ def cycle(data_dir, key, now=None):
                     or (rid in ana_need and age >= AO_ANA_GAP * 60))
             if not need:
                 continue
-            fid = m2f.get(v["mid"])
-            if not fid and AFB is not None:
+            am = AFO.alias(v["mid"], m2f)
+            if not am and AFB is not None:
                 fid, _ok = AFB.fid_of(pend[rid], tm)
-            if fid:
-                af_want[v["mid"]] = str(fid)
+                am = f"af{fid}" if fid else None
+            if am:
+                af_want[am] = am[2:]
         want = bool(af_key) and (scan_due or force or bool(af_want))
     else:
         want = ((closing and gap >= AO_EVERY - 5) or (fresh and gap >= AO_FIRST_GAP * 60)
@@ -414,14 +416,14 @@ def cycle(data_dir, key, now=None):
             snaps = parse(fetch_odds(key))
             globals()["LAST_SNAPS"] = {"at": now, "snaps": snaps, "src": "isp"}   # วิเคราะห์อัตโนมัติ (apiauto) ใช้ซ้ำได้ไม่ต้องดึงเพิ่ม
         for rid, v in due.items():
-            s = snaps.get(v["mid"])
+            s = snaps.get(v["mid"]) or (snaps.get(AFO.alias(v["mid"], m2f) or "") if use_af else None)
             if s and (s["hdp"] or s["ou"]):
                 e = db["odds"].setdefault(rid, {"first": _fmt(now)})
                 e["last"] = dict(s, at=_fmt(now))
                 if rid in ana_need:
                     e["ana"] = dict(s, at=_fmt(now))
                 got += 1
-            elif (rid not in db["odds"] or rid in ana_need) and (not use_af or v["mid"] in af_want):
+            elif (rid not in db["odds"] or rid in ana_need) and (not use_af or (AFO.alias(v["mid"], m2f) or "") in af_want):
                 miss[rid] = miss.get(rid, 0) + 1
         sched = AFO.sched(db, tm) if use_af else _sched(LS, key, now)
         if not scan_over():
@@ -432,6 +434,8 @@ def cycle(data_dir, key, now=None):
             for rid, v in db["map"].items():
                 pk = (pend.get(rid) or {}).get("pick") or {}
                 ours[str(v["mid"])] = (rid, None if pk.get("skip") else pk.get("market"))
+                if use_af and AFO.alias(v["mid"], m2f):
+                    ours[AFO.alias(v["mid"], m2f)] = ours[str(v["mid"])]
             MV.update(db.setdefault("move", {}), snaps, sched, now, ours)
         except Exception:  # noqa
             pass
@@ -471,7 +475,7 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("value365") or {}).get("flags") or {}).values())
                     + list(((db.get("fhauto") or {}).get("flags") or {}).values())
                     + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now,
-                    rows=AFO.sched(db, tm) if use_af else None)
+                    rows=AFO.rows_all(db, tm) if use_af else None)
     except Exception:  # noqa
         pass
     try:                                               # คลังข้อมูลย้อนหลังจาก analysis (apihist · โควตาลำดับสุดท้าย)
@@ -624,7 +628,10 @@ def bg_sync(data_dir, now=None):
 
 
 def ensure(data_dir, key):
-    """เริ่มเธรดเบื้องหลัง (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key ทุกครั้งที่เรียก"""
+    """เริ่มเธรดเบื้องหลัง (ครั้งเดียวต่อเซิร์ฟเวอร์) · อัปเดต key ทุกครั้งที่เรียก
+    ราคา API-Football (PX_SRC "af") ไม่ต้องมี key iSports (24 ธ.ค. 2026)"""
+    if not key and PX_SRC == "af":
+        key = "-"
     if not key:
         return
     STATUS["_key"] = key

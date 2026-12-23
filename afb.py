@@ -120,6 +120,8 @@ def fid_of(rec, tm=None, data_dir=None):
     import teammap as TM
     tm = tm if tm is not None else TM.load(data_dir)
     mid = str((rec.get("api_auto") or {}).get("mid") or (rec.get("ls") or {}).get("mid") or "")
+    if mid.startswith("af") and mid[2:].isdigit():      # คู่จาก API-Football โดยตรง (24 ธ.ค. 2026)
+        return mid[2:], True
     if not mid.isdigit():
         return None, None
     p = (tm.get("pairs") or {}).get(mid)
@@ -181,7 +183,7 @@ def need_score(history, now, isp_rows):
         if r.get("status") != "pending":
             continue
         mid = ASET.mid_of(r)
-        if not mid:
+        if not mid or mid.startswith("af"):            # คู่ API-Football ได้ผลจากตาราง afodds แล้ว
             continue
         m = isp_rows.get(mid)
         if m and LS.finished(m):

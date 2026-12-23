@@ -465,9 +465,15 @@ def candidates(rec, key, tmap=None, history=None, ttl=None, wide=False):
     ko = rank.kickoff(rec)
     if ko is None:
         raise LSError("ไม่รู้เวลาเตะของคู่นี้")
+    aa = str((rec.get("api_auto") or {}).get("mid") or "")
+    if aa.startswith("af"):                            # คู่จาก API-Football (24 ธ.ค. 2026): ตารางแข่งของ afodds ในหน่วยความจำ · ไม่ใช้ iSports
+        import afodds as AFO
+        m = AFO.ROWS.get(aa)
+        if m is None:
+            raise LSError("ยังไม่มีคู่นี้ในตารางแข่ง API-Football (รอเธรดราคาดึงตาราง ราวทุก 1 ชม.)")
+        return [(99.0, m)], m
     tmap = tmap if tmap is not None else team_map(history or [])
     f, ls = rec.get("features") or {}, dict(rec.get("ls") or {})
-    aa = str((rec.get("api_auto") or {}).get("mid") or "")
     if not ls.get("mid") and aa.isdigit():            # คู่ที่วิเคราะห์จาก API รู้รหัสคู่อยู่แล้ว
         ls["mid"] = int(aa)
     sc = rec.get("score") if rec.get("status") == "settled" else None
@@ -545,6 +551,8 @@ def prefetch(history, key, now=None, budget=None):
         ko = rank.kickoff(r)
         if ko is None or not (PF_AFTER <= (now - ko).total_seconds() / 60 <= PF_UNTIL):
             continue
+        if str((r.get("api_auto") or {}).get("mid") or "").startswith("af"):
+            continue                                   # คู่ API-Football ไม่ต้องดึงตาราง iSports
         day = (ko - timedelta(hours=LS_DAY_SHIFT, minutes=30)).strftime("%Y-%m-%d")
         hit = _CACHE.get(day)
         if hit and time.time() - hit[0] < PF_TTL:
