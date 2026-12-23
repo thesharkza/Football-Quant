@@ -165,6 +165,11 @@ def table(history, state):
         api.append(("⑬ ราคาไหลต่อเนื่อง · สูง/ต่ำ (API)", TR.TR_NEED, r["ou"]))
     except Exception:  # noqa
         pass
+    try:                                                   # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน กรองระดับน้ำ (23 ธ.ค. 2026)
+        import shadow as SV
+        api.extend(SV.gate_rows(state))
+    except Exception:  # noqa
+        pass
     try:
         import apisharp as SH
         r = SH.stats(state.get("api_sharp") or [])

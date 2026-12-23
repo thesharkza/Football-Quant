@@ -33,7 +33,7 @@ def _fresh_code():
     import importlib
     import sys
     for nm in ("football_quant_v58", "theme", "blend", "fadefav", "pricestate", "lab", "clvgroup", "health",
-               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
+               "dashboard", "backtest", "access", "mix2", "outlier", "flowsrc", "fhalf", "dpick", "rank", "regime", "verdict", "review", "askai", "livescore", "apiodds", "apiscan", "apiteam", "apimove", "apipar", "apihist", "apiresult", "apiflow", "apitrend", "shadow", "telebot", "apisharp", "apivalue", "greenflow", "apiauto", "aiauto", "teammap", "daily", "weekly", "aidir", "gate", "story", "story_pages"):
         m_ = sys.modules.get(nm)
         try:
             if m_ is not None and os.path.getmtime(m_.__file__) > getattr(m_, "_LOADED_AT", 0):
@@ -1091,6 +1091,7 @@ def api_compare_section(store_):
     r_vl = VL.stats(store_.state.get("api_value") or [])
     r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
     import apitrend as TR
+    import shadow as SV
     r_tr = TR.stats(store_.state.get("api_trend") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
@@ -1109,7 +1110,14 @@ def api_compare_section(store_):
         {"การทดสอบ": "⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_v3["verdict"]},
         {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
         {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)},
-        {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]), hide_index=True, use_container_width=True)
+        {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]
+        + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()]),
+        hide_index=True, use_container_width=True)
+    with st.expander("⑤w ⑤n ⑬n ตัวนับคู่ขนาน กรองระดับน้ำ (เริ่มนับ " + SV.SV_FROM + ")"):
+        st.caption("ลงทะเบียน 23 ธ.ค. 2026 ก่อนเริ่มนับ · ใช้ไม้ของ ⑤/⑬ เดิม กรองด้วยน้ำตอนเข้า (เท่าเกณฑ์พอดี = ผ่าน) · "
+                   "ระบบเดิมนับต่อตามปกติ · ผ่าน = ครบ 60 ไม้ที่ราคาปิดเรตเดิม · CLV ≥ +1% · z ≥ 2 (⑬n แยกตลาด)")
+        for ln_ in SV.lines(store_.state):
+            st.markdown("- " + ln_)
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
