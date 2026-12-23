@@ -413,8 +413,8 @@ def step_why(data_dir, opts, now=None):
 
 
 def step_tg_close(data_dir, now=None):
-    """📋 ข้อความที่ 2 เข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง): คู่วิเคราะห์อัตโนมัติที่บันทึกผลแล้ว
-    -> กฎกรอบ CLV อ่านจากราคาปิด + 🏷️ เหตุผล · ครั้งเดียวต่อคู่ (ระเบียนในไฟล์นี้ "tg_close") · ดูอย่างเดียว"""
+    """📋 ข้อความสรุปคู่วิเคราะห์อัตโนมัติเข้า Telegram (23 ธ.ค. 2026 เจ้าของสั่ง: รวม 1 ข้อความหลังจบ)
+    -> ระบบหลัก + บทสรุป + 🧭 CLV อัตโนมัติ + กฎอ่านจากราคาปิด + 🏷️ เหตุผล · ครั้งเดียวต่อคู่ (ระเบียนในไฟล์นี้ "tg_close") · ดูอย่างเดียว"""
     import telebot as TB
     if not TB.ready():
         return 0
@@ -422,7 +422,7 @@ def step_tg_close(data_dir, now=None):
         d = load(data_dir)
     sent, tries = d.get("tg_close") or {}, d.get("why_try") or {}
     store = q.Store(data_dir)
-    todo = [r for r in store.history if r.get("id") not in sent and TB.close_due(r, tries.get(r.get("id"), 0))]
+    todo = [r for r in store.history if r.get("id") not in sent and TB.close_due(r, tries.get(r.get("id"), 0), now)]
     if not todo:
         return 0
     n = 0
