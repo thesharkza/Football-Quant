@@ -27,7 +27,7 @@ TM_GEM_MIN = 0.3                 # ส่งให้ Gemini เมื่อค�
 TM_GEM_BATCH = 40
 TM_GEM_DAY = 10
 TM_KEEP_DAYS = 4                 # fixtures ของ API-Football ที่เก็บในไฟล์
-# ช่วงโควตาพิเศษของ iSports (ถึง 25 ธ.ค. 2026 · ก่อนย้ายไป API-Football 26 ธ.ค.): จับคู่ทีมให้มากที่สุด
+# ช่วงโควตาพิเศษของ iSports (ถึง 31 ธ.ค. 2026): จับคู่ทีมให้มากที่สุด
 # ดึงตาราง iSports ย้อนหลัง TM_BACK วันเพิ่ม (วันละ 1 ครั้งต่อวันที่ · ผ่าน livescore นับโควตา) และใช้ API-Football ได้ TM_AF_BOOST ครั้ง/วัน
 TM_BACK = 14
 TM_ISP_STEP = 2                  # วันที่ย้อนหลังที่ดึงต่อรอบ
