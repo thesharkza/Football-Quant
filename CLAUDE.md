@@ -71,6 +71,12 @@ The owner asked to use spare Gemini quota. One background thread (`AIA_VER`; bum
   - The aiauto loop skips 🤖 ⑩ 🏷️ ⑪ 📰 🗓️ and only runs `bg_mirror` (`AIA_VER` 16). `teammap` skips the Gemini pick. ⚡ auto analysis still runs from prices/form but skips context/team-news research (`research_status` "error: ⏸️ …").
   - The 🤖 and 🔬 buttons are disabled with a caption. Image reading fails with the pause message.
   - Every price system keeps counting. The pre-registered AI tests (⑩ ⑪, `askai.stats`) simply get no new units while paused.
+- 🧠 Two switches, one table (owner, 24 Dec 2026: the old labels mixed Gemini with API-Football and the owner couldn't tell which jobs spend Gemini credit). In `ai_auto_ui`:
+  - "⏸️ พัก Gemini ทั้งหมด" (`state["ai_pause"]`) stops every Gemini call, buttons included.
+  - "🤖 งาน Gemini เบื้องหลัง" (`state["ai_auto"]` → `aiauto.STATUS["_on"]`) stops every job that runs without a button. It now also covers ⚡ auto-analysis context/team-news research and the 🔗 team-map Gemini pick, through `q.gem_bg_ok()` (not paused and `_on`).
+  - A table lists every Gemini job: when it runs (background / button), model, daily cap, used today, real calls today (from `gem_calls` by tag) and status.
+  - A caption lists what never uses Gemini: price systems ④–⑬, schedule/scores/autosettle, ⚽ events, 😴 rest/injuries, form/H2H/rank (API-Football), history collector (iSports), 📌/🏁 (computed in the app), Telegram.
+  - Any new Gemini job must get a `gem_tag`, a row in this table and a check of `q.gem_bg_ok()` (background) or `q.GEM_PAUSED` (button).
 - 🔔 In-app alerts (21 Dec 2026) were removed on 22 Dec 2026 at the owner's request; Telegram alerts (`telebot.py`) replace them. `state["alert_seen"]` is no longer used.
 
 ## Telegram alerts bot (telebot.py, 22 Dec 2026)

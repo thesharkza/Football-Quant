@@ -6943,6 +6943,17 @@ def _job_check():
 GEM_PAUSED = globals().get("GEM_PAUSED", True)
 GEM_PAUSE_MSG = "⏸️ พัก AI อยู่ (ตั้งค่าขั้นสูง) · ไม่เรียก Gemini"
 
+
+def gem_bg_ok():
+    """งาน Gemini เบื้องหลังทำได้ไหม: ไม่พัก AI ทั้งหมด และสวิตช์ 🤖 งาน AI เบื้องหลังเปิด (aiauto.STATUS["_on"]) · 24 ธ.ค. 2026"""
+    if GEM_PAUSED:
+        return False
+    try:
+        import aiauto as _A
+        return bool(_A.STATUS.get("_on", True))
+    except Exception:  # noqa
+        return True
+
 # 🧮 ตัวนับการเรียก Gemini (24 ธ.ค. 2026 เจ้าของ: เครดิตลดเร็วผิดปกติ) · ทุกครั้งที่ยิงจริง รวมลองซ้ำ/หมดเวลา
 # GEM_CALLS = {"YYYY-MM-DD|งาน|โมเดล": [ครั้ง, หมดเวลา, ผิดพลาด]} · ชื่องานจาก gem_tag() หรือชื่อเธรด
 GEM_CALLS = globals().get("GEM_CALLS") or {}

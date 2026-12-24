@@ -271,7 +271,7 @@ def step(data_dir, af_key, opts, now=None, isp_key=None):
     n_af = fetch_af(d, af_key, now, _af_dates(rows)) if af_key else 0
     got, amb = match(d, now)
     g = 0
-    if amb and (opts or {}).get("api_key") and _used(d, "gem", now) < TM_GEM_DAY and not getattr(q, "GEM_PAUSED", False):
+    if amb and (opts or {}).get("api_key") and _used(d, "gem", now) < TM_GEM_DAY and q.gem_bg_ok():
         amb = amb[:TM_GEM_BATCH]
         _bump(d, "gem", now)
         try:

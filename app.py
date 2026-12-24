@@ -1665,37 +1665,74 @@ def team_map_ui():
 
 
 def ai_auto_ui():
-    """สวิตช์ 🤖 AI อัตโนมัติ + ⑩ ตรวจข่าว (aiauto.py) ในตั้งค่าขั้นสูง"""
+    """⏸️ พัก AI ทั้งหมด + 🤖 งาน AI เบื้องหลัง + ตารางงานที่ใช้ Gemini (24 ธ.ค. 2026 เจ้าของขอแยกให้เข้าใจว่าอะไรใช้ Gemini)"""
     try:
         import aiauto as AIA
     except Exception:  # noqa
         return
+    import pandas as pd
     stt = page_store().state
+    st.markdown("##### 🧠 Gemini (เสียเครดิต Google)")
     pz = bool(stt.get("ai_pause", True))
     q.GEM_PAUSED = pz
     q._GEM_PAUSE_LOADED = True
-    p2 = st.toggle("⏸️ พัก AI ทั้งหมด (ไม่เรียก Gemini ทุกงาน: 🤖 ⑩ ⑪ 🏷️ 📰 🗓️ 🔬 🔗 ค้นบริบทตอนวิเคราะห์อัตโนมัติ อ่านรูป)",
-                   value=pz, key="ai_pause_t")
+    p2 = st.toggle("⏸️ พัก Gemini ทั้งหมด (ทุกงานในตารางด้านล่าง รวมปุ่มที่กดเอง)", value=pz, key="ai_pause_t")
     if p2 != pz:
         stt["ai_pause"] = p2
         q.GEM_PAUSED = p2
         page_store().save()
         st.rerun()
-    if pz:
-        st.caption("พักอยู่: วิเคราะห์อัตโนมัติจาก API ยังทำต่อด้วยราคา/ฟอร์ม แต่ไม่ค้นบริบทและข่าวทีม · ปุ่ม AI กดไม่ได้ · ระบบราคาทุกตัวนับต่อ")
     on = bool(stt.get("ai_auto", True))
-    t = st.toggle("🤖 ใช้ Gemini อัตโนมัติ: กด AI วิเคราะห์ให้เอง + ⑩ ตรวจข่าวเมื่อราคาขยับแรง + 🏷️ เหตุผลราคาปิด + 🔗 จับคู่ทีม API-Football",
-                  value=on, key="ai_auto_t")
+    t = st.toggle("🤖 งาน Gemini เบื้องหลัง (ทำเองโดยไม่ต้องกด: แถว \"เบื้องหลัง\" ในตาราง)", value=on, key="ai_auto_t", disabled=pz)
     if t != on:
         stt["ai_auto"] = t
         page_store().save()
         st.rerun()
     d = AIA.load(DATA_DIR)
     now = AIA._now()
-    st.caption(f"AI วิเคราะห์อัตโนมัติ {AIA.AIA_WIN[0]}–{AIA.AIA_WIN[1]} นาทีก่อนเตะ (คู่ที่บทสรุปบอกแทง/ตรวจราคา) วันนี้ {AIA._used(d, 'ai', now)}/{AIA.AIA_DAY_MAX} "
-               f"· ค้นข่าว ⑩ วันนี้ {AIA._used(d, 'news', now)}/{AIA.AIN_DAY_MAX} · 🏷️ เหตุผลราคาปิด วันนี้ {AIA._used(d, 'why', now)}/{AIA.WHY_DAY_MAX} · ⑪ ทายทิศราคา วันนี้ {AIA._used(d, 'dir', now)}/40 · ข้อมูลทีมจาก iSports เมื่อโควตาต่ำกว่า {AIA.AIA_ISP_STOP} "
-               f"· เธรด: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else "")
-               + (f" · ล่าสุด {AIA.STATUS.get('at')} {AIA.STATUS.get('last', '')}" if AIA.STATUS.get("at") else ""))
+    try:
+        import teammap as _TM
+        tmu = _TM._used(_TM.load(DATA_DIR), "gem", now)
+    except Exception:  # noqa
+        tmu = None
+    try:
+        q.gem_mirror(stt)
+    except Exception:  # noqa
+        pass
+    today = q.now_th("%Y-%m-%d")
+    calls = {}
+    for k, v in (stt.get("gem_calls") or {}).items():
+        dd, tag, _m = k.split("|", 2)
+        if dd == today:
+            calls[tag] = calls.get(tag, 0) + v[0]
+    o_ = get_opts()
+    bg_st = "⏸️ พัก" if pz else ("✅ ทำงาน" if on else "⛔ ปิด")
+    bt_st = "⏸️ พัก" if pz else "กดเองเท่านั้น"
+    rows = [
+        ("⚡ ค้นบริบท/ข่าวทีม ตอนวิเคราะห์อัตโนมัติ", "เบื้องหลัง", o_["model_ctx"], "ตามจำนวนคู่ (≤ 60 คู่ · คู่ละ 2)", "-",
+         calls.get("⚡ วิเคราะห์อัตโนมัติ: บริบท", 0) + calls.get("⚡ วิเคราะห์อัตโนมัติ: ข่าวทีม", 0), bg_st),
+        ("🤖 AI วิเคราะห์ให้เอง 30–90 นาทีก่อนเตะ", "เบื้องหลัง", o_["model_ai"], AIA.AIA_DAY_MAX, AIA._used(d, "ai", now),
+         calls.get("🤖 AI อัตโนมัติ", 0), bg_st),
+        ("⑩ ค้นข่าวเมื่อราคาขยับแรง", "เบื้องหลัง", o_["model_ai"], AIA.AIN_DAY_MAX, AIA._used(d, "news", now),
+         calls.get("⑩ ข่าวราคาขยับ", 0), bg_st),
+        ("⑪ ทายทิศราคาปิด", "เบื้องหลัง", o_["model_ai"], 40, AIA._used(d, "dir", now), calls.get("⑪ ทายทิศราคาปิด", 0), bg_st),
+        ("🏷️ เหตุผลราคาปิด (หลังจบเกม)", "เบื้องหลัง", o_["model_ai"], AIA.WHY_DAY_MAX, AIA._used(d, "why", now),
+         calls.get("🏷️ เหตุผลราคาปิด", 0), bg_st),
+        ("📰 สรุปรายวัน (08:00)", "เบื้องหลัง", o_["model_ai"], "1 ครั้ง", "-", calls.get("📰 สรุปรายวัน", 0), bg_st),
+        ("🗓️ ทบทวนรายสัปดาห์ (จันทร์ 09:00)", "เบื้องหลัง", o_["model_sum"], "1 ครั้ง/สัปดาห์", "-",
+         calls.get("🗓️ ทบทวนรายสัปดาห์", 0), bg_st),
+        ("🔗 ช่วยเลือกคู่ทีมที่กำกวม (ตารางจับคู่ทีม)", "เบื้องหลัง", o_["model_ai"], 10, tmu if tmu is not None else "-",
+         calls.get("🔗 จับคู่ทีม", 0), bg_st),
+        ("🤖 ปุ่ม AI วิเคราะห์ / อ่านรูป / ค้นบริบทตอนวิเคราะห์จากรูป", "กดเอง", o_["model_ai"], "-", "-", calls.get("หน้าเว็บ", 0), bt_st),
+        ("🔬 ปุ่มวิเคราะห์ตามสั่ง", "กดเอง", o_["model_sum"], "-", "-", calls.get("🔬 วิเคราะห์ตามสั่ง", 0), bt_st),
+    ]
+    rows = [tuple(str(x) for x in r) for r in rows]
+    st.dataframe(pd.DataFrame(rows, columns=["งานที่ใช้ Gemini", "ทำเมื่อ", "โมเดล", "เพดาน/วัน", "ใช้วันนี้", "ยิงจริงวันนี้", "สถานะ"]),
+                 hide_index=True, use_container_width=True)
+    st.caption("ยิงจริง = นับทุกคำขอที่ส่งถึง Google รวมลองซ้ำ · งานค้นเว็บ (⚡ 🤖 ⑩ ⑪ 🏷️) คิดค่าค้นหาเพิ่ม · "
+               f"เธรด AI: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else ""))
+    st.caption("✅ ไม่ใช้ Gemini เลย (ไม่เสียเครดิต Google): ราคาทุกระบบ ④–⑬, ตารางแข่ง/สกอร์/บันทึกผลอัตโนมัติ, ⚽ นาทีประตู/ใบแดง/xG, "
+               "😴 วันพัก/ตัวเจ็บ, ฟอร์ม/H2H/อันดับ (API-Football) · คลังย้อนหลัง (iSports) · บทสรุป 📌 และสถิติ 🏁 (คำนวณในแอป) · Telegram")
     gem_calls_view(stt)
 
 
