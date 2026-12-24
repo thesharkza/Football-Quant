@@ -1714,7 +1714,6 @@ def ai_auto_ui():
             "ai": ("🤖 AI วิเคราะห์ให้เอง 30–90 นาทีก่อนเตะ", o_["model_ai"], AIA.AIA_DAY_MAX, AIA._used(d, "ai", now)),
             "news": ("⑩ ค้นข่าวเมื่อราคาขยับแรง", o_["model_ai"], AIA.AIN_DAY_MAX, AIA._used(d, "news", now)),
             "dir": ("⑪ ทายทิศราคาปิด", o_["model_ai"], 40, AIA._used(d, "dir", now)),
-            "why": ("🏷️ เหตุผลราคาปิด (หลังจบเกม)", o_["model_ai"], AIA.WHY_DAY_MAX, AIA._used(d, "why", now)),
             "daily": ("📰 สรุปรายวัน (08:00)", o_["model_ai"], "1 ครั้ง", "-"),
             "weekly": ("🗓️ ทบทวนรายสัปดาห์ (จันทร์ 09:00)", o_["model_sum"], "1 ครั้ง/สัปดาห์", "-"),
             "tm": ("🔗 ช่วยเลือกคู่ทีมที่กำกวม (ตารางจับคู่ทีม)", o_["model_ai"], 10, tmu if tmu is not None else "-"),
@@ -1746,7 +1745,7 @@ def ai_auto_ui():
         q.GEM_OFF = set(off)
         page_store().save()
         st.rerun()
-    st.caption("ยิงจริง = นับทุกคำขอที่ส่งถึง Google รวมลองซ้ำ · งานค้นเว็บ (⚡ 🤖 ⑩ ⑪ 🏷️) คิดค่าค้นหาเพิ่ม · "
+    st.caption("ยิงจริง = นับทุกคำขอที่ส่งถึง Google รวมลองซ้ำ · งานค้นเว็บ (⚡ 🤖 ⑩ ⑪) คิดค่าค้นหาเพิ่ม · "
                f"เธรด AI: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else ""))
     st.caption("✅ ไม่ใช้ Gemini เลย (ไม่เสียเครดิต Google): ราคาทุกระบบ ④–⑬, ตารางแข่ง/สกอร์/บันทึกผลอัตโนมัติ, ⚽ นาทีประตู/ใบแดง/xG, "
                "😴 วันพัก/ตัวเจ็บ, ฟอร์ม/H2H/อันดับ (API-Football) · คลังย้อนหลัง (iSports) · บทสรุป 📌 และสถิติ 🏁 (คำนวณในแอป) · Telegram")
