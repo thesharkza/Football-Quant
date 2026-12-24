@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 
 import football_quant_v58 as q
 
-AIA_VER = 16                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AIA_VER = 17                     # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AIA_FILE = "ai_auto.json"
 AIA_TICK = 120                  # วินาทีต่อรอบ
 AIA_WIN = (30, 90)              # นาทีก่อนเตะที่กด AI ให้อัตโนมัติ
@@ -650,7 +650,7 @@ def _loop(data_dir, ver):
             try:
                 a = mod.step_ai(data_dir, key, opts) if q.gem_job_ok("ai") else 0
                 b = mod.step_news(data_dir, opts) if q.gem_job_ok("news") else 0
-                c = mod.step_why(data_dir, opts) if q.gem_job_ok("why") else 0
+                c = 0                                       # 🏷️ เหตุผลราคาปิด: ยกเลิก 24 ธ.ค. 2026 (เจ้าของ: เปลืองเครดิต ดูเทียบอย่างเดียว) · step_why ยังอยู่แต่ไม่เรียก
                 try:                                   # ⑪ AI ทายทิศราคาปิด (aidir.py)
                     import aidir as AID
                     n11 = AID.step(data_dir, opts) if q.gem_job_ok("dir") else 0
