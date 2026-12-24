@@ -297,7 +297,9 @@ AUTH_ON = _auth_configured()
 if not getattr(q, "_GEM_PAUSE_LOADED", False):      # ⏸️ พัก AI (24 ธ.ค. 2026): อ่านสวิตช์จาก state ครั้งเดียวต่อเซิร์ฟเวอร์ (ไม่มี = พักไว้)
     try:
         _sp = os.path.join(DATA_DIR, "state.json")
-        q.GEM_PAUSED = bool((q._json_read(_sp) if os.path.exists(_sp) else {}).get("ai_pause", True))
+        _sj = q._json_read(_sp) if os.path.exists(_sp) else {}
+        q.GEM_PAUSED = bool(_sj.get("ai_pause", True))
+        q.GEM_OFF = set(_sj.get("gem_off") or [])
         q._GEM_PAUSE_LOADED = True
     except Exception:  # noqa
         pass
@@ -1706,29 +1708,44 @@ def ai_auto_ui():
         if dd == today:
             calls[tag] = calls.get(tag, 0) + v[0]
     o_ = get_opts()
-    bg_st = "⏸️ พัก" if pz else ("✅ ทำงาน" if on else "⛔ ปิด")
-    bt_st = "⏸️ พัก" if pz else "กดเองเท่านั้น"
-    rows = [
-        ("⚡ ค้นบริบท/ข่าวทีม ตอนวิเคราะห์อัตโนมัติ", "เบื้องหลัง", o_["model_ctx"], "ตามจำนวนคู่ (≤ 60 คู่ · คู่ละ 2)", "-",
-         calls.get("⚡ วิเคราะห์อัตโนมัติ: บริบท", 0) + calls.get("⚡ วิเคราะห์อัตโนมัติ: ข่าวทีม", 0), bg_st),
-        ("🤖 AI วิเคราะห์ให้เอง 30–90 นาทีก่อนเตะ", "เบื้องหลัง", o_["model_ai"], AIA.AIA_DAY_MAX, AIA._used(d, "ai", now),
-         calls.get("🤖 AI อัตโนมัติ", 0), bg_st),
-        ("⑩ ค้นข่าวเมื่อราคาขยับแรง", "เบื้องหลัง", o_["model_ai"], AIA.AIN_DAY_MAX, AIA._used(d, "news", now),
-         calls.get("⑩ ข่าวราคาขยับ", 0), bg_st),
-        ("⑪ ทายทิศราคาปิด", "เบื้องหลัง", o_["model_ai"], 40, AIA._used(d, "dir", now), calls.get("⑪ ทายทิศราคาปิด", 0), bg_st),
-        ("🏷️ เหตุผลราคาปิด (หลังจบเกม)", "เบื้องหลัง", o_["model_ai"], AIA.WHY_DAY_MAX, AIA._used(d, "why", now),
-         calls.get("🏷️ เหตุผลราคาปิด", 0), bg_st),
-        ("📰 สรุปรายวัน (08:00)", "เบื้องหลัง", o_["model_ai"], "1 ครั้ง", "-", calls.get("📰 สรุปรายวัน", 0), bg_st),
-        ("🗓️ ทบทวนรายสัปดาห์ (จันทร์ 09:00)", "เบื้องหลัง", o_["model_sum"], "1 ครั้ง/สัปดาห์", "-",
-         calls.get("🗓️ ทบทวนรายสัปดาห์", 0), bg_st),
-        ("🔗 ช่วยเลือกคู่ทีมที่กำกวม (ตารางจับคู่ทีม)", "เบื้องหลัง", o_["model_ai"], 10, tmu if tmu is not None else "-",
-         calls.get("🔗 จับคู่ทีม", 0), bg_st),
-        ("🤖 ปุ่ม AI วิเคราะห์ / อ่านรูป / ค้นบริบทตอนวิเคราะห์จากรูป", "กดเอง", o_["model_ai"], "-", "-", calls.get("หน้าเว็บ", 0), bt_st),
-        ("🔬 ปุ่มวิเคราะห์ตามสั่ง", "กดเอง", o_["model_sum"], "-", "-", calls.get("🔬 วิเคราะห์ตามสั่ง", 0), bt_st),
-    ]
-    rows = [tuple(str(x) for x in r) for r in rows]
-    st.dataframe(pd.DataFrame(rows, columns=["งานที่ใช้ Gemini", "ทำเมื่อ", "โมเดล", "เพดาน/วัน", "ใช้วันนี้", "ยิงจริงวันนี้", "สถานะ"]),
-                 hide_index=True, use_container_width=True)
+    q.GEM_OFF = set(stt.get("gem_off") or [])
+    U = "ตามจำนวนคู่ (≤ 60 คู่ · คู่ละ 2)"
+    info = {"ctx": ("⚡ ค้นบริบท/ข่าวทีม ตอนวิเคราะห์อัตโนมัติ", o_["model_ctx"], U, "-"),
+            "ai": ("🤖 AI วิเคราะห์ให้เอง 30–90 นาทีก่อนเตะ", o_["model_ai"], AIA.AIA_DAY_MAX, AIA._used(d, "ai", now)),
+            "news": ("⑩ ค้นข่าวเมื่อราคาขยับแรง", o_["model_ai"], AIA.AIN_DAY_MAX, AIA._used(d, "news", now)),
+            "dir": ("⑪ ทายทิศราคาปิด", o_["model_ai"], 40, AIA._used(d, "dir", now)),
+            "why": ("🏷️ เหตุผลราคาปิด (หลังจบเกม)", o_["model_ai"], AIA.WHY_DAY_MAX, AIA._used(d, "why", now)),
+            "daily": ("📰 สรุปรายวัน (08:00)", o_["model_ai"], "1 ครั้ง", "-"),
+            "weekly": ("🗓️ ทบทวนรายสัปดาห์ (จันทร์ 09:00)", o_["model_sum"], "1 ครั้ง/สัปดาห์", "-"),
+            "tm": ("🔗 ช่วยเลือกคู่ทีมที่กำกวม (ตารางจับคู่ทีม)", o_["model_ai"], 10, tmu if tmu is not None else "-"),
+            "btn": ("🤖 ปุ่ม AI วิเคราะห์ / อ่านรูป / ค้นบริบทตอนวิเคราะห์จากรูป", o_["model_ai"], "-", "-"),
+            "rp": ("🔬 ปุ่มวิเคราะห์ตามสั่ง", o_["model_sum"], "-", "-")}
+    keys, rows = [], []
+    for k, tags, bg in q.GEM_JOBS:
+        nm, mdl, cap, used = info[k]
+        if pz:
+            stt_ = "⏸️ พักทั้งหมด"
+        elif k in q.GEM_OFF:
+            stt_ = "⛔ ปิดรายตัว"
+        elif bg and not on:
+            stt_ = "⛔ ปิดงานเบื้องหลัง"
+        else:
+            stt_ = "✅ ทำงาน" if bg else "✅ กดได้"
+        keys.append(k)
+        rows.append({"เปิด": k not in q.GEM_OFF, "งานที่ใช้ Gemini": nm, "ทำเมื่อ": "เบื้องหลัง" if bg else "กดเอง",
+                     "โมเดล": str(mdl), "เพดาน/วัน": str(cap), "ใช้วันนี้": str(used),
+                     "ยิงจริงวันนี้": str(sum(calls.get(t, 0) for t in tags)), "สถานะ": stt_})
+    st.caption("ติ๊กช่อง \"เปิด\" เพื่อเปิด/ปิดแต่ละงาน (บันทึกทันที) · งานจะทำได้ต้องเปิดรายตัว + ไม่พักทั้งหมด "
+               "+ งานเบื้องหลังต้องเปิดสวิตช์ 🤖 ด้วย")
+    ed = st.data_editor(pd.DataFrame(rows), hide_index=True, use_container_width=True, key="gem_jobs_ed",
+                        disabled=[c for c in rows[0] if c != "เปิด"],
+                        column_config={"เปิด": st.column_config.CheckboxColumn("เปิด", width="small")})
+    off = sorted(k for k, v in zip(keys, list(ed["เปิด"])) if not bool(v))
+    if off != sorted(stt.get("gem_off") or []):
+        stt["gem_off"] = off
+        q.GEM_OFF = set(off)
+        page_store().save()
+        st.rerun()
     st.caption("ยิงจริง = นับทุกคำขอที่ส่งถึง Google รวมลองซ้ำ · งานค้นเว็บ (⚡ 🤖 ⑩ ⑪ 🏷️) คิดค่าค้นหาเพิ่ม · "
                f"เธรด AI: {AIA.STATUS.get('state')}" + (f" ({AIA.STATUS['err']})" if AIA.STATUS.get("err") else ""))
     st.caption("✅ ไม่ใช้ Gemini เลย (ไม่เสียเครดิต Google): ราคาทุกระบบ ④–⑬, ตารางแข่ง/สกอร์/บันทึกผลอัตโนมัติ, ⚽ นาทีประตู/ใบแดง/xG, "
@@ -2119,9 +2136,9 @@ def ai_panel(store_, rec, key):
             if _ls_key():
                 st.caption("ก่อนเรียก AI จะดึงข้อมูลทีมจาก API: H2H + นัดล่าสุดพร้อมราคาปิด + โปรแกรมถัดไป (1 ครั้ง) "
                            "และตัวจริงถ้าเหลือไม่เกิน 90 นาทีก่อนเตะ (+1 ครั้ง) · API เว้นระยะราว 1 นาทีต่อครั้ง จึงอาจรอนานขึ้น")
-            dis = bool(why) or not in_hist or not o_["api_key"] or q.GEM_PAUSED
-            if q.GEM_PAUSED:
-                st.caption("กดไม่ได้: " + q.GEM_PAUSE_MSG)
+            dis = bool(why) or not in_hist or not o_["api_key"] or not q.gem_job_ok("btn")
+            if not q.gem_job_ok("btn"):
+                st.caption("กดไม่ได้: " + (q.GEM_PAUSE_MSG if q.GEM_PAUSED else "ปิดงานปุ่ม AI อยู่ (ตั้งค่าขั้นสูง · 🧠 Gemini)"))
             elif why:
                 st.caption(f"กดไม่ได้: {why}")
             elif not in_hist:
@@ -2499,9 +2516,9 @@ def ai_report_view(store_):
         tg_ = st.checkbox("ส่งผลเข้า Telegram", value=TB.ready(), disabled=not TB.ready(), key="rp_tg",
                           help=None if TB.ready() else "ยังไม่ได้ตั้งค่าบอท (ตั้งค่าขั้นสูง)")
         ml_ = WK.mail_ready() and st.checkbox("ส่งอีเมลด้วย", value=False, key="rp_ml")   # อีเมลแสดงเฉพาะเมื่อใส่ SMTP ใน Secrets
-        if q.GEM_PAUSED:
-            st.caption("กดไม่ได้: " + q.GEM_PAUSE_MSG)
-        if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_ or q.GEM_PAUSED, use_container_width=True):
+        if not q.gem_job_ok("rp"):
+            st.caption("กดไม่ได้: " + (q.GEM_PAUSE_MSG if q.GEM_PAUSED else "ปิดงาน 🔬 อยู่ (ตั้งค่าขั้นสูง · 🧠 Gemini)"))
+        if st.button(f"🔬 วิเคราะห์ {len(sel_)} ระบบ · {a_} ถึง {b_}", key="rp_go", disabled=not sel_ or a_ > b_ or not q.gem_job_ok("rp"), use_container_width=True):
             store_.state["rp_sel"] = sel_
             import time as _t
             box_ = st.status("⏳ เริ่มวิเคราะห์...", expanded=True)

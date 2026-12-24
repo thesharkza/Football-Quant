@@ -648,26 +648,26 @@ def _loop(data_dir, ver):
                 mod.STATUS["mirror_err"] = f"{type(e).__name__}: {str(e)[:120]}"
         elif opts and opts.get("api_key") and on:
             try:
-                a = mod.step_ai(data_dir, key, opts)
-                b = mod.step_news(data_dir, opts)
-                c = mod.step_why(data_dir, opts)
+                a = mod.step_ai(data_dir, key, opts) if q.gem_job_ok("ai") else 0
+                b = mod.step_news(data_dir, opts) if q.gem_job_ok("news") else 0
+                c = mod.step_why(data_dir, opts) if q.gem_job_ok("why") else 0
                 try:                                   # ⑪ AI ทายทิศราคาปิด (aidir.py)
                     import aidir as AID
-                    n11 = AID.step(data_dir, opts)
+                    n11 = AID.step(data_dir, opts) if q.gem_job_ok("dir") else 0
                     if n11:
                         mod.STATUS["dir_last"] = f"{_fmt(mod._now())} ถาม {n11} คู่"
                 except Exception as e:  # noqa
                     mod.STATUS["dir_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # 📰 สรุปรายวัน (daily.py) ครั้งเดียวต่อวันหลัง 08:00
                     import daily as DS
-                    ds = DS.step(data_dir, opts)
+                    ds = DS.step(data_dir, opts) if q.gem_job_ok("daily") else None
                     if ds:
                         mod.STATUS["ds"] = ds
                 except Exception as e:  # noqa
                     mod.STATUS["ds_err"] = f"{type(e).__name__}: {str(e)[:120]}"
                 try:                                   # 🗓️ AI ทบทวนรายสัปดาห์ (weekly.py) วันจันทร์หลัง 09:00
                     import weekly as WK
-                    wk = WK.step(data_dir, opts)
+                    wk = WK.step(data_dir, opts) if q.gem_job_ok("weekly") else None
                     if wk:
                         mod.STATUS["wk"] = wk
                 except Exception as e:  # noqa

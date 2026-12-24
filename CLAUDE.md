@@ -76,7 +76,10 @@ The owner asked to use spare Gemini quota. One background thread (`AIA_VER`; bum
   - "🤖 งาน Gemini เบื้องหลัง" (`state["ai_auto"]` → `aiauto.STATUS["_on"]`) stops every job that runs without a button. It now also covers ⚡ auto-analysis context/team-news research and the 🔗 team-map Gemini pick, through `q.gem_bg_ok()` (not paused and `_on`).
   - A table lists every Gemini job: when it runs (background / button), model, daily cap, used today, real calls today (from `gem_calls` by tag) and status.
   - A caption lists what never uses Gemini: price systems ④–⑬, schedule/scores/autosettle, ⚽ events, 😴 rest/injuries, form/H2H/rank (API-Football), history collector (iSports), 📌/🏁 (computed in the app), Telegram.
-  - Any new Gemini job must get a `gem_tag`, a row in this table and a check of `q.gem_bg_ok()` (background) or `q.GEM_PAUSED` (button).
+  - Per-job switches (owner, 24 Dec 2026: "เลือกเปิด-ปิดรายตัวได้ไหม"): the table is a `data_editor` with a "เปิด" checkbox per job; unticked keys are saved to `state["gem_off"]` → `q.GEM_OFF` (read at app top with `ai_pause`). `q.GEM_JOBS` lists each job (key, its `gem_tag` names, background?): ctx ⚡, ai 🤖, news ⑩, dir ⑪, why 🏷️, daily 📰, weekly 🗓️, tm 🔗, btn (untagged page calls: 🤖 button, image reading), rp 🔬.
+  - `q.gem_job_ok(key)` = not paused, not switched off, and for background jobs the 🤖 background switch is on. The aiauto loop, `apiauto` research, `teammap` and both buttons check it before calling. As a safety net `_post_json` also refuses any Gemini call whose current tag maps to a switched-off job.
+  - `gem_off`, `ai_pause` and `ai_auto` are in `BG_STATE_KEYS`, so a background save with an older state can't undo a switch.
+  - Any new Gemini job must get a `gem_tag`, an entry in `q.GEM_JOBS`, a row in this table and a `q.gem_job_ok(key)` check.
 - 🔔 In-app alerts (21 Dec 2026) were removed on 22 Dec 2026 at the owner's request; Telegram alerts (`telebot.py`) replace them. `state["alert_seen"]` is no longer used.
 
 ## Telegram alerts bot (telebot.py, 22 Dec 2026)
