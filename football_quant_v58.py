@@ -2654,7 +2654,7 @@ BG_CLOSE_KEYS = ("api_odds", "clv", "clv_alt", "gf", "fh")    # ช่องท�
 BG_STATE_KEYS = ("api_open", "api_cache", "api_scan", "api_move", "api_flow", "api_flow_skip", "api_flow_reset", "api_sharp",
                  "api_value", "api_value365", "fh_auto", "fh_auto_skip", "fh_auto_skip_b", "ai_news", "ai_news_done", "ai_dir", "ai_dir_done",
                  "team_map", "daily_sum", "api_auto_q", "api_hist_sent", "api_trend", "api_trend_skip", "tg_sent", "models", "weekly_sum", "af_odds", "af_day",
-                 "gem_calls", "aia_day",
+                 "gem_calls", "aia_day", "gem_off", "ai_pause", "ai_auto",
                  # การเรียนรู้ตอนบันทึกผล (autosettle บันทึกผลจากเธรดเบื้องหลัง · 23 ธ.ค. 2026) -> หน้าเว็บที่โหลดไว้ก่อนไม่เขียนทับ
                  "weights", "shadow_weights", "learned_rules", "lifecycle", "meta", "guard_rules", "rule_stats")
 SETTLE_KEYS = ("status", "score", "pick_r", "pick_profit", "pick_profit_best", "role_r", "settle_seq", "settled_at",
@@ -6944,6 +6944,29 @@ GEM_PAUSED = globals().get("GEM_PAUSED", True)
 GEM_PAUSE_MSG = "⏸️ พัก AI อยู่ (ตั้งค่าขั้นสูง) · ไม่เรียก Gemini"
 
 
+# งาน Gemini แต่ละตัว เปิด/ปิดแยกได้ (24 ธ.ค. 2026 เจ้าของขอ) · (คีย์, ชื่อในตัวนับ gem_tag, เบื้องหลัง?)
+GEM_JOBS = (("ctx", ("⚡ วิเคราะห์อัตโนมัติ: บริบท", "⚡ วิเคราะห์อัตโนมัติ: ข่าวทีม"), True),
+            ("ai", ("🤖 AI อัตโนมัติ",), True),
+            ("news", ("⑩ ข่าวราคาขยับ",), True),
+            ("dir", ("⑪ ทายทิศราคาปิด",), True),
+            ("why", ("🏷️ เหตุผลราคาปิด",), True),
+            ("daily", ("📰 สรุปรายวัน",), True),
+            ("weekly", ("🗓️ ทบทวนรายสัปดาห์",), True),
+            ("tm", ("🔗 จับคู่ทีม",), True),
+            ("btn", ("หน้าเว็บ",), False),
+            ("rp", ("🔬 วิเคราะห์ตามสั่ง",), False))
+GEM_OFF = globals().get("GEM_OFF") or set()       # คีย์งานที่ปิด (state["gem_off"]) · หน้าเว็บอ่านใส่ตอนโหลด
+_GEM_TAG_JOB = {t: k for k, ts, _b in GEM_JOBS for t in ts}
+
+
+def gem_job_ok(job):
+    """งานนี้เรียก Gemini ได้ไหม: ไม่พักทั้งหมด · งานนี้ไม่ได้ปิดรายตัว · งานเบื้องหลังต้องเปิดสวิตช์ 🤖 งานเบื้องหลังด้วย"""
+    if GEM_PAUSED or job in GEM_OFF:
+        return False
+    bg = next((b for k, _t, b in GEM_JOBS if k == job), True)
+    return gem_bg_ok() if bg else True
+
+
 def gem_bg_ok():
     """งาน Gemini เบื้องหลังทำได้ไหม: ไม่พัก AI ทั้งหมด และสวิตช์ 🤖 งาน AI เบื้องหลังเปิด (aiauto.STATUS["_on"]) · 24 ธ.ค. 2026"""
     if GEM_PAUSED:
@@ -6977,6 +7000,12 @@ class gem_tag:
         return False
 
 
+def _gem_tag_now():
+    tn = _threading.current_thread().name
+    return getattr(_GEM_TL, "tag", None) or ("หน้าเว็บ" if (_threading.current_thread() is _threading.main_thread()
+                                                           or tn.startswith("ScriptRunner")) else tn.split("-")[0])
+
+
 def _gem_count(url, payload, what):
     if "generativelanguage" not in str(url):
         return
@@ -6984,9 +7013,7 @@ def _gem_count(url, payload, what):
         model = (payload or {}).get("model") or str(url).split("/models/")[1].split(":")[0]
     except Exception:  # noqa
         model = "?"
-    tn = _threading.current_thread().name
-    tag = getattr(_GEM_TL, "tag", None) or ("หน้าเว็บ" if (_threading.current_thread() is _threading.main_thread()
-                                                          or tn.startswith("ScriptRunner")) else tn.split("-")[0])
+    tag = _gem_tag_now()
     k = f"{now_th('%Y-%m-%d')}|{tag}|{model}"
     with _GEM_LOCK:
         v = GEM_CALLS.setdefault(k, [0, 0, 0])
@@ -7020,8 +7047,12 @@ def _post_json(url, headers, payload, tries=3, retry_timeout=True):
     """เรียก API: ลองใหม่อัตโนมัติเมื่อเซิร์ฟเวอร์ไม่ว่าง/ตอบช้า (รอ 2, 5 วินาที) และแจ้งความคืบหน้าให้หน้าจอเห็น
     ถ้าอยู่ในงานเบื้องหลัง จะไม่เกินเวลารวมของงาน และหยุดเมื่อผู้ใช้กดยกเลิก
     retry_timeout=False: หมดเวลาแล้วไม่ยิงซ้ำ (Gemini คิดเงินคำขอที่หมดเวลาแล้วด้วย)"""
-    if GEM_PAUSED and "generativelanguage" in str(url):
-        sys.exit(GEM_PAUSE_MSG)
+    if "generativelanguage" in str(url):
+        if GEM_PAUSED:
+            sys.exit(GEM_PAUSE_MSG)
+        _j = _GEM_TAG_JOB.get(_gem_tag_now())
+        if _j and _j in GEM_OFF:                         # ตาข่ายกันพลาด: งานที่ปิดรายตัวยิงไม่ได้แม้โค้ดข้างบนลืมเช็ก
+            sys.exit(f"⏸️ ปิดงานนี้อยู่ (ตั้งค่าขั้นสูง · {_gem_tag_now()}) · ไม่เรียก Gemini")
     body = json.dumps(payload).encode("utf-8")
     waits = [2, 5, 10]
     for k in range(tries):

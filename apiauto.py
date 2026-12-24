@@ -485,7 +485,7 @@ def analyse(data_dir, it, snap, raw, opts, now, snap_at=None):
     import apiteam as AT
     import football_quant_v58 as q
     m = build_m(it, snap, raw)
-    bg = q.gem_bg_ok()                                   # ⏸️ พัก AI หรือปิด 🤖 งาน AI เบื้องหลัง -> ไม่ค้นบริบท (ไม่เรียก Gemini)
+    bg = q.gem_job_ok("ctx")                                   # ⏸️ พัก AI หรือปิด 🤖 งาน AI เบื้องหลัง -> ไม่ค้นบริบท (ไม่เรียก Gemini)
     rerr = (research(m, opts) if opts.get("research", True) and bg
             else (None if bg else "⏸️ ปิดงาน AI อยู่ · ไม่ได้ค้นบริบท/ข่าวทีม"))
     rs = m.setdefault("research", {}) if m.get("research") else None
