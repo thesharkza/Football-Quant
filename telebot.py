@@ -168,7 +168,7 @@ def _book(code):
         return c
 
 
-TAIL = "🧻 ไม้กระดาษ (ยังไม่มีระบบผ่านเกณฑ์) · ตรวจน้ำจริงก่อนแทง"
+TAIL = "⚠️ ตรวจน้ำจริงก่อนแทง"   # 24 ธ.ค. 2026 เจ้าของ: เอาข้อความ 🧻 ไม้กระดาษ ออกจาก Telegram ทั้งหมด
 
 
 def items(db, now):
@@ -412,7 +412,6 @@ def rec_text(rec, mix_m=False):
     if wc.get("cat"):
         import aiauto as AIA
         out += ["", f"🏷️ เหตุผลราคาปิดขยับ: {AIA.WHY_CATS.get(wc['cat'], wc['cat'])}" + (f" · {wc['summary']}" if wc.get("summary") else "")]
-    out += ["", "🧻 ไม้กระดาษ (ยังไม่มีระบบผ่านเกณฑ์)"]
     return "\n".join(out)
 
 
