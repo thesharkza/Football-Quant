@@ -685,7 +685,7 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 กติกา:
 - ใช้ตัวเลขจาก splits/total ก่อน ถ้านับเองจาก rows ให้เขียนว่า "(นับจากรายการ)" · ห้ามเดาข้อมูลที่ไม่มี
 - ห้ามแนะนำให้เปลี่ยนกฎหรือเกณฑ์ผ่านของระบบที่กำลังทดสอบ · ห้ามแนะนำให้แทงคู่ไหน
-- ถ้า paper เป็น true ให้เตือนสั้น ๆ ว่ายังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ
+- ไม่ต้องเขียนเรื่องไม้กระดาษ/ยังไม่มีระบบผ่านเกณฑ์ (เจ้าของสั่ง 24 ธ.ค. 2026)
 - ระบบที่ไม่มีไม้ในสัปดาห์นี้ ให้เขียนบรรทัดเดียวว่าไม่มีไม้
 - ภาษาไทย ไม่เกิน {words} คำ ข้อความธรรมดา ใช้หัวข้อ:
   📊 ภาพรวม / หัวข้อละระบบตามชื่อในข้อมูล (เริ่มด้วย "ไม้แพ้แพ้เพราะอะไร") / 🧪 สมมติฐานที่ควรทดสอบ / ⚠️ ข้อควรระวัง
@@ -719,7 +719,6 @@ def plain(f):
         lc = s["splits"].get("loss_cause") or {}
         if lc:
             L.append("   ไม้แพ้แพ้เพราะ: " + " · ".join(f'{k} {v["bets"]} ไม้ ({v["profit"]:+.2f})' for k, v in lc.items()))
-    L.append("🧻 ยังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ" if f.get("paper") else "")
     return "\n".join(x for x in L if x)
 
 
@@ -792,7 +791,7 @@ def ai_text(f, opts, step=None):
             parts.append(f"{nm}\n⚠️ AI ไม่สำเร็จ ใช้ตารางแทน\n{body}")
     if not good:
         raise RuntimeError("AI ไม่สำเร็จทุกระบบ: " + " | ".join(errs)[:280])
-    tail = "⚠️ ข้อควรระวัง\n" + ("ยังไม่มีระบบผ่านเกณฑ์ ทุกไม้ยังเป็นไม้กระดาษ · " if f.get("paper") else "") + \
+    tail = "⚠️ ข้อควรระวัง\n" + \
         "ข้อสังเกตทั้งหมดเป็นสมมติฐานที่ต้องลงทะเบียนทดสอบล่วงหน้าแยกต่างหาก ห้ามเปลี่ยนกฎหรือเกณฑ์ของระบบที่กำลังทดสอบ"
     sep = "\n\n" + "─" * 12 + "\n\n"
     return _overview(f) + sep + sep.join(parts) + sep + tail, model, ("; ".join(errs) if errs else None)
@@ -915,14 +914,18 @@ def del_reports(state, idx=None):
     return len(rs) - len(keep)
 
 
+def _tg_text(title, rng, sysn, body, err=None, has_text=True):
+    """หัวข้อรายงานสำหรับ Telegram (24 ธ.ค. 2026 เจ้าของ: แยกส่วนให้ชัด) · เนื้อหา markdown -> ข้อความล้วน"""
+    import telebot as TB
+    head = [title, TB.LINE, f"📅 {rng}"] + ([f"🧩 ระบบ: {' · '.join(sysn)}"] if sysn else [])
+    if err:
+        head.append(f"⚠️ {err[:300]}" if has_text else f"⚠️ AI ไม่สำเร็จ ({err[:200]}) · ส่งสรุปแบบตารางแทน")
+    return "\n".join(head + [TB.LINE, ""]) + TB.plain_md(body)
+
+
 def _body(it):
-    head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n"
-    if it.get("err") and it.get("text"):
-        head += f'⚠️ {it["err"][:300]}\n'
-    elif it.get("err"):
-        head += f'⚠️ AI ไม่สำเร็จ ({it["err"][:200]}) · ส่งสรุปแบบตารางแทน\n'
-    head += "\n"
-    return head + (it.get("text") or it.get("plain") or "")
+    return _tg_text("🔬 AI วิเคราะห์ระบบที่เลือก", f'{it["from"]} ถึง {it["to"]} · {it["n"]} ไม้', it.get("sys") or [],
+                    it.get("text") or it.get("plain") or "", it.get("err"), bool(it.get("text")))
 
 
 def _chunks(msg, n):
@@ -1005,11 +1008,10 @@ def _telegram(wk, it):
         import telebot as TB
         if not TB.ready():
             return
-        body = it.get("text") or it.get("plain") or ""
-        head = f"🗓️ AI ทบทวนรายสัปดาห์ · {wk} ถึง {week_end(wk)}\n" + (" · ".join(it.get("sys") or []) + "\n\n")
-        msg = head + body
-        for i in range(0, len(msg), 3900):
-            TB.send(msg[i:i + 3900])
+        msg = _tg_text("🗓️ AI ทบทวนรายสัปดาห์", f"{wk} ถึง {week_end(wk)}", it.get("sys") or [],
+                       it.get("text") or it.get("plain") or "")
+        for part in _chunks(msg, 3900):
+            TB.send(part)
     except Exception:  # noqa
         pass
 
