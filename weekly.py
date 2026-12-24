@@ -299,6 +299,7 @@ def _rec_news(r):
 # ------------------------------------------------------------- เหตุผลไม้แพ้ (23 ธ.ค. 2026 เจ้าของขอ: ดูว่าแพ้เพราะอะไร ไม่ใช่ CLV อย่างเดียว)
 RP_EV_FETCH = 4                   # วันตารางแข่งที่ปุ่ม 🔬 ดึงเพิ่มได้ต่อครั้ง (ที่เหลือใช้แคช) · เบื้องหลังรายสัปดาห์ไม่ดึงเพิ่ม
 CAUSE_RED = "ใบแดงฝั่งเรา"
+CAUSE_LATE = "เสียประตูท้ายเกม (นาที 75 ยังไม่แพ้เส้น)"
 CAUSE_FLIP = "พลิกครึ่งหลัง (พักครึ่งยังไม่แพ้เส้น)"
 CAUSE_BIG = "แพ้ขาด (ห่างเส้นเกิน 1 ลูก)"
 CAUSE_NEAR = "แพ้เฉียด (ห่างเส้นไม่เกิน 1 ลูก)"
@@ -366,8 +367,9 @@ def _margin(kind, side, line, sc):
     return None
 
 
-def _ctx(r, m, news):
-    """แถวไม้ + แถวตารางแข่ง -> (ctx, tags, สาเหตุหลัก) · tags = ข้อเท็จจริงที่แอปนับเอง"""
+def _ctx(r, m, news, e=None):
+    """แถวไม้ + แถวตารางแข่ง (+ เหตุการณ์ API-Football e) -> (ctx, tags, สาเหตุหลัก) · tags = ข้อเท็จจริงที่แอปนับเอง"""
+    import afevents as AFE
     import livescore as LS
     kind, side, line = r.get("_kind"), r.get("_side"), r.get("_line")
     ctx, tags = {}, []
@@ -378,9 +380,44 @@ def _ctx(r, m, news):
             v = _pair(m, a, b)
             if v is not None:
                 ctx[k_] = v
+    if e:                                                # นาทีประตู/ใบแดง/xG จาก API-Football (24 ธ.ค. 2026)
+        if e.get("g") is not None:
+            ctx["goals"] = [AFE.mtxt(*g) for g in e["g"]]
+            if not ctx.get("ht"):
+                ctx["ht"] = AFE.score_at(e, 45)
+        if e.get("r") is not None:
+            ctx["red"] = [sum(1 for x in e["r"] if x[2] == "h"), sum(1 for x in e["r"] if x[2] == "a")]
+            if e["r"]:
+                ctx["red_min"] = [AFE.mtxt(*x) for x in e["r"]]
+        for k_ in ("xg", "sog", "shots"):
+            if e.get(k_):
+                ctx[k_] = e[k_]
     mg = _margin(kind, side, line, r.get("score"))
     mh = _margin(kind, side, line, ctx.get("ht")) if kind == "hdp" else None   # สูง/ต่ำ: พักครึ่งเทียบเส้นเต็มเกมไม่มีความหมาย
     red = ctx.get("red") if kind != "fh" else None       # ⑫ ครึ่งแรก: ใบแดงจากตารางเป็นของทั้งเกม ไม่รู้ว่าเกิดครึ่งไหน
+    if kind == "fh" and e and e.get("r"):
+        if any(x[0] <= 45 for x in e["r"]):
+            tags.append("ใบแดงครึ่งแรก")
+    m75 = None
+    if e and kind in ("hdp", "ou") and mg is not None and mg < 0:
+        m75 = _margin(kind, side, line, AFE.score_at(e, AFE.LATE_MIN))
+        if m75 is not None:
+            ctx["m75_vs_line"] = round(m75, 2)
+            if m75 >= 0:
+                tags.append(CAUSE_LATE)
+    xg = ctx.get("xg")
+    if xg and kind == "hdp":
+        d_ = (xg[0] - xg[1]) if side == "a" else (xg[1] - xg[0])
+        if d_ >= 0.5:
+            tags.append("xG ฝั่งเราดีกว่า (แพ้เพราะโชค)")
+        elif d_ <= -0.5:
+            tags.append("xG ฝั่งเราแย่กว่า (เกมเป็นของอีกฝั่ง)")
+    elif xg and kind == "ou" and line is not None:
+        tot = xg[0] + xg[1]
+        if side == "a" and tot >= line:
+            tags.append("xG รวมถึงเส้นแต่ประตูไม่มา")
+        elif side == "b" and tot < line:
+            tags.append("xG รวมต่ำกว่าเส้นแต่ประตูมา")
     ours = opp = 0
     if red:
         if kind == "hdp":
@@ -417,6 +454,8 @@ def _ctx(r, m, news):
         cause = CAUSE_NONE
     elif kind == "hdp" and ours:
         cause = CAUSE_RED
+    elif m75 is not None and m75 >= 0:
+        cause = CAUSE_LATE
     elif mh is not None and mh >= 0 and kind != "fh":
         cause = CAUSE_FLIP
     elif mg is not None and mg < -1:                 # -1.25 ขึ้นไป = เกิน 1 ลูก (23 ธ.ค. 2026: เดิม ≤ -1.5 ทำให้ -1.25 ไปอยู่แพ้เฉียด)
@@ -440,14 +479,32 @@ def _news_map(state):
     return out
 
 
-def _add_loss(rows, sched, news):
+def _events(rows, fetch=True):
+    """เหตุการณ์ API-Football ของทุกไม้ที่มีผล (ไม้แพ้ก่อน) -> {รหัสคู่: ข้อมูล} · ดึงเพิ่มไม่เกิน afevents.EV_CALLS ครั้ง"""
+    try:
+        import afevents as AFE
+        import afodds as AFO
+        m2f = AFE.m2f_map()
+        rs = sorted((r for r in rows if r.get("profit") is not None and r.get("_mid") is not None), key=lambda r: r["profit"] >= 0)
+        fmap = {}
+        for r in rs:
+            f = AFE.fid_of(r["_mid"], m2f)
+            if f:
+                fmap.setdefault(str(r["_mid"]), f)
+        got = AFE.get(list(fmap.values()), AFO.key() if fetch else None)
+        return {mid: got[f] for mid, f in fmap.items() if f in got}
+    except Exception:  # noqa
+        return {}
+
+
+def _add_loss(rows, sched, news, evs=None):
     """ใส่ ctx/loss_tags/loss_cause ในไม้แพ้ (profit < 0) · นับป้ายเดียวกันในไม้ชนะไว้เทียบ -> splits ส่วนเพิ่ม"""
     lost, tag_l, tag_w = [], {}, {}
     for r in rows:
         if r.get("profit") is None or r.get("_kind") is None:
             continue
         m = sched.get(str(r.get("_mid"))) if r.get("_mid") is not None else None
-        ctx, tags, cause = _ctx(r, m, news)
+        ctx, tags, cause = _ctx(r, m, news, (evs or {}).get(str(r.get("_mid"))))
         if r["profit"] < 0:
             r["loss_cause"] = cause
             if ctx:
@@ -567,12 +624,13 @@ def facts(state, wk, now=None, sel=None, history=None, end=None, ev_fetch=0):
         built.append((name, rows))
     allr = [r for _, rows in built for r in rows if r.get("profit") is not None and r["profit"] < 0]
     sched = _sched(allr, ev_fetch) if allr else {}
+    evs = _events([r for _, rows in built for r in rows])
     news = _news_map(state)
     for name, rows in built:
         cum = _cum(gate_rows, name)
         sp = _splits(rows)
         try:
-            sp.update(_add_loss(rows, sched, news))
+            sp.update(_add_loss(rows, sched, news, evs))
         except Exception:  # noqa
             pass
         lost = [r for r in rows if r.get("loss_cause")]
@@ -604,14 +662,16 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - ไม้แพ้ (profit < 0) มีข้อมูลในสนามเพิ่ม: ctx.ht = สกอร์พักครึ่ง (เจ้าบ้าน-เยือน), ctx.red/yellow/corner = ใบแดง/ใบเหลือง/เตะมุม (เจ้าบ้าน-เยือน),
   ctx.ht_vs_line / ft_vs_line = ห่างจากเส้นในมุมฝั่งที่แทง ตอนพักครึ่ง/จบเกม (บวก = ชนะเส้น, -1.5 = แพ้เส้น 1.5 ลูก)
   cumulative_test แยกตลาดได้ (คีย์เป็นชื่อตลาด เช่น แฮนดิแคป และ สูง/ต่ำ) ให้รายงานทุกตลาด
-  loss_cause = สาเหตุหลักที่แอปจัดให้ตามลำดับ: ใบแดงฝั่งเรา > พลิกครึ่งหลัง > แพ้ขาด (ห่างเส้นเกิน 1 ลูก) > แพ้เฉียด (ไม่เกิน 1 ลูก) (ไม่มีข้อมูล = ไม่มีข้อมูลในสนาม)
+  ctx.goals = นาทีที่ยิงประตูและฝั่ง (เช่น 88'+2 เยือน · ไม่มีช่องนี้ = ไม่รู้นาที ห้ามอ้างนาที) · ctx.red_min = นาทีใบแดง
+  ctx.m75_vs_line = ห่างจากเส้นตอนนาที 75 · ctx.xg / sog / shots = xG, ยิงตรงกรอบ, ยิงทั้งหมด (เจ้าบ้าน-เยือน)
+  loss_cause = สาเหตุหลักที่แอปจัดให้ตามลำดับ: ใบแดงฝั่งเรา > เสียประตูท้ายเกม (นาที 75 ยังไม่แพ้เส้น) > พลิกครึ่งหลัง > แพ้ขาด (ห่างเส้นเกิน 1 ลูก) > แพ้เฉียด (ไม่เกิน 1 ลูก) (ไม่มีข้อมูล = ไม่มีข้อมูลในสนาม)
   loss_tags = ข้อเท็จจริงทุกข้อของไม้นั้น · news = เหตุผลราคาปิดขยับ (🏷️) และความเห็น AI ก่อนเตะที่แอปเก็บไว้ · ctx.news_label = ป้ายข่าว ⑩
   splits.loss_cause / loss_tags = แอปนับให้แล้ว (same_tag_in_wins = ป้ายเดียวกันเกิดในไม้ชนะกี่ไม้ ไว้เทียบว่าเป็นเหตุจริงหรือเกิดทั่วไป)
-  ไม่มีนาทีที่ยิงประตู มีแค่สกอร์พักครึ่งกับจบเกม ห้ามอ้างนาที
+  อ้างนาทีได้เฉพาะไม้ที่มี ctx.goals / ctx.red_min · xG สูงแต่แพ้ = โชค ไม่ใช่เหตุผลให้แก้ระบบ
 
 สิ่งที่ต้องทำ:
 1. ไม้แพ้แพ้เพราะอะไร (หัวข้อหลัก): ใช้ loss_cause, loss_tags, ctx, news ของแต่ละไม้ แบ่งเป็น 3 กลุ่ม พร้อมจำนวนไม้และหน่วยที่เสีย
-   ก. เหตุในสนามที่ควบคุมไม่ได้: ใบแดงฝั่งเรา, พลิกครึ่งหลังทั้งที่พักครึ่งยังไม่แพ้เส้น, แพ้เฉียดห่างเส้นไม่เกิน 1 ลูก = เป็นเรื่องปกติ ไม่ต้องแก้ระบบ
+   ก. เหตุในสนามที่ควบคุมไม่ได้: ใบแดงฝั่งเรา, เสียประตูท้ายเกมทั้งที่นาที 75 ยังไม่แพ้เส้น, พลิกครึ่งหลังทั้งที่พักครึ่งยังไม่แพ้เส้น, xG ฝั่งเราดีกว่าแต่แพ้, แพ้เฉียดห่างเส้นไม่เกิน 1 ลูก = เป็นเรื่องปกติ ไม่ต้องแก้ระบบ
    ข. อ่านเกมผิด: แพ้ขาดตั้งแต่ครึ่งแรกโดยไม่มีใบแดง, ข่าว/ตัวจริง/เหตุผลราคาปิดชี้ไปฝั่งตรงข้าม = เหตุผลที่เลือกฝั่งอาจผิด
    ค. เข้าราคาช้า/ราคาแย่: CLV ติดลบหรือราคาปิดสวน
    ไม้หนึ่งอยู่ได้หลายกลุ่ม ให้บอกว่ากลุ่มไหนเด่น และเทียบกับ same_tag_in_wins ก่อนสรุปว่าป้ายไหนเป็นสาเหตุจริง

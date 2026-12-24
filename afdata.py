@@ -131,6 +131,48 @@ def analysis(it, key):
     return ana, err
 
 
+CTX_LOOK = 14                     # วัน: นับนัดที่เล่นย้อนหลัง
+CTX_REST_MAX = 14                 # วันพักสูงสุดที่บันทึก (พักนานกว่านี้ = 14)
+
+
+def injuries(fid, key):
+    """-> {รหัสทีม: [ขาดแน่ (Missing Fixture), ไม่แน่ (Questionable)]}"""
+    out = {}
+    for x in _get("/injuries", {"fixture": fid}, key):
+        tid = str((x.get("team") or {}).get("id") or "")
+        typ = str((x.get("player") or {}).get("type") or "")
+        if not tid:
+            continue
+        v = out.setdefault(tid, [0, 0])
+        v[0 if typ == "Missing Fixture" else 1] += 1
+    return out
+
+
+def match_ctx(it, ana, key):
+    """😴 วันพัก + นัดใน 14 วัน (จากนัดล่าสุดที่ดึงแล้ว ไม่เสียโควตาเพิ่ม) + ตัวเจ็บ/แบน (injuries 1 ครั้ง) · 24 ธ.ค. 2026
+    -> {"rest": [เหย้า, เยือน] วัน, "n14": [..], "inj": [ขาดแน่ เหย้า, เยือน], "q": [ไม่แน่ ..], "inj_ok": bool} หรือ None"""
+    try:
+        ko = datetime.strptime(str(it.get("ko"))[:16], "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+    out = {"rest": [None, None], "n14": [None, None]}
+    for i, side in enumerate(("home", "away")):
+        ts = [t for t in (_th(r.get("ts")) for r in (ana or {}).get(side) or []) if t and t < ko]
+        if ts:
+            out["rest"][i] = round(min((ko - max(ts)).total_seconds() / 86400, CTX_REST_MAX), 1)
+            out["n14"][i] = sum(1 for t in ts if (ko - t).days < CTX_LOOK)
+    fid = str(it.get("mid") or "")[2:]
+    out["inj_ok"] = False
+    if fid.isdigit():
+        try:
+            inj = injuries(fid, key)
+            h, a = inj.get(str(it.get("hid")), [0, 0]), inj.get(str(it.get("aid")), [0, 0])
+            out.update(inj=[h[0], a[0]], q=[h[1], a[1]], inj_ok=True)
+        except AFError:
+            pass
+    return out if (out["inj_ok"] or None not in out["rest"]) else None
+
+
 def lineups(fid, key):
     """-> แบบ apiteam.parse_lineups หรือ None (ยังไม่ประกาศ)"""
     rs = _get("/fixtures/lineups", {"fixture": fid}, key)

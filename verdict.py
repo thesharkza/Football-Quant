@@ -255,13 +255,46 @@ def _src_green(rec, ctx):
     return out
 
 
+REST_NAME = "😴 วันพัก/ตัวเจ็บ (API-Football)"
+REST_DIFF = 2                     # วัน: พักมากกว่าอีกฝั่งอย่างน้อยเท่านี้ = ได้เปรียบ
+INJ_DIFF = 2                      # คน: ตัวขาดแน่ (Missing Fixture) น้อยกว่าอีกฝั่งอย่างน้อยเท่านี้ = ได้เปรียบ
+
+
+def _src_rest(rec, ctx):
+    """😴 วันพัก + ตัวเจ็บ/แบน จาก API-Football (24 ธ.ค. 2026 เจ้าของสั่ง · ดูเทียบ · เกณฑ์ตั้งก่อนเริ่มนับ ห้ามเลื่อน)
+    คะแนน = วันพัก (เหย้า − เยือน ≥ 2 → +1 · ≤ −2 → −1) + ตัวขาดแน่ (เยือน − เหย้า ≥ 2 → +1 · ≤ −2 → −1)
+    บวก = แฮนดิแคปเจ้าบ้าน · ลบ = แฮนดิแคปทีมเยือน · 0 = ไม่ชี้ · นับใน 🏁 แบบแหล่งในบทสรุป (60 ไม้ CLV ≥ +1% z ≥ 2)"""
+    c = rec.get("af_ctx")
+    if not c:
+        return []
+    rs, inj = c.get("rest") or [None, None], c.get("inj") if c.get("inj_ok") else None
+    sc, why = 0, []
+    if None not in rs:
+        d = rs[0] - rs[1]
+        sc += 1 if d >= REST_DIFF else (-1 if d <= -REST_DIFF else 0)
+        why.append(f"พัก {rs[0]:g}/{rs[1]:g} วัน")
+    n14 = c.get("n14") or [None, None]
+    if None not in n14:
+        why.append(f"14 วันเล่น {n14[0]}/{n14[1]} นัด")
+    if inj:
+        d = inj[1] - inj[0]
+        sc += 1 if d >= INJ_DIFF else (-1 if d <= -INJ_DIFF else 0)
+        qq = c.get("q") or [0, 0]
+        why.append(f"ขาดแน่ {inj[0]}/{inj[1]} คน (ไม่แน่ {qq[0]}/{qq[1]})")
+    else:
+        why.append("ไม่มีข้อมูลตัวเจ็บ")
+    m = "HDP_HOME" if sc > 0 else ("HDP_AWAY" if sc < 0 else None)
+    return {"name": REST_NAME, "role": "compare", "m": m,
+            "note": ("ชี้ " + ("เจ้าบ้าน" if sc > 0 else "ทีมเยือน") if m else "ไม่ชี้") + " · เหย้า/เยือน: " + " · ".join(why)}
+
+
 GF_NAME = "กรอบเขียวไม่มี ⚠️ ไม้เหมือนกัน"
 YF_NAME = "กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน (สวน)"
 OF_NAME = "กรอบเหลือง ✅ 1 เสียง (ตาม ✅)"
 WF_NAME = "กรอบเขียว ⚠️ 1 เสียง (สวน ⚠️)"
 MF_NAME = "กรอบ 🧭 ระบบหลัก ✅ (ตาม)"
 MFX_NAME = "กรอบ 🧭 ระบบหลัก ⚠️ (สวน)"
-SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai, _src_green)
+SOURCES = (_src_regime, _src_grade, _src_dpick, _src_main, _src_mix, _src_flow, _src_ai, _src_green, _src_rest)
 
 
 # ----------------------------------------------------------------------------- ตรวจข้อมูล

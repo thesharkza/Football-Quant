@@ -366,6 +366,18 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - Matches come from iSports schedules for today + `HIST_DAYS` 4 days, refreshed every `HIST_SCHED_TTL` 30 min. A team is collected again after `HIST_RESEEN` 7 days.
       - Status is in `apihist.STATUS` and shown in the 📚 expander.
       - `AO_VER` 45.
+    - More API-Football data (owner, 24 Dec 2026: "ทำครบ 3 ข้อ"):
+      - Betfair as a second sharp fair price was checked and dropped. API-Football's "Betfair" (book id 3) is the Betfair Sportsbook, not the exchange: its O/U margin on 26 Dec fixtures was 6.4% vs Pinnacle 4.4% and 1xBet 9%. Nothing was built.
+      - ⚽ Match events for the 🔬/🗓️ loss reasons (`afevents.py`, display only). `fixtures?ids=` (20 per call, ≤ `EV_CALLS` 40 calls per report) gives goal minutes (missed penalties and extra time excluded; own goals assigned whichever way matches the full-time score, else no minutes), red cards with minute and side, shots on goal, shots and xG. Results are cached in local `af_events.json` (≤ `EV_KEEP` 4,000). iSports ids are found through the team map pairs.
+        - `weekly._events` fetches for every row with a result (losers first). `_ctx(..., e)` adds `ctx.goals`, `red_min`, `m75_vs_line`, `xg`/`sog`/`shots`, takes the half-time score and red counts from events when present, and adds the tags "ใบแดงครึ่งแรก" (⑫), late goal and xG luck/outplayed.
+        - New `loss_cause` order: red card on our side > `CAUSE_LATE` (not losing the line at minute `LATE_MIN` 75, lost at full time) > second-half turnaround > big > narrow.
+        - The prompt now allows minutes only for rows with `ctx.goals`/`red_min`.
+      - 😴 Rest days and injuries (`afdata.match_ctx`, called in `apiauto.step` for "af…" items).
+        - Rest days per team come from the last matches already fetched; the count of matches in the last `CTX_LOOK` 14 days is shown with them. Rest is capped at 14 days.
+        - Injuries cost one `injuries?fixture=` call: "Missing Fixture" counts as out, "Questionable" is shown only.
+        - Stored in `rec["af_ctx"]` (`AA_VER` 8).
+        - Verdict source `verdict._src_rest` "😴 วันพัก/ตัวเจ็บ (API-Football)", compare only, pre-registered 24 Dec 2026 before counting; don't change these numbers. Score = rest (home − away ≥ `REST_DIFF` 2 days → +1, ≤ −2 → −1) + injuries out (away − home ≥ `INJ_DIFF` 2 → +1, ≤ −2 → −1); positive = HDP home, negative = HDP away, 0 = no pick. Records without `af_ctx` show no row.
+        - It is judged in 🏁 like every verdict source: 60 bets, CLV at best price ≥ +1.0% and z ≥ 2.
     - Still on iSports (no API-Football equivalent or not worth it):
       - the history collector `apihist`;
       - name matching for legacy image records;
