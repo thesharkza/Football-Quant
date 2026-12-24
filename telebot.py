@@ -13,6 +13,7 @@
 """
 import json
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -123,19 +124,51 @@ def _pick(f, side_th):
     return f'{side_th.get(("ou", f["side"]), f["side"])} {f["line"]:g}'
 
 
-def _head(icon, title, f):
-    return f'{icon} {title}\n⚽ {f.get("name")}\n🏆 {f.get("league") or "-"}\n⏰ เตะ {str(f.get("ko"))[5:16]}'
+LINE = "━━━━━━━━━━━━"
+
+
+def _left(ko, now):
+    """เวลาเตะ -> "24/12 19:30 · อีก 1 ชม. 20 น." """
+    try:
+        k = datetime.strptime(str(ko)[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return str(ko)[5:16]
+    txt = k.strftime("%d/%m %H:%M")
+    if now is None:
+        return txt
+    m = int((k - now.replace(tzinfo=None)).total_seconds() // 60)
+    if m <= 0:
+        return txt + " · เตะแล้ว"
+    return txt + " · อีก " + (f"{m // 60} ชม. {m % 60} น." if m >= 60 else f"{m} นาที")
+
+
+def _card(title, f, bet, why, now=None):
+    """รูปแบบเดียวกันทุกระบบ (24 ธ.ค. 2026 เจ้าของ: แยกแต่ละส่วนให้ชัด เน้นข้อมูลที่ใช้ได้)
+    บรรทัดแรก = ระบบ · ถัดมา = แทงอะไร · แล้วค่อยคู่/เวลา · เหตุผลสั้น · คำเตือนบรรทัดเดียว"""
+    return "\n".join([title, LINE, f"🎯 {bet}", f"⚽ {f.get('name')}", f"🏆 {f.get('league') or '-'}",
+                      f"⏰ {_left(f.get('ko'), now)}", LINE] + [f"• {w}" for w in why if w] + [TAIL])
+
+
+AF_BOOKS = {"1": "10Bet", "2": "Marathonbet", "3": "Betfair", "6": "Bwin", "7": "William Hill", "9": "Dafabet", "10": "Ladbrokes",
+            "11": "1xBet", "12": "BetFred", "13": "188Bet", "15": "Interwetten", "16": "Unibet", "21": "888Sport", "22": "Tipico",
+            "24": "Betway", "26": "Betsson", "32": "Betano", "36": "BetVictor"}   # API-Football /odds/bookmakers (24 ธ.ค. 2026)
 
 
 def _book(code):
+    """ชื่อเจ้ามือที่อ่านง่าย: 47/31/8 = Pinnacle/Sbobet/Bet365 · af<id> = ชื่อจาก API-Football · อื่นๆ ตาม apiodds"""
+    c = str(code or "").replace("API-", "")
+    if c in ("47", "31", "8"):
+        return {"47": "Pinnacle", "31": "Sbobet", "8": "Bet365"}[c]
+    if c.startswith("af"):
+        return AF_BOOKS.get(c[2:], f"เจ้า #{c[2:]}")
     try:
         import apiodds as AO
-        return AO.book_label(code)
+        return AO.book_label(c)
     except Exception:  # noqa
-        return str(code)
+        return c
 
 
-TAIL = "\n🧻 ไม้กระดาษ (ยังไม่มีระบบผ่านเกณฑ์) · ข้อมูลช้า ~2 นาที ตรวจน้ำจริงก่อน"
+TAIL = "🧻 ไม้กระดาษ (ยังไม่มีระบบผ่านเกณฑ์) · ตรวจน้ำจริงก่อนแทง"
 
 
 def items(db, now):
@@ -149,27 +182,30 @@ def items(db, now):
     for f in ((db.get("scan") or {}).get("flags") or {}).values():
         if f.get("ko", "") <= t or f.get("rv") != SC.AS_RV:
             continue
-        out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _head("🔎", "ราคาหลุด ④", f)
-            + f'\n🎯 แทง {_pick(f, SC.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("cid"))})\n📊 ได้เปรียบ {f["ev"]:+.1%} เทียบราคากลาง' + TAIL)
+        out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _card("🔎 ④ ราคาหลุด", f,
+            f'แทง {_pick(f, SC.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("cid"))})',
+            [f'น้ำเจ้านี้ดีกว่าราคากลาง {f["ev"]:+.1%}',
+             (f'เรตเพิ่งขยับเข้าฝั่งนี้ (รอบก่อน {_hdp(f["prev_line"]) if f["kind"] == "hdp" else f["prev_line"]})' if f.get("prev_line") is not None else "")], now))
     fl = db.get("flow") or {}
     if FL.fresh(fl):
         for f in (fl.get("flags") or {}).values():
             if f.get("ko", "") <= t or not FL.counted(f):
                 continue
             op = (f.get("open") or [None])[0]
-            ex = "" if op is None else ("\n📈 เรต " + (f'{_hdp(op)} → {_hdp(f["line"])} (มุมเจ้าบ้าน)' if f["kind"] == "hdp" else f'{op:g} → {f["line"]:g}'))
-            out[f'f|{f.get("mid")}|{f["kind"]}'] = (f["ko"], _head("🌊", "ทฤษฎีราคาไหล ⑦", f)
-                + f'\n🎯 แทง {_pick(f, FL.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("book"))})' + ex
-                + f'\n📋 {FL.RULE_TH.get(f.get("rule"), f.get("rule"))}' + TAIL)
+            ex = "" if op is None else ("เรตเปิด → ตอนนี้ " + (f'{_hdp(op)} → {_hdp(f["line"])} (มุมเจ้าบ้าน)' if f["kind"] == "hdp" else f'{op:g} → {f["line"]:g}'))
+            out[f'f|{f.get("mid")}|{f["kind"]}'] = (f["ko"], _card("🌊 ⑦ ทฤษฎีราคาไหล", f,
+                f'แทง {_pick(f, FL.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("book"))})',
+                [ex, f'กฎ: {FL.RULE_TH.get(f.get("rule"), f.get("rule"))}'], now))
     for f in ((db.get("trend") or {}).get("flags") or {}).values():
         if f.get("ko", "") <= t:
             continue
         op = (f.get("open") or [None])[0]
         mv = "" if op is None else (f'{_hdp(op)} → {_hdp(f["line"])} (มุมเจ้าบ้าน)' if f["kind"] == "hdp" else f'{op:g} → {f["line"]:g}')
-        out[f't|{f.get("mid")}|{f["kind"]}'] = (f["ko"], _head("🌊", "⑬ ราคาไหลต่อเนื่อง", f)
-            + f'\n🎯 แทง {_pick(f, TR.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("book"))})'
-            + f'\n📈 เรต {mv} · ไหล {f.get("steps")} ช่วง\n💧 น้ำฝั่งนี้ เปิด {(f.get("w_open") or 0):.2f} → ตอนนี้ {(f.get("w_now") or 0):.2f}'
-            + f'\n📋 {TR.RULE_TH.get(f.get("rule"), f.get("rule"))}' + TAIL)
+        out[f't|{f.get("mid")}|{f["kind"]}'] = (f["ko"], _card("〰️ ⑬ ราคาไหลต่อเนื่อง", f,
+            f'แทง {_pick(f, TR.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("book"))})',
+            [f'เรตเปิด → ตอนนี้ {mv} · ไหลทางเดียว {f.get("steps")} ช่วง',
+             f'น้ำฝั่งนี้ {(f.get("w_open") or 0):.2f} → {(f.get("w_now") or 0):.2f} (ลดลง = เงินเข้า)',
+             f'กฎ: {TR.RULE_TH.get(f.get("rule"), f.get("rule"))}'], now))
     for c in ((db.get("fhauto") or {}).get("cand") or {}).values():
         if c.get("ko", "") <= t or not ((c.get("ok") and c["ko"] >= FA.FHA_FROM) or (c.get("okb") and c["ko"] >= FA.FHB_FROM)):
             continue
@@ -180,16 +216,17 @@ def items(db, now):
         if lead > FA.FHA_CLOSE_MAX:
             continue                                   # ยังไม่มีราคาปิด
         op, cl, best = c.get("open") or [None] * 4, c.get("close") or [None] * 4, c.get("best")
-        tip = (f'\n🎯 แทง สูงครึ่งแรก {cl[0]:g} @{cl[1]:.2f} (ค่ากลาง)' + (f' · ดีสุด @{best[0]:.2f} ({_book(best[1])})' if best else ""))
+        tip = (f'แทง สูงครึ่งแรก {cl[0]:g} @{cl[1]:.2f} (ค่ากลาง)' + (f' · ดีสุด @{best[0]:.2f} ({_book(best[1])})' if best else ""))
         if c.get("ok") and c["ko"] >= FA.FHA_FROM:
-            out[f'h|{c.get("mid")}'] = (c["ko"], _head("🤖", "⑫ สูงครึ่งแรกอัตโนมัติ (ราคาปิดแล้ว)", c) + tip
-                + f'\n📈 เรตครึ่งแรก เปิด {op[0]:g} → ปิด {cl[0]:g}\n💧 น้ำสูง {op[1]:.2f} → {cl[1]:.2f} · น้ำต่ำ {op[2]:.2f} → {cl[2]:.2f}'
-                + f'\n🕒 ราคาปิดรอบ {c["at"][11:16]}' + TAIL)
+            out[f'h|{c.get("mid")}'] = (c["ko"], _card("⏱️ ⑫ สูงครึ่งแรก (ได้ราคาปิดแล้ว)", c, tip,
+                [f'เรตครึ่งแรก เปิด {op[0]:g} → ปิด {cl[0]:g}',
+                 f'น้ำสูง {op[1]:.2f} → {cl[1]:.2f} (ลด) · น้ำต่ำ {op[2]:.2f} → {cl[2]:.2f} (ขึ้น)',
+                 f'ราคาปิดดึงเมื่อ {c["at"][11:16]}'], now))
         if c.get("okb") and c["ko"] >= FA.FHB_FROM:        # ⑫b ต่อ ≥ 1.5 + สูง ≥ 3.5 (23 ธ.ค. 2026)
             hf, fo = (c.get("hf") or {}).get("c") or [0] * 4, (c.get("fo") or {}).get("c") or [0] * 4
-            out[f'b|{c.get("mid")}'] = (c["ko"], _head("🤖", "⑫b สูงครึ่งแรก · ต่อ ≥ 1.5 + สูง ≥ 3.5 (ราคาปิดแล้ว)", c) + tip
-                + f'\n📊 เต็มเวลา ต่อ {abs(hf[0]):g} ({"เจ้าบ้าน" if hf[0] < 0 else "ทีมเยือน"}ต่อ) · สูง/ต่ำ {fo[0]:g}'
-                + f'\n🕒 ราคาปิดรอบ {c["at"][11:16]}' + TAIL)
+            out[f'b|{c.get("mid")}'] = (c["ko"], _card("⏱️ ⑫b สูงครึ่งแรก · ต่อ ≥ 1.5 + สูง ≥ 3.5 (ได้ราคาปิดแล้ว)", c, tip,
+                [f'เต็มเวลา: {"เจ้าบ้าน" if hf[0] < 0 else "ทีมเยือน"}ต่อ {abs(hf[0]):g} · สูง/ต่ำ {fo[0]:g}',
+                 f'ราคาปิดดึงเมื่อ {c["at"][11:16]}'], now))
     return out
 
 
@@ -290,74 +327,92 @@ def _rec_head(rec):
         vd = f"⚠️ ตรวจราคาก่อนแทง: {d['label']}"
     else:
         vd = "⏭️ ข้าม"
-    return [f"📋 วิเคราะห์อัตโนมัติ · {ko[5:16]}", f"🏆 {m_.get('league') or ''}".rstrip(),
+    return ["📋 สรุปคู่วิเคราะห์อัตโนมัติ (ได้ราคาปิดแล้ว)", LINE,
             f"⚽ {fe.get('home', '')} v {fe.get('away', '')}{sc}",
-            f"  ระบบหลัก: {pk.get('label', '-')}" + (" (ไม้ข้าม)" if pk.get("skip") else ""),
-            f"📌 บทสรุป: {vd}"]
+            f"🏆 {m_.get('league') or '-'}", f"⏰ {_left(ko, None)}", LINE,
+            f"📌 บทสรุป: {vd}",
+            f"🔹 ระบบหลัก: {pk.get('label', '-')}" + (" (ระบบให้ข้าม)" if pk.get("skip") else "")]
 
 
 def _flow_lines(rec, mix_m=False):
-    """กรอบ 🧭 CLV อัตโนมัติ แบบเดียวกับ app.flow_lean_view (ข้อความล้วน) + กฎกรอบที่เข้า"""
+    """กรอบ 🧭 CLV อัตโนมัติ (ราคาไหลก่อนเตะเทียบไม้แต่ละระบบ) + กฎกรอบที่เข้า · ระบบที่ข้ามรวมไว้บรรทัดเดียว"""
     import football_quant_v58 as q
     import greenflow as GF
     f, pk = rec.get("features") or {}, rec.get("pick") or {}
     ms = q.sys_markets(rec, mix_m)
-    ic = {"ตรง": "✅ ตรงกัน", "สวน": "⚠️ สวนทาง", "ไม่ขยับ": "➖ ราคาแทบไม่ขยับ"}
-    out = ["🧭CLV อัตโนมัติ"]
-    for nm, k in (("ระบบสวนต่อ", "fade"), ("ระบบมิกซ์", "mix"), ("ระบบหลัก", "main"), ("ตัดสินใจสุดท้าย", "final")):
+    ic = {"ตรง": "✅", "สวน": "⚠️", "ไม่ขยับ": "➖"}
+    out, skip = ["", "🧭 CLV อัตโนมัติ: ราคาไหลเทียบไม้แต่ละระบบ", "(✅ ไหลเข้าไม้ · ⚠️ ไหลสวน · ➖ แทบไม่ขยับ)"], []
+    for nm, k in (("สวนต่อ", "fade"), ("มิกซ์", "mix"), ("ระบบหลัก", "main"), ("ตัดสินใจสุดท้าย", "final")):
         m = ms.get(k)
         if k == "main" and not m:
             m = pk.get("market")
         if not m:
-            out.append(f"* {nm}: ข้ามคู่นี้")
+            skip.append(nm)
             continue
         try:
             v = q.flow_move(rec, m) if m in q._PAIR4 else None
         except Exception:  # noqa
             v = None
         r = None if v is None else "ไม่ขยับ" if abs(v) < q.CLV_LEAN_FLAT else "ตรง" if v > 0 else "สวน"
-        sk = " · ข้าม" if k == "main" and pk.get("skip") else ""
-        out.append(f"* {nm} ({q._mk_name(f, m)}{sk}): {ic.get(r, 'ไม่มีข้อมูลราคาเปิด')}")
+        sk = " · ระบบให้ข้าม" if k == "main" and pk.get("skip") else ""
+        out.append(f"{ic.get(r, '❔')} {nm}: {q._mk_name(f, m)}{sk}" + ("" if r else " (ไม่มีราคาเปิด)"))
+    if skip:
+        out.append("· ไม่มีไม้: " + ", ".join(skip))
     try:
         sg = GF.signal(rec)
-        out += [f"{GF.RULES[ru]['name']} {q._mk_name(f, m)}" for ru, m in (GF.rule_of(sg), GF.main_rule(sg)) if ru]
+        rules = [f"• {GF.RULES[ru]['name']} → {q._mk_name(f, m)}" for ru, m in (GF.rule_of(sg), GF.main_rule(sg)) if ru]
     except Exception:  # noqa
-        pass
+        rules = []
+    out += ["กฎกรอบที่เข้า (นับไปข้างหน้า):"] + (rules or ["• ไม่เข้ากฎข้อไหน"])
     return out
 
 
 def _close_lines(rec, mix_m=False):
-    """กฎกรอบ CLV อ่านจากราคาปิด (แบบการ์ดราคาปิด)"""
+    """ราคาปิด: CLV ของไม้ระบบหลัก/บทสรุป + กฎกรอบที่อ่านจากราคาปิด (ดูอย่างเดียว ไม่นับ)"""
     import football_quant_v58 as q
     import greenflow as GF
-    f = rec.get("features") or {}
-    out = ["🧭กฎกรอบ CLV อ่านจากราคาปิด (ระบบที่ราคาปิดเข้าข้าง = ✅ · สวน = ⚠️)"]
+    import verdict as V
+    f, pk = rec.get("features") or {}, rec.get("pick") or {}
+    out = ["", "📈 ราคาปิด"]
     try:
         ln = q.clv_lean(rec) if rec.get("clv") else None
     except Exception:  # noqa
         ln = None
     if not ln:
         return out + ["ไม่มีราคาปิด"]
+    out.append(f"ราคาปิดเข้าข้าง: {ln['name']}" if ln.get("name") else "ราคาปิดแทบไม่ขยับจากตอนวิเคราะห์ (ไม่เข้าข้างฝั่งไหน)")
+    seen = set()
+    try:
+        d = V.decide(rec)
+    except Exception:  # noqa
+        d = {}
+    for nm, m in (("บทสรุป", d.get("m") if d.get("act") == "bet" else None), ("ระบบหลัก", pk.get("market"))):
+        if not m or m in seen or m not in q._PAIR4:
+            continue
+        seen.add(m)
+        v = GF.clv_of(rec, m)
+        if v is not None:
+            out.append(f"CLV {nm} ({q._mk_name(f, m)}): {v:+.2%} " + ("✅ ชนะราคาปิด" if v > 0 else "❌ แพ้ราคาปิด"))
     try:
         cb = GF.close_bets(rec, q.sys_markets(rec, mix_m), ln)
     except Exception:  # noqa
         cb = []
-    if not cb:
-        out.append("ไม่เข้ากฎข้อไหน")
+    rows = []
     for ru, m in cb:
         v = GF.clv_of(rec, m)
-        out.append(f"{GF.RULES[ru]['name']} → {q._mk_name(f, m)}" + (f" · CLV {v:+.2%}" if v is not None else ""))
+        rows.append(f"• {GF.RULES[ru]['name']} → {q._mk_name(f, m)}" + (f" · CLV {v:+.2%}" if v is not None else ""))
+    out += ["กฎกรอบอ่านจากราคาปิด (ย้อนดู ไม่นับ):"] + (rows or ["• ไม่เข้ากฎข้อไหน"])
     return out
 
 
 def rec_text(rec, mix_m=False):
-    """ข้อความเดียวหลังจบ (รูปแบบที่เจ้าของกำหนด 23 ธ.ค. 2026)"""
-    out = _rec_head(rec) + [""] + _flow_lines(rec, mix_m) + [""] + _close_lines(rec, mix_m)
+    """ข้อความเดียวต่อคู่ตอนได้ราคาปิด (เนื้อหาตามที่เจ้าของกำหนด 23 ธ.ค. 2026 · จัดหัวข้อใหม่ 24 ธ.ค. 2026)"""
+    out = _rec_head(rec) + _flow_lines(rec, mix_m) + _close_lines(rec, mix_m)
     wc = rec.get("why_close") or {}
     if wc.get("cat"):
         import aiauto as AIA
-        out += ["", f"🏷️ เหตุผลที่ราคาปิดขยับ (Gemini ค้นข่าวหลังจบเกม): {AIA.WHY_CATS.get(wc['cat'], wc['cat'])}"
-                + (f" · {wc['summary']}" if wc.get("summary") else "")]
+        out += ["", f"🏷️ เหตุผลราคาปิดขยับ: {AIA.WHY_CATS.get(wc['cat'], wc['cat'])}" + (f" · {wc['summary']}" if wc.get("summary") else "")]
+    out += ["", "🧻 ไม้กระดาษ (ยังไม่มีระบบผ่านเกณฑ์)"]
     return "\n".join(out)
 
 
@@ -405,6 +460,29 @@ def send_close(data_dir, rec, history=None):
     if ok:
         STATUS["n"] = STATUS.get("n", 0) + 1
     return ok
+
+
+def plain_md(text):
+    """ข้อความ AI (markdown) -> อ่านง่ายใน Telegram แบบข้อความล้วน: หัวข้อ ## = ▪️ ตัวหนา · ตัด ** __ ` · ตาราง | คงไว้"""
+    out = []
+    for ln in str(text or "").split("\n"):
+        t = ln.rstrip()
+        m = re.match(r"^\s{0,3}(#{1,6})\s+(.*)$", t)
+        if m:
+            h = m.group(2).strip().strip("*").strip()
+            out += (["", LINE] if m.group(1) in ("#", "##") else [""]) + [("📍 " if m.group(1) in ("#", "##") else "▪️ ") + h]
+            continue
+        if re.match(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$", t):
+            out.append(LINE)
+            continue
+        t = re.sub(r"\*\*(.+?)\*\*", r"\1", t)
+        t = re.sub(r"__(.+?)__", r"\1", t)
+        t = t.replace("`", "")
+        t = re.sub(r"^(\s*)[*-]\s+", r"\1• ", t)
+        out.append(t)
+    while out and out[0].strip() in ("", LINE):
+        out.pop(0)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
 def keep(state, db):

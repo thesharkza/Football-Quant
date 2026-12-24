@@ -915,14 +915,18 @@ def del_reports(state, idx=None):
     return len(rs) - len(keep)
 
 
+def _tg_text(title, rng, sysn, body, err=None, has_text=True):
+    """หัวข้อรายงานสำหรับ Telegram (24 ธ.ค. 2026 เจ้าของ: แยกส่วนให้ชัด) · เนื้อหา markdown -> ข้อความล้วน"""
+    import telebot as TB
+    head = [title, TB.LINE, f"📅 {rng}"] + ([f"🧩 ระบบ: {' · '.join(sysn)}"] if sysn else [])
+    if err:
+        head.append(f"⚠️ {err[:300]}" if has_text else f"⚠️ AI ไม่สำเร็จ ({err[:200]}) · ส่งสรุปแบบตารางแทน")
+    return "\n".join(head + [TB.LINE, ""]) + TB.plain_md(body)
+
+
 def _body(it):
-    head = f'🔬 AI วิเคราะห์ระบบที่เลือก · {it["from"]} ถึง {it["to"]} · {it["n"]} ไม้\n' + " · ".join(it.get("sys") or []) + "\n"
-    if it.get("err") and it.get("text"):
-        head += f'⚠️ {it["err"][:300]}\n'
-    elif it.get("err"):
-        head += f'⚠️ AI ไม่สำเร็จ ({it["err"][:200]}) · ส่งสรุปแบบตารางแทน\n'
-    head += "\n"
-    return head + (it.get("text") or it.get("plain") or "")
+    return _tg_text("🔬 AI วิเคราะห์ระบบที่เลือก", f'{it["from"]} ถึง {it["to"]} · {it["n"]} ไม้', it.get("sys") or [],
+                    it.get("text") or it.get("plain") or "", it.get("err"), bool(it.get("text")))
 
 
 def _chunks(msg, n):
@@ -1005,11 +1009,10 @@ def _telegram(wk, it):
         import telebot as TB
         if not TB.ready():
             return
-        body = it.get("text") or it.get("plain") or ""
-        head = f"🗓️ AI ทบทวนรายสัปดาห์ · {wk} ถึง {week_end(wk)}\n" + (" · ".join(it.get("sys") or []) + "\n\n")
-        msg = head + body
-        for i in range(0, len(msg), 3900):
-            TB.send(msg[i:i + 3900])
+        msg = _tg_text("🗓️ AI ทบทวนรายสัปดาห์", f"{wk} ถึง {week_end(wk)}", it.get("sys") or [],
+                       it.get("text") or it.get("plain") or "")
+        for part in _chunks(msg, 3900):
+            TB.send(part)
     except Exception:  # noqa
         pass
 
