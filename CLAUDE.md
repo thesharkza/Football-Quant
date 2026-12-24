@@ -103,6 +103,13 @@ The owner wants the app to run like a bot in the background and send Telegram al
   - 🔬 and 🗓️ reports use `weekly._tg_text` (title, 📅 range, 🧩 systems, ⚠️ error) and `telebot.plain_md`, which turns the AI's markdown into plain text (## → 📍 with a line, ### → ▪️, `**`/`__`/backticks removed, bullets → •). Weekly sends now split on line breaks (`_chunks`).
 - The apiodds thread now starts on any page load, including the login screen (`app` top, after `AUTH_ON`; pulls from the sheet first when `state.json` is missing), so the bot resumes after a reboot without an admin page. The server must still be awake. `AO_VER` 33.
 
+## Keep the server awake (keepalive, 24 Dec 2026)
+
+The owner asked for the background work to run all the time without opening the app (option 1 of 2; a VPS/always-on computer with a headless worker may come later).
+- `.github/workflows/keepalive.yml` runs every 30 min (cron `7,37 * * * *`, plus a manual run button). `tools/keepalive.py` opens the app URL from the GitHub Secret `APP_URL` in headless Chrome (Playwright, `PW_CHANNEL` chrome on the runner; `PW_EXE` for a local browser), clicks Streamlit's "Yes, get this app back up" button when the app is asleep, waits ≤ `WAIT_APP` 300 s for the app page, stays `STAY` 75 s, and uploads a screenshot artifact. It never logs in or types anything. Exit 1 when the page never appears, so GitHub emails the owner.
+- `app._boot_bg` (top of app.py, before the login screen) now starts every background thread when it isn't running: apiodds (no longer needs an iSports key), afb, apiauto (⚡ auto pick/analysis, config from state: `aa_auto`, `legacy_ui`, `aa_lg_add`/`aa_lg_block`, `hist_keys`) and aiauto (Gemini key from Secrets, model names from `state["models"]`, `ai_auto` switch), plus their `restore`. Admin page loads still pass the latest settings as before.
+- Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
+
 ## Settle tab speed (23 Dec 2026)
 
 The owner said the บันทึกผล tab got very slow and the match window showed too much. Each tap reran the page, read `history.json` (~30 MB) twice (`page_store` plus a fresh `Store` in `settle_dialog`), and built the full analysis report (~3 s the first time).

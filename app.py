@@ -316,14 +316,64 @@ try:                                                # 🤖 บอทเบื้
     _k0 = [k for k in (secret(n) for n in _LS0.KEY_NAMES) if k]
     if _k0:
         _LS0.set_keys(_k0)
-        if not os.path.exists(os.path.join(DATA_DIR, "state.json")):
-            _boot0 = st.empty()                     # รีบูต: ดึงข้อมูลจากชีตก่อน (กันเธรดกับหน้าเว็บดึงชนกัน) · แสดงข้อความแทนจอดำ
-            _boot0.info("กำลังโหลดข้อมูลจากชีต... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
-            try:
-                q.Store(DATA_DIR)
-            finally:
-                _boot0.empty()
-        _AO0.ensure(DATA_DIR, _k0[0])
+    if not os.path.exists(os.path.join(DATA_DIR, "state.json")):
+        _boot0 = st.empty()                         # รีบูต: ดึงข้อมูลจากชีตก่อน (กันเธรดกับหน้าเว็บดึงชนกัน) · แสดงข้อความแทนจอดำ
+        _boot0.info("กำลังโหลดข้อมูลจากชีต... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+        try:
+            q.Store(DATA_DIR)
+        finally:
+            _boot0.empty()
+    _AO0.ensure(DATA_DIR, _k0[0] if _k0 else None)   # ราคา API-Football ไม่ต้องมี key iSports
+except Exception:  # noqa
+    pass
+
+
+def _boot_bg(k0):
+    """24 ธ.ค. 2026 เจ้าของขอให้รันเบื้องหลังได้ตลอดโดยไม่ต้องเข้าแอป (หุ่นยนต์ GitHub Actions เปิดหน้าแรกเป็นระยะ):
+    เริ่มเธรด API-Football / ⚡ วิเคราะห์อัตโนมัติ / 🤖 งาน AI เบื้องหลัง ตั้งแต่หน้าล็อกอิน ด้วยค่าที่บันทึกใน state (ชื่อโมเดล สวิตช์ ลีก)
+    · ทำเฉพาะตอนเธรดยังไม่ทำงาน (หลังรีบูต) · หน้าแอดมินยังส่งค่าล่าสุดให้เธรดทุกครั้งที่โหลดเหมือนเดิม"""
+    import threading as _th
+    import afb as _AFBb
+    import apiauto as _AAb
+    import aiauto as _AIAb
+    afk = secret("APIFOOTBALL_KEY")
+    _AFBb.ensure(DATA_DIR, afk)
+    alive = {t.name for t in _th.enumerate() if t.is_alive()}
+    need_aa = f"{_AAb._THREAD_NAME}-{_AAb.AA_VER}" not in alive
+    need_ai = f"{_AIAb._THREAD_NAME}-{_AIAb.AIA_VER}" not in alive
+    if not (need_aa or need_ai):
+        return
+    import askai as _Ab
+    import weekly as _Wb
+    import re as _re
+    s0 = q.Store(DATA_DIR)
+    stt = s0.state
+    mods = stt.get("models") or {}
+    md = lambda k, d: (str(mods.get(k) or "").strip() or d)
+    m_ai = md("opt_model_ai", _Ab.MODEL_AI)
+    opts = {"api_key": q.get_api_key(secret), "model_ctx": md("opt_model_ctx", q.MODEL_CONTEXT),
+            "model_ai": _Ab.MODEL_AI if m_ai == "gemini-4-neon" else m_ai, "model_sum": md("opt_model_sum", _Wb.MODEL_SUM),
+            "team_news": bool(s0.params.get("team_news_enabled", False))}
+    kw = lambda t: [w.strip().lower() for w in _re.split(r"[,\n]", str(t or "")) if w.strip()]
+    if need_aa:
+        aa_on, leg = stt.get("aa_auto", True) is not False, bool(stt.get("legacy_ui"))
+        _AAb.set_paused(DATA_DIR, not (leg or aa_on))
+        _AAb.restore(stt, DATA_DIR)
+        if leg or aa_on:
+            _AAb.ensure(DATA_DIR, k0, opts, {"on": aa_on, "keys": list(_AAb.hist_keys(s0.history)),
+                                            "add": kw(stt.get("aa_lg_add")), "block": kw(stt.get("aa_lg_block"))})
+    if need_ai:
+        _AIAb.restore(stt, DATA_DIR)
+        try:
+            import teammap as _TMb
+            _TMb.restore(stt, DATA_DIR)
+        except Exception:  # noqa
+            pass
+        _AIAb.ensure(DATA_DIR, k0, opts, on=stt.get("ai_auto", True), af_key=afk)
+
+
+try:
+    _boot_bg(_k0[0] if _k0 else None)
 except Exception:  # noqa
     pass
 ADMINS = access.admin_emails(secret)
