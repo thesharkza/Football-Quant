@@ -111,6 +111,11 @@ The owner said the บันทึกผล tab got very slow and the match wind
 - Below the score form, a `segmented_control` ("ดูเพิ่ม", `_dlg_sections`) shows one extra section at a time and computes only that one: 📈 ราคาปิด (CLV panels, ✅/⏳ in the label), 🧭 CLV อัตโนมัติ, 🤖 AI, 📄 รายงานตอนวิเคราะห์ (`_dlg_report`, built on demand), 🗑️ ลบ. Nothing is shown by default.
 - Measured on real data: opening a match 4.6 s → 0.5 s, reruns inside the window 1.2 s → 0.5 s.
 
+- Slow again (owner, 24 Dec 2026). Local timings were fine, so the cause was CPU taken by background work, which shares the GIL with the page:
+  - Every `Store.save` with a sheet push rebuilt the sheet "ประวัติ" view with CLV columns for every record (`sheet_views`, ~3 s). Now `_push_v2` passes the record hashes it already computes, and `sheet_views(..., hashes)` reuses cached rows (`_VIEW_ROWS`) of unchanged records (~0.01 s).
+  - `Store._write` uses `json.dumps` + one write (same output, about 4× faster than `json.dump` to the file). `_keep_new` reads with `_json_read` (orjson). A save went from about 1.5 s to 0.5 s.
+  - Background readers that only read history use `q.hist_ro(dir)`, a process-wide cache keyed by mtime + size (read-only; never mutate it): `aiauto._tg_close` (every apiodds tick), `LS.prefetch`, `aiauto.q_hist`. The `afb` loop no longer reads history every 30 s while the odds test is off (`AFO_DAY` 0). `AO_VER` 47, `AFB_VER` 2.
+
 ## Automatic settling (autosettle.py, 23 Dec 2026)
 
 The owner asked: once a match ends, enter the score and settle it automatically.

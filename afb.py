@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 import football_quant_v58 as q
 
 AFB_FILE = "af_fb.json"
-AFB_VER = 1                      # เธรดของไฟล์นี้ (เปลี่ยนเมื่อแก้ลูป)
+AFB_VER = 2                      # เธรดของไฟล์นี้ (เปลี่ยนเมื่อแก้ลูป)
 AFB_TICK = 30                    # วินาทีต่อรอบ
 AFB_DAY = 5000                   # ครั้ง/วัน รวมทุกงานในไฟล์นี้ (แผน 7,500/วัน · 23 ธ.ค. 2026 · เดิม 45 ตอนแผนฟรี)
 AFB_AFTER = 130                  # นาทีหลังเตะ
@@ -603,8 +603,8 @@ def _loop(data_dir, ver):
                     mod.STATUS["tm"] = tm
             except Exception as e:  # noqa
                 mod.STATUS["tm_err"] = f"{type(e).__name__}: {str(e)[:120]}"
-            try:
-                n = mod.odds_step(data_dir, q.Store(data_dir).history, key=key)
+            try:                                       # ทดสอบราคาปิดอยู่ (AFO_DAY 0) -> ไม่ต้องอ่านประวัติทุก 30 วินาที (24 ธ.ค. 2026 หน้าเว็บช้า)
+                n = mod.odds_step(data_dir, q.hist_ro(data_dir), key=key) if getattr(mod, "AFO_DAY", 0) > 0 else 0
                 if n:
                     mod.STATUS["afo_at"] = mod._now().strftime("%Y-%m-%d %H:%M")
                     mod.STATUS["afo_n"] = n

@@ -4858,8 +4858,12 @@ def _clv_cols(r, mix=False):
                                + close_texts(r, ms, ln) + [res])]
 
 
-def sheet_views(state, history):
-    """ตารางอ่านง่ายสำหรับแสดงใน Google Sheets · ชีตประวัติกว้างได้ไม่เกิน 26 คอลัมน์ (A–Z ตามตารางบนชีต)"""
+_VIEW_ROWS = {}                                         # id -> (hash, mix, แถว) · แถวชีตประวัติที่คำนวณแล้ว (24 ธ.ค. 2026 หน้าบันทึกผลช้า)
+
+
+def sheet_views(state, history, hashes=None):
+    """ตารางอ่านง่ายสำหรับแสดงใน Google Sheets · ชีตประวัติกว้างได้ไม่เกิน 26 คอลัมน์ (A–Z ตามตารางบนชีต)
+    hashes = {id: แฮชระเบียน} จาก _push_v2 -> ใช้แถวเดิมของระเบียนที่ไม่เปลี่ยน (เดิมคำนวณ CLV ทุกแถวใหม่ ~3 วินาทีทุกครั้งที่บันทึก)"""
     hist = [["id", "บันทึกเมื่อ", "เหย้า", "เยือน", "ลีก", "สัญญาณฟันธง", "ระดับสัญญาณ", "ราคาดีที่สุด", "สถานะ", "สกอร์", "ผล", "กำไร/ขาดทุน (หน่วย)"]]
     try:
         import blend as _BL                            # import ตอนใช้ (blend import โมดูลนี้)
@@ -4867,6 +4871,12 @@ def sheet_views(state, history):
     except Exception:  # noqa
         mixmap = {}
     for r in reversed(history):
+        rid, mx = str(r.get("id")), mixmap.get(r.get("id"), False)
+        hk = (hashes or {}).get(rid)
+        hit = _VIEW_ROWS.get(rid) if hk else None
+        if hit and hit[0] == hk and hit[1] == mx:
+            hist.append(hit[2])
+            continue
         fe, pk = r.get("features") or {}, r.get("pick") or {}
         done = r.get("status") == "settled"
         hist.append([_cell(x) for x in (
@@ -4874,7 +4884,9 @@ def sheet_views(state, history):
             pk.get("label", ""), pk.get("tier", ""),
             (f'{pk["best"]["book"]} @{pk["best"]["price"]:.2f}' if pk.get("best") else ""),
             "บันทึกผลแล้ว" if done else "รอผล", "-".join(map(str, r.get("score") or [])),
-            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")] + _clv_cols(r, mixmap.get(r.get("id"), False)))
+            result_word(r["pick_r"]) if done and "pick_r" in r else "", r.get("pick_profit", "") if done else "")] + _clv_cols(r, mx))
+        if hk:
+            _VIEW_ROWS[rid] = (hk, mx, hist[-1])
     hist[0] += CLV_COLS
     wt = [["Rule", "ชื่อ", "น้ำหนัก", "ใช้ (ครั้ง)"]]
     for k, v in sorted((state.get("weights") or {}).items()):
@@ -4970,7 +4982,7 @@ def _push_v2(state, history):
         sz += len(t)
     if b or not batches:
         batches.append(b)
-    views = sheet_views(state, history)
+    views = sheet_views(state, history, {k: h for k, (_, h) in cur.items()})
     count = None
     for i, bt in enumerate(batches):
         payload = {"action": "push2", "upsert": bt, "reset": reset and i == 0}
@@ -5171,6 +5183,32 @@ def _json_read(p):
         pass
     return json.loads(raw.decode("utf-8"))
 
+_HRO = {}
+_HRO_LOCK = _threading.Lock()
+
+
+def hist_ro(d):
+    """ประวัติสำหรับอ่านอย่างเดียว (เธรดเบื้องหลัง) · ใช้ของที่อ่านไว้ถ้าไฟล์ไม่เปลี่ยน (เวลาแก้ไข + ขนาด)
+    24 ธ.ค. 2026 หน้าบันทึกผลช้า: เธรดเบื้องหลังอ่าน history.json ~30 MB ทุก 30-60 วินาที แย่ง CPU หน้าเว็บ · ห้ามแก้ไขสิ่งที่คืนไป"""
+    p = os.path.join(d, "history.json")
+    try:
+        s_ = os.stat(p)
+    except OSError:
+        return []
+    k = (p, s_.st_mtime_ns, s_.st_size)
+    with _HRO_LOCK:
+        if _HRO.get("k") == k:
+            return _HRO["h"]
+    try:
+        h = _json_read(p)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return Store(d).history
+    h = h if isinstance(h, list) else []
+    with _HRO_LOCK:
+        _HRO.update(k=k, h=h)
+    return h
+
+
 class Store:
     _CORRUPT = set()      # ไฟล์ในเครื่องที่อ่านไม่ได้ในรอบนี้ -> ต้องดึงจากชีตใหม่เสมอ
 
@@ -5254,8 +5292,9 @@ class Store:
         """เขียนไฟล์แบบไม่ทิ้งไฟล์ครึ่ง ๆ: เขียนลงไฟล์ชั่วคราวให้จบก่อน แล้วค่อยแทนที่
         ไฟล์ชั่วคราวชื่อไม่ซ้ำต่อเธรด (19 ธ.ค. 2026: หน้าแอปกับเธรดวิเคราะห์อัตโนมัติบันทึกพร้อมกัน -> FileNotFoundError ที่ .tmp)"""
         tmp = tmp_name(p)
+        txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))   # dumps ทีเดียวเร็วกว่า dump ลงไฟล์ ~4 เท่า (ผลเหมือนกัน)
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+            fh.write(txt)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, p)
@@ -5268,8 +5307,7 @@ class Store:
         if not t0 or not os.path.exists(self.hist_p):
             return
         try:
-            with open(self.hist_p, "r", encoding="utf-8") as fh:
-                disk = json.load(fh)
+            disk = _json_read(self.hist_p)
         except (OSError, ValueError, UnicodeDecodeError):
             return
         have = {r.get("id"): r for r in self.history if isinstance(r, dict)}
