@@ -459,8 +459,8 @@ def _tg_close(TB, data_dir, now):
     with _LOCK:
         d = load(data_dir)
     sent, tries = d.get("tg_close") or {}, d.get("why_try") or {}
-    store = q.Store(data_dir)
-    todo = [r for r in store.history if r.get("id") not in sent and TB.close_due(r, tries.get(r.get("id"), 0), now)]
+    hist = q.hist_ro(data_dir)                          # อ่านอย่างเดียว ใช้ของที่อ่านไว้ถ้าไฟล์ไม่เปลี่ยน (เดิมโหลด 30 MB ทุกนาที)
+    todo = [r for r in hist if r.get("id") not in sent and TB.close_due(r, tries.get(r.get("id"), 0), now)]
     if not todo:
         return 0
     n = 0
@@ -469,7 +469,7 @@ def _tg_close(TB, data_dir, now):
         marks[r["id"]] = "late"                           # ค้างนานเกินหลังเตะ (เธรดไม่ได้ทำงานช่วงนั้น) -> ไม่ส่งย้อนหลัง
     todo = [r for r in todo if r["id"] not in marks]
     for r in todo[:5]:
-        ok = TB.send_close(data_dir, r, store.history)
+        ok = TB.send_close(data_dir, r, hist)
         if ok is None and "a" in TB._state_off(data_dir):
             break                                         # ปิดระบบ "a" -> ไม่ส่งและไม่ทำเครื่องหมาย (เปิดใหม่แล้วส่งต่อ)
         marks[r["id"]] = (now or _now()).strftime("%Y-%m-%d %H:%M") if ok is not False else "x"
@@ -606,7 +606,7 @@ BGM_GAP = 300                   # วินาที: สำรองผล AI/�
 
 def q_hist(data_dir):
     import football_quant_v58 as q
-    return q.Store(data_dir).history
+    return q.hist_ro(data_dir)
 
 
 def bg_mirror(data_dir):
