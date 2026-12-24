@@ -58,10 +58,10 @@ CALLS_K = globals().get("CALLS_K", {})    # ลายนิ้วมือ -> {�
 _OUT = globals().get("_OUT", {})          # ลายนิ้วมือ -> {"t": เวลาที่ API แจ้งว่าโควตาหมด, "msg": ข้อความ}
 if "t" in _OUT or "msg" in _OUT:          # รูปแบบเดิม (key เดียว) -> เริ่มใหม่
     _OUT.clear()
-# โควตาพิเศษ (21 ธ.ค. 2026 เจ้าของแจ้ง): key หลักใช้ได้ BOOST_LIMIT ครั้ง/วัน ถึงวันที่ BOOST_UNTIL (เวลาไทย) ก่อนย้ายไป API-Football 26 ธ.ค.
+# โควตาพิเศษ (21 ธ.ค. 2026 เจ้าของแจ้ง): key หลักใช้ได้ BOOST_LIMIT ครั้ง/วัน ถึงวันที่ BOOST_UNTIL (เวลาไทย) · 24 ธ.ค. 2026 iSports ขยายถึง 31 ธ.ค.
 # -> เพดานทุกงาน (cap) ขยายตามสัดส่วน BOOST_LIMIT / DAY_LIMIT เมื่อกำลังใช้ key หลัก · ลำดับความสำคัญเดิมไม่เปลี่ยน
 # เว้นระยะสั้นลงเป็น BOOST_GAP วินาที · API ตอบว่าถี่ไป -> กลับไปใช้ LS_GAP นาน BOOST_BACKOFF วินาที
-BOOST_UNTIL = "2026-12-25"
+BOOST_UNTIL = "2026-12-31"
 BOOST_LIMIT = 3000
 BOOST_GAP = 20
 BOOST_BACKOFF = 1800
