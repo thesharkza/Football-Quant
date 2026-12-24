@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 7                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 8                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -517,6 +517,8 @@ def analyse(data_dir, it, snap, raw, opts, now, snap_at=None):
                                        else AT.parse_analysis(raw, it.get("hid"), it.get("aid"))), "ana_at": _fmt(now)}
             if isinstance(raw, dict) and raw.get("src") == "af":
                 rec["api_team"].update(src="af", lgid=it.get("lgid"), season=it.get("season"))
+                if raw.get("ctx"):
+                    rec["af_ctx"] = dict(raw["ctx"], at=_fmt(now))
         except Exception:  # noqa
             pass
     store.save()
@@ -589,6 +591,11 @@ def step(data_dir, key, opts, now=None):
                     import afdata as AD
                     import afodds as AFO
                     raw, _e = AD.analysis(it, AFO.key())
+                    if isinstance(raw, dict):
+                        try:                           # 😴 วันพัก/ตัวเจ็บ (24 ธ.ค. 2026)
+                            raw["ctx"] = AD.match_ctx(it, raw, AFO.key())
+                        except Exception:  # noqa
+                            pass
                 else:
                     raw = _analysis(it["mid"], key)
             except Exception:  # noqa  (ฟอร์ม/H2H เป็นส่วนเสริม ราคาสำคัญกว่า)
