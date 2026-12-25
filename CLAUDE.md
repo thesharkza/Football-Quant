@@ -110,6 +110,12 @@ The owner asked for the background work to run all the time without opening the 
 - `app._boot_bg` (top of app.py, before the login screen) now starts every background thread when it isn't running: apiodds (no longer needs an iSports key), afb, apiauto (⚡ auto pick/analysis, config from state: `aa_auto`, `legacy_ui`, `aa_lg_add`/`aa_lg_block`, `hist_keys`) and aiauto (Gemini key from Secrets, model names from `state["models"]`, `ai_auto` switch), plus their `restore`. Admin page loads still pass the latest settings as before.
 - Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
 
+## Loading popup (app.LoadPop, 25 Dec 2026)
+
+The owner asked for a popup that says what the app is loading, so they wait instead of tapping again or switching pages. `LoadPop(steps)` draws a full-screen overlay card (clicks behind it are blocked) listing each step as ✅ done (seconds) / ⏳ now / ▫️ waiting, with "กรุณารอจนเสร็จ · ไม่ต้องกดซ้ำหรือเปลี่ยนหน้า"; `step(i)` moves on, `done()` removes it. It hides itself (CSS) if one step is stuck for 5 min, e.g. after an error.
+- Login screen: one step while `state.json` is missing and the app pulls from the sheet.
+- Main page: 8 steps (history/state, background threads, ⚡ queue, AI/daily/team-map restore, API closes, history-tab restore, 🏁 gate, tabs), only on the first run of a session (`ss["_booted"]`); reruns from taps use `_NoPop`. New slow start-up work should get its own step.
+
 ## Settle tab speed (23 Dec 2026)
 
 The owner said the บันทึกผล tab got very slow and the match window showed too much. Each tap reran the page, read `history.json` (~30 MB) twice (`page_store` plus a fresh `Store` in `settle_dialog`), and built the full analysis report (~3 s the first time).

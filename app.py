@@ -303,6 +303,44 @@ if not getattr(q, "_GEM_PAUSE_LOADED", False):      # ⏸️ พัก AI (24 �
         q._GEM_PAUSE_LOADED = True
     except Exception:  # noqa
         pass
+class LoadPop:
+    """หน้าต่างเด้งบอกว่ากำลังโหลดอะไร (25 ธ.ค. 2026 เจ้าของขอ: ให้รู้ว่าโปรแกรมทำอะไรอยู่ จะได้รอจนเสร็จ ไม่กดซ้ำ/เปลี่ยนหน้า)
+    ทับทั้งจอ (กดข้างหลังไม่ได้ · ซ่อนเองถ้าค้างขั้นเดียวเกิน 5 นาที เช่นหน้าเกิด error) · แสดงทุกขั้น ✅ เสร็จ (วินาที) / ⏳ กำลังทำ / ▫️ รอ · ปิดด้วย done()"""
+    CSS = ("<style>.fq-pop{position:fixed;inset:0;z-index:999999;background:rgba(5,8,14,.72);display:flex;align-items:center;"
+           "justify-content:center;animation:fqhide 0s 300s forwards}@keyframes fqhide{to{visibility:hidden;opacity:0}}.fq-card{background:#121823;border:1px solid #2a3446;border-radius:14px;padding:22px 26px;"
+           "width:min(92vw,440px);box-shadow:0 10px 40px rgba(0,0,0,.5);color:#e6edf3;font-size:15px;line-height:1.55}"
+           ".fq-h{display:flex;align-items:center;justify-content:flex-start;gap:12px;font-weight:700;font-size:17px;margin-bottom:12px}"
+           ".fq-sp{width:22px;height:22px;border:3px solid #2a3446;border-top-color:#2dd4bf;border-radius:50%;"
+           "animation:fqspin .8s linear infinite;flex:none}@keyframes fqspin{to{transform:rotate(360deg)}}"
+           ".fq-s{margin:3px 0}.fq-now{color:#2dd4bf;font-weight:600}.fq-wait{color:#6b7686}.fq-done{color:#9aa7b4}"
+           ".fq-f{margin-top:14px;padding-top:10px;border-top:1px solid #2a3446;color:#f6c177;font-size:13px}</style>")
+
+    def __init__(self, steps, title="⏳ กำลังเตรียมแอป"):
+        self.steps, self.title, self.i, self.t0, self.took = list(steps), title, -1, time.time(), []
+        self.ph = st.empty()
+
+    def step(self, i):
+        now = time.time()
+        while len(self.took) < min(i, len(self.steps)):
+            self.took.append(now - self.t0)
+            self.t0 = now
+        self.t0, self.i = now, i
+        rows = []
+        for k, name in enumerate(self.steps):
+            if k < i:
+                rows.append(f'<div class="fq-s fq-done">✅ {name} <small>({self.took[k]:.0f} วิ)</small></div>')
+            elif k == i:
+                rows.append(f'<div class="fq-s fq-now">⏳ {name} ...</div>')
+            else:
+                rows.append(f'<div class="fq-s fq-wait">▫️ {name}</div>')
+        self.ph.markdown(self.CSS + f'<div class="fq-pop"><div class="fq-card"><div class="fq-h"><div class="fq-sp"></div>{self.title}</div>'
+                         + "".join(rows) + '<div class="fq-f">กรุณารอจนเสร็จ · ไม่ต้องกดซ้ำหรือเปลี่ยนหน้า<br>'
+                         "ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที</div></div></div>", unsafe_allow_html=True)
+
+    def done(self):
+        self.ph.empty()
+
+
 try:                                                # 🤖 บอทเบื้องหลัง (22 ธ.ค. 2026): เริ่มเธรดตั้งแต่หน้าแรก (รวมหน้าล็อกอิน) หลังเซิร์ฟเวอร์รีบูต
     import telebot as _TB                           # ไม่ต้องรอ admin เปิดหน้า · Telegram token/chat จาก Secrets (หน่วยความจำเท่านั้น)
     _TB.set_conf(secret("TELEGRAM_BOT_TOKEN"), secret("TELEGRAM_CHAT_ID"))
@@ -317,12 +355,12 @@ try:                                                # 🤖 บอทเบื้
     if _k0:
         _LS0.set_keys(_k0)
     if not os.path.exists(os.path.join(DATA_DIR, "state.json")):
-        _boot0 = st.empty()                         # รีบูต: ดึงข้อมูลจากชีตก่อน (กันเธรดกับหน้าเว็บดึงชนกัน) · แสดงข้อความแทนจอดำ
-        _boot0.info("กำลังโหลดข้อมูลจากชีต... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+        _boot0 = LoadPop(["ดึงข้อมูลจาก Google Sheets (เซิร์ฟเวอร์เพิ่งรีบูต)"])   # ดึงจากชีตก่อน (กันเธรดกับหน้าเว็บดึงชนกัน)
+        _boot0.step(0)
         try:
             q.Store(DATA_DIR)
         finally:
-            _boot0.empty()
+            _boot0.done()
     _AO0.ensure(DATA_DIR, _k0[0] if _k0 else None)   # ราคา API-Football ไม่ต้องมี key iSports
 except Exception:  # noqa
     pass
@@ -2296,8 +2334,20 @@ def render_result(res, key="r"):
 
 
 # ---------------------------------------------------------------- แท็บ
-_boot = st.empty()                                 # ให้เห็นว่ากำลังโหลด (แทนจอดำเปล่า ๆ ตอนดึงข้อมูล/ซิงก์ครั้งแรก)
-_boot.info("กำลังโหลดข้อมูล... ครั้งแรกหลังอัปเดตหรือรีบูตอาจใช้เวลา 1-3 นาที")
+class _NoPop:
+    def step(self, i):
+        pass
+
+    def done(self):
+        pass
+
+
+
+# หน้าต่างบอกขั้นการโหลด: เฉพาะการเปิดครั้งแรกของเซสชัน (ช้าสุด) · กดในหน้าแอป (rerun) ไม่เด้ง
+_boot = LoadPop(["โหลดประวัติและสถานะ (หลังรีบูต = ดึงจาก Google Sheets)", "เริ่มงานเบื้องหลัง: ราคา / ตารางทีม",
+                 "กู้คิว ⚡ วิเคราะห์อัตโนมัติ", "กู้งาน AI / สรุปรายวัน / ตารางจับคู่ทีม", "บันทึกราคาปิดจาก API",
+                 "ดึงคลังข้อมูลย้อนหลังจากชีต", "คำนวณระบบที่ผ่านเกณฑ์", "สร้างหน้าแท็บ"]) if not ss.get("_booted") else _NoPop()
+_boot.step(0)
 page_store()                                       # โหลดข้อมูลก่อน (ครั้งแรกหลังรีบูต = ดึงจากชีต) เพื่อให้รู้ว่าดึงสำเร็จไหม
 if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
     # ดึงข้อมูลจากชีตตอนเปิดแอปไม่สำเร็จ: ข้อมูลในเครื่องอาจว่าง/ไม่ครบ และยังไม่ซิงก์ขึ้นชีต (กันเขียนทับ)
@@ -2324,6 +2374,7 @@ if IS_ADMIN and q.REMOTE_STATE.get("blocked"):
             st.error("ยังไม่สำเร็จ: " + str(q.REMOTE_STATE.get("pull_error") or q.REMOTE_STATE.get("error")))
 try:                                                # ราคาเปิด/ปิดจาก iSportsAPI (apiodds.py · 19 ธ.ค. 2026)
     import apiodds as _AO
+    _boot.step(1)
     _AO.ensure(DATA_DIR, _ls_key())                  # เธรดเบื้องหลังเก็บราคาก่อนเตะ (ครั้งเดียวต่อเซิร์ฟเวอร์)
     try:                                             # API-Football (afb.py · แผน 7,500/วัน): ทดสอบราคา + ตารางจับคู่ทีม ในเธรดของตัวเอง
         import afb as _AFB0
@@ -2332,6 +2383,7 @@ try:                                                # ราคาเปิด/�
         pass
     if IS_ADMIN:                                     # วิเคราะห์อัตโนมัติจาก API (apiauto.py · 19 ธ.ค. 2026): เธรด + คิวกันรีบูต
         try:
+            _boot.step(2)
             import apiauto as _AA
             _aa_on = aa_auto_on()                       # เลือกคู่อัตโนมัติ (23 ธ.ค. 2026): คิวทำงานแม้ซ่อนระบบส่งรูป
             _AA.set_paused(DATA_DIR, not (legacy_on() or _aa_on))
@@ -2343,6 +2395,7 @@ try:                                                # ราคาเปิด/�
         except Exception:  # noqa
             pass
         try:                                         # 🤖 AI อัตโนมัติ + ⑩ ข่าวอธิบายราคาขยับ (aiauto.py · 21 ธ.ค. 2026)
+            _boot.step(3)
             import aiauto as _AIA
             _AIA.ensure(DATA_DIR, _ls_key(), get_opts(), on=page_store().state.get("ai_auto", True), af_key=secret("APIFOOTBALL_KEY"))
             _AIA.restore(page_store().state, DATA_DIR)
@@ -2365,17 +2418,20 @@ try:                                                # ราคาเปิด/�
         except Exception:  # noqa
             pass
     if IS_ADMIN:
+        _boot.step(4)
         _ao_n = _AO.apply(page_store())               # คู่ที่เตะไปแล้ว -> ราคาชุดสุดท้ายก่อนเตะ = ราคาปิด -> บันทึก CLV
         if _ao_n:
             st.toast(f"📈 บันทึกราคาปิดจาก API แล้ว {_ao_n} รายการ")
         if q.remote_backend() == "sheets":            # คลัง API ย้อนหลัง: ไฟล์หายหลังรีบูต -> ดึงแท็บจากชีตกลับ (ครั้งเดียวต่อเซิร์ฟเวอร์)
             import apihist as _HI
+            _boot.step(5)
             if DATA_DIR not in _HI.RESTORE:
                 _hr = _HI.restore(DATA_DIR, page_store().state, q._sheets_call)
                 if _hr.get("n"):
                     st.toast(f"📚 ดึงคลังข้อมูลย้อนหลังจากชีตกลับมา {_hr['n']:,} นัด")
 except Exception:  # noqa
     pass
+_boot.step(6)
 try:                                                # โหมดไม้กระดาษ / ระบบที่ผ่านเกณฑ์ (gate.py · 19 ธ.ค. 2026) · คำนวณใหม่เมื่อประวัติเปลี่ยน
     import gate as _GT
     _GT.refresh(stat_hist(page_store()), page_store().state)
@@ -2385,6 +2441,7 @@ if IS_ADMIN and st.query_params.get("dlg") and not ss.get("dlg_rid"):
     ss["dlg_rid"] = st.query_params.get("dlg")        # มือถือโหลดหน้าใหม่ (เซสชันใหม่) ระหว่างเปิดหน้าต่างใส่ผล -> เปิดคู่เดิมให้อีกครั้ง
     ss["settle_sel"] = ss["dlg_rid"]
     ss["dlg_restored"] = True
+_boot.step(7)
 if IS_ADMIN:
     # 6 แท็บพอดีจอมือถือ: สำรองข้อมูล + จัดการผู้ใช้ รวมอยู่ในแท็บ "ระบบ" (12 ธ.ค. 2026)
     # แท็บ "ครึ่งแรก" (14 ธ.ค. 2026): เก็บราคา/สกอร์ครึ่งแรก ทดสอบหลักสูงครึ่งแรกในคู่ราคาเต็มเวลาสูง
@@ -3000,7 +3057,8 @@ with tab1:
 
         if not IS_ADMIN:
             st.caption("ผลวิเคราะห์เป็นแบบจำลองเชิงสถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำทางการเงิน")
-            _boot.empty()
+            _boot.done()
+            ss["_booted"] = True
             st.stop()                                     # User / Local: จบที่หน้าวิเคราะห์
 
     if _tab_open(tab1) and IS_ADMIN:
@@ -4238,4 +4296,5 @@ if tab6 is not None:
                 except ValueError as e_:
                     st.error(str(e_))
 
-_boot.empty()
+_boot.done()
+ss["_booted"] = True
