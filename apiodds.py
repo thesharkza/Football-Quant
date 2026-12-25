@@ -80,8 +80,8 @@ def _parse_t(s):
 # ---------------------------------------------------------------- ไฟล์เก็บราคา (แยกจาก history: เธรดเบื้องหลังไม่แตะข้อมูลหลัก)
 def load(data_dir):
     try:
-        with open(os.path.join(data_dir, AO_FILE), encoding="utf-8") as f:
-            d = json.load(f)
+        import football_quant_v58 as _q                   # orjson ถ้ามี (เร็วกว่า ~2.5 เท่า · 25 ธ.ค. 2026 แอปหน่วง: ไฟล์นี้ถูกอ่านทุกรอบงานเบื้องหลัง)
+        d = _q._json_read(os.path.join(data_dir, AO_FILE))
         if isinstance(d, dict):
             d.setdefault("map", {})
             d.setdefault("odds", {})
@@ -95,8 +95,13 @@ def save(data_dir, d):
     import football_quant_v58 as _q
     p = os.path.join(data_dir, AO_FILE)
     tmp = _q.tmp_name(p)
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False)
+    try:
+        import orjson
+        raw = orjson.dumps(d)
+    except (ImportError, TypeError):
+        raw = json.dumps(d, ensure_ascii=False).encode("utf-8")
+    with open(tmp, "wb") as f:
+        f.write(raw)
     os.replace(tmp, p)
 
 

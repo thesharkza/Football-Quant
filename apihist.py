@@ -11,6 +11,7 @@ API ไม่มีราคาย้อนหลังโดยตรง แต
 import json
 import os
 import threading
+import time
 import urllib.parse
 from datetime import datetime, timedelta
 
@@ -22,7 +23,7 @@ HIST_MAX_BOOST = 400     # ช่วงโควตาพิเศษของ k
 HIST_GAP_BOOST = 2
 # ใช้ iSports เต็มที่ (24 ธ.ค. 2026 เจ้าของ: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่") -> เมื่อราคาย้ายไป API-Football แล้ว
 # (apiodds.PX_SRC "af") คลังมีเธรดของตัวเอง เรียกต่อเนื่องจน API แจ้งว่า key หมด (เว้นระยะตาม livescore._get_paced เท่านั้น)
-HIST_VER = 2                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
+HIST_VER = 3                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
 HIST_MAX_FULL = 100000       # ครั้ง/วัน (ไม่จำกัดจริง ๆ · หยุดเมื่อ API แจ้งว่าหมด)
 HIST_IDLE = 300              # วินาที: ไม่มีคู่ให้เก็บ/โควตาหมด -> รอเท่านี้แล้วลองใหม่
 HIST_DAYS = 10               # วัน: โหมดเต็มที่เลือกคู่จากตารางแข่งวันนี้ + ข้างหน้าเท่านี้วัน (25 ธ.ค. 2026: 4 -> 10 ได้ทีมมากขึ้นก่อน iSports หมดสิทธิ์)
@@ -59,26 +60,80 @@ COLS = ("mid", "date", "league", "home", "away", "hg", "ag", "hhg", "hag", "red_
         "ou_open", "over_open", "under_open", "ou_close", "over_close", "under_close")
 
 
-def load(data_dir):
+# 25 ธ.ค. 2026 แอปหน่วง: โหมดเต็มที่เรียกทุก ~20 วิ และทุกครั้งอ่านไฟล์ 2 รอบ + เขียนทั้งไฟล์ (~15 MB ≈ 1.4 วิ CPU ที่ล็อก GIL)
+# -> เก็บข้อมูลในหน่วยความจำ (load คืนสำเนาชั้นบนสุด ปลอดภัยข้ามเธรด) · เขียนไฟล์ไม่บ่อยกว่า HIST_SAVE_GAP (หรือ flush ตอนว่าง/force)
+HIST_SAVE_GAP = 300          # วินาที
+_MEM = globals().get("_MEM") or {}
+_MLOCK = globals().get("_MLOCK") or threading.RLock()
+_KEYS = ("m", "teams", "lg", "done", "day", "seen", "fd")
+
+
+def _stamp(p):
     try:
-        with open(os.path.join(data_dir, HIST_FILE), encoding="utf-8") as f:
-            d = json.load(f)
+        s = os.stat(p)
+        return (s.st_mtime_ns, s.st_size)
+    except OSError:
+        return None
+
+
+def _copy(d):
+    return {k: (dict(v) if isinstance(v, dict) else v) for k, v in d.items()}
+
+
+def _read(p):
+    try:
+        import football_quant_v58 as _q
+        d = _q._json_read(p)
         if isinstance(d, dict):
-            for k in ("m", "teams", "lg", "done", "day", "seen", "fd"):
+            for k in _KEYS:
                 d.setdefault(k, {})
             return d
     except (OSError, ValueError):
         pass
-    return {"m": {}, "teams": {}, "lg": {}, "done": {}, "day": {}, "seen": {}, "fd": {}}
+    return {k: {} for k in _KEYS}
 
 
-def save(data_dir, d):
+def load(data_dir):
     p = os.path.join(data_dir, HIST_FILE)
+    with _MLOCK:
+        e = _MEM.get(p)
+        if e is None or (not e["dirty"] and _stamp(p) != e["stamp"]):
+            st = _stamp(p)
+            e = _MEM[p] = {"d": _read(p), "stamp": st, "wrote": time.time(), "dirty": False}
+        return _copy(e["d"])
+
+
+def save(data_dir, d, force=False):
+    p = os.path.join(data_dir, HIST_FILE)
+    with _MLOCK:
+        e = _MEM.get(p) or {"wrote": 0.0}
+        e.update(d=_copy(d), dirty=True)
+        _MEM[p] = e
+        if force or time.time() - e.get("wrote", 0) >= HIST_SAVE_GAP:
+            _write(p, e)
+
+
+def flush(data_dir):
+    """เขียนข้อมูลที่ค้างในหน่วยความจำลงไฟล์ (ถ้ามี)"""
+    p = os.path.join(data_dir, HIST_FILE)
+    with _MLOCK:
+        e = _MEM.get(p)
+        if e and e["dirty"]:
+            _write(p, e)
+
+
+def _write(p, e):
     import football_quant_v58 as _q
     tmp = _q.tmp_name(p)
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+    try:
+        import orjson
+        raw = orjson.dumps(e["d"])
+    except (ImportError, TypeError):
+        raw = json.dumps(e["d"], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with open(tmp, "wb") as f:
+        f.write(raw)
     os.replace(tmp, p)
+    e.update(stamp=_stamp(p), wrote=time.time(), dirty=False)
 
 
 def _f(x):
@@ -242,6 +297,11 @@ def _loop(data_dir, ver):
                 mod.STATUS["state"] = "โควตา iSports หมด · รอ" if key else "ยังไม่มี key iSports"
         except Exception as e:  # noqa
             mod.STATUS["err"] = f"{type(e).__name__}: {str(e)[:150]}"
+        if wait > 1:
+            try:
+                mod.flush(data_dir)               # ว่าง/โควตาหมด -> เขียนข้อมูลที่ค้างลงไฟล์
+            except Exception:  # noqa
+                pass
         time.sleep(wait)
 
 
@@ -290,15 +350,16 @@ def sheet_views(state, data_dir=None, now=None):
     with _LOCK:
         d = load(data_dir)
     fd = d.get("fd") or {}
-    by = {}
+    cnt = {}
     for mid in d["m"]:
-        by.setdefault(fd.get(mid) or "ก่อนแบ่งวัน", []).append(mid)
+        k = fd.get(mid) or "ก่อนแบ่งวัน"
+        cnt[k] = cnt.get(k, 0) + 1
     sent = state.setdefault("api_hist_sent", {})
     today = now.strftime("%Y-%m-%d")
-    out = {}
-    for day, mids in by.items():
+    todo = []
+    for day, n in cnt.items():
         n0, t0 = (sent.get(day) or [0, None])[:2]
-        if len(mids) <= n0:
+        if n <= n0:
             continue
         if day == today and t0:
             try:
@@ -306,6 +367,10 @@ def sheet_views(state, data_dir=None, now=None):
                     continue
             except ValueError:
                 pass
+        todo.append(day)
+    out = {}
+    for day in todo:
+        mids = [m for m in d["m"] if (fd.get(m) or "ก่อนแบ่งวัน") == day]
         sub = {"m": {k: d["m"][k] for k in mids}, "teams": d["teams"], "lg": d["lg"]}
         tab = [SHEET_HEAD] + [[_cell(v) for v in x.values()] + [_cell(v) for v in sub["m"][x["mid"]][:4]]
                               for x in reversed(rows(sub))]
@@ -413,7 +478,7 @@ def restore(data_dir, state, call):
         for k in ("m", "teams", "lg", "fd"):
             for kk, vv in got[k].items():
                 cur[k].setdefault(kk, vv)
-        save(data_dir, cur)
+        save(data_dir, cur, force=True)
     RESTORE[data_dir] = {"state": "ok", "n": len(cur["m"]) - n0, "tabs": len(out.get("views") or {})}
     return RESTORE[data_dir]
 

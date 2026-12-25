@@ -110,6 +110,12 @@ The owner asked for the background work to run all the time without opening the 
 - `app._boot_bg` (top of app.py, before the login screen) now starts every background thread when it isn't running: apiodds (no longer needs an iSports key), afb, apiauto (⚡ auto pick/analysis, config from state: `aa_auto`, `legacy_ui`, `aa_lg_add`/`aa_lg_block`, `hist_keys`) and aiauto (Gemini key from Secrets, model names from `state["models"]`, `ai_auto` switch), plus their `restore`. Admin page loads still pass the latest settings as before.
 - Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
 
+## Loading popup (app.LoadPop, 25 Dec 2026)
+
+The owner asked for a popup that says what the app is loading, so they wait instead of tapping again or switching pages. `LoadPop(steps)` draws a full-screen overlay card (clicks behind it are blocked) listing each step as ✅ done (seconds) / ⏳ now / ▫️ waiting, with "กรุณารอจนเสร็จ · ไม่ต้องกดซ้ำหรือเปลี่ยนหน้า"; `step(i)` moves on, `done()` removes it. It hides itself (CSS) if one step is stuck for 5 min, e.g. after an error.
+- Login screen: one step while `state.json` is missing and the app pulls from the sheet.
+- Main page: 8 steps (history/state, background threads, ⚡ queue, AI/daily/team-map restore, API closes, history-tab restore, 🏁 gate, tabs), only on the first run of a session (`ss["_booted"]`); reruns from taps use `_NoPop`. New slow start-up work should get its own step.
+
 ## Settle tab speed (23 Dec 2026)
 
 The owner said the บันทึกผล tab got very slow and the match window showed too much. Each tap reran the page, read `history.json` (~30 MB) twice (`page_store` plus a fresh `Store` in `settle_dialog`), and built the full analysis report (~3 s the first time).
@@ -122,6 +128,11 @@ The owner said the บันทึกผล tab got very slow and the match wind
   - Every `Store.save` with a sheet push rebuilt the sheet "ประวัติ" view with CLV columns for every record (`sheet_views`, ~3 s). Now `_push_v2` passes the record hashes it already computes, and `sheet_views(..., hashes)` reuses cached rows (`_VIEW_ROWS`) of unchanged records (~0.01 s).
   - `Store._write` uses `json.dumps` + one write (same output, about 4× faster than `json.dump` to the file). `_keep_new` reads with `_json_read` (orjson). A save went from about 1.5 s to 0.5 s.
   - Background readers that only read history use `q.hist_ro(dir)`, a process-wide cache keyed by mtime + size (read-only; never mutate it): `aiauto._tg_close` (every apiodds tick), `LS.prefetch`, `aiauto.q_hist`. The `afb` loop no longer reads history every 30 s while the odds test is off (`AFO_DAY` 0). `AO_VER` 47, `AFB_VER` 2.
+
+- Laggy again (owner, 25 Dec 2026). The full-speed iSports history collector called `analysis` about every 20 s, and every call read `api_hist.json` twice and rewrote it whole (80k matches ≈ 15 MB ≈ 1.4 s of CPU holding the GIL). Every sheet push also rebuilt its day grouping (`sheet_views`).
+  - `apihist` keeps the data in memory (`_MEM`): `load` returns a top-level copy (safe across threads; the file is read with orjson only when it changed on disk), `save` writes the file at most every `HIST_SAVE_GAP` 300 s (`force=True` for `restore`), and the loop calls `flush` whenever it idles. A crash loses at most 5 min of collected matches. One call now costs ~0.03 s. `HIST_VER` 3.
+  - `apihist.sheet_views` counts matches per day first and builds rows only for days it will send (~0.05 s when nothing is due).
+  - `apiodds.load`/`save` (api_odds.json, read in many places every cycle) use orjson read/write, falling back to `json`.
 
 ## Automatic settling (autosettle.py, 23 Dec 2026)
 
