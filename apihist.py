@@ -22,10 +22,11 @@ HIST_MAX_BOOST = 400     # ช่วงโควตาพิเศษของ k
 HIST_GAP_BOOST = 2
 # ใช้ iSports เต็มที่ (24 ธ.ค. 2026 เจ้าของ: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่") -> เมื่อราคาย้ายไป API-Football แล้ว
 # (apiodds.PX_SRC "af") คลังมีเธรดของตัวเอง เรียกต่อเนื่องจน API แจ้งว่า key หมด (เว้นระยะตาม livescore._get_paced เท่านั้น)
-HIST_VER = 1                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
+HIST_VER = 2                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
 HIST_MAX_FULL = 100000       # ครั้ง/วัน (ไม่จำกัดจริง ๆ · หยุดเมื่อ API แจ้งว่าหมด)
 HIST_IDLE = 300              # วินาที: ไม่มีคู่ให้เก็บ/โควตาหมด -> รอเท่านี้แล้วลองใหม่
-HIST_DAYS = 4                # วัน: โหมดเต็มที่เลือกคู่จากตารางแข่งวันนี้ + ข้างหน้าเท่านี้วัน
+HIST_DAYS = 10               # วัน: โหมดเต็มที่เลือกคู่จากตารางแข่งวันนี้ + ข้างหน้าเท่านี้วัน (25 ธ.ค. 2026: 4 -> 10 ได้ทีมมากขึ้นก่อน iSports หมดสิทธิ์)
+HIST_FAR_TTL = 6 * 3600      # วินาที: ตารางวันที่ไกลกว่าพรุ่งนี้ ดึงใหม่ไม่บ่อยกว่านี้ (ประหยัดครั้ง)
 HIST_RESEEN = 7              # วัน: โหมดเต็มที่ ทีมที่เก็บไว้นานกว่านี้เก็บซ้ำได้ (ได้นัดใหม่ ๆ เพิ่ม)
 HIST_SCHED_TTL = 1800        # วินาที: ตารางแข่ง iSports ที่ใช้เลือกคู่ ดึงใหม่ไม่บ่อยกว่านี้
 STATUS = globals().get("STATUS", {})
@@ -227,7 +228,8 @@ def _loop(data_dir, ver):
                     sched, sat = {}, time.time()
                     for k in range(HIST_DAYS + 1):
                         try:
-                            for m in LS.fetch_day((now + timedelta(days=k)).strftime("%Y-%m-%d"), key, HIST_SCHED_TTL):
+                            for m in LS.fetch_day((now + timedelta(days=k)).strftime("%Y-%m-%d"), key,
+                                                  HIST_SCHED_TTL if k <= 1 else HIST_FAR_TTL):
                                 sched[str(m.get("matchId"))] = m
                         except LS.LSError:
                             pass
