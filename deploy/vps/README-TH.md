@@ -91,6 +91,12 @@ sudo systemctl status football-quant
 sudo systemctl restart football-quant
 ```
 
+ตรวจความเร็ว / ใครกิน CPU (~40 วินาที):
+
+```bash
+sudo bash /opt/football-quant/deploy/vps/check.sh
+```
+
 อัปเดตโค้ดทันทีโดยไม่รอ 5 นาที:
 
 ```bash
