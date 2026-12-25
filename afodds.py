@@ -53,6 +53,20 @@ def _x12(values):
     return [round(h, 3), round(d, 3), round(a, 3)]
 
 
+def _o05(values):
+    """ราคาสูง/ต่ำครึ่งแรกที่เรต 0.5 -> (น้ำสูง, น้ำต่ำ) ค่าน้ำฮ่องกง หรือ None"""
+    o = {}
+    for v in values or []:
+        try:
+            o[str(v.get("value")).strip()] = float(v.get("odd"))
+        except (TypeError, ValueError):
+            pass
+    ov, un = o.get("Over 0.5"), o.get("Under 0.5")
+    if not (ov and un) or not (1.03 <= ov <= 4.0 and 1.03 <= un <= 12.0):
+        return None
+    return round(ov - 1, 3), round(un - 1, 3)
+
+
 def item_snap(item, opens):
     """หนึ่ง fixture ของ /odds -> snap รูปแบบ apiodds.parse · opens = ราคาเปิดที่จำไว้ของคู่นี้ (แก้ไขในที่)"""
     import apiodds as AO
@@ -66,6 +80,10 @@ def item_snap(item, opens):
             kind = BETS.get(str(b.get("name") or ""))
             if not kind:
                 continue
+            if kind == "ouh":                            # ⑭ สูงครึ่งแรก 0.5 (25 ธ.ค. 2026) · เก็บแยก ไม่กระทบเรตหลัก
+                o5 = _o05(b.get("values"))
+                if o5:
+                    snap.setdefault("o05", []).append([code, o5[0], o5[1]])
             if kind == "x12":
                 cur = _x12(b.get("values"))
             elif kind in ("hdp", "hdph"):

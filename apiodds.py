@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 47                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 49                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -356,7 +356,7 @@ def cycle(data_dir, key, now=None):
     force = bool(STATUS.pop("_force", False))           # ปุ่ม 🔄 ค้นหาใหม่: ดึง odds/main ทุกคู่ทันที (ยังหยุดที่เพดานงานเบื้องหลัง)
     use_af = PX_SRC == "af"
     if db.get("px_src", "isp") != PX_SRC:              # เพิ่งสลับแหล่งราคา -> ล้างราคารอบก่อน/เส้นทางราคา/ราคาเปิดของแหล่งเดิมครั้งเดียว (ไม่ปนสองแหล่ง)
-        for part, sub_ in (("move", "prev"), ("sharp", "prev"), ("flow", "path"), ("trend", "path"), ("fhauto", "cand")):
+        for part, sub_ in (("move", "prev"), ("sharp", "prev"), ("flow", "path"), ("trend", "path"), ("fhauto", "cand"), ("fh05", "cand"), ("fh05u", "cand")):
             (db.get(part) or {}).pop(sub_, None)
         db.pop("afopen", None)
         db["px_src"], db["px_at"] = PX_SRC, _fmt(now)
@@ -465,6 +465,12 @@ def cycle(data_dir, key, now=None):
             FA.update(db.setdefault("fhauto", {}), snaps, sched, now)
         except Exception:  # noqa
             pass
+        try:                                           # ⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (fh05 · ไม่ใช้โควตาเพิ่ม)
+            import fh05 as F5
+            F5.update(db.setdefault("fh05", {}), snaps, sched, now)
+            F5.update(db.setdefault("fh05u", {}), snaps, sched, now, "u")     # ⑭u ต่ำครึ่งแรก 0.5
+        except Exception:  # noqa
+            pass
         try:                                           # ⑬ ราคาไหลต่อเนื่อง (apitrend · ไม่ใช้โควตาเพิ่ม)
             import apitrend as TR
             TR.update(db.setdefault("trend", {}), snaps, sched, now)
@@ -479,6 +485,8 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("value") or {}).get("flags") or {}).values())
                     + list(((db.get("value365") or {}).get("flags") or {}).values())
                     + list(((db.get("fhauto") or {}).get("flags") or {}).values())
+                    + list(((db.get("fh05") or {}).get("flags") or {}).values())
+                    + list(((db.get("fh05u") or {}).get("flags") or {}).values())
                     + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now,
                     rows=AFO.rows_all(db, tm) if use_af else None)
     except Exception:  # noqa
@@ -504,7 +512,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend",
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "trend",
                   "af_scan_at", "afopen", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
             if k in db:
                 cur[k] = db[k]
@@ -714,7 +722,9 @@ def open_snapshot(db, now):
             "value365": {k: _strip(f) for k, f in (v3.get("flags") or {}).items() if f.get("ko", "") > t and VL.counted(f)},
             "value365_day": {d: n for d, n in (v3.get("day") or {}).items() if d[:10] >= t[:10]},
             "trend": {k: _strip(f) for k, f in (((db.get("trend") or {}).get("flags")) or {}).items() if f.get("ko", "") > t and TR.counted(f)},
-            "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if (c.get("ok") or c.get("okb")) and c.get("ko", "") > t}}
+            "fhauto_cand": {k: c for k, c in ((db.get("fhauto") or {}).get("cand") or {}).items() if (c.get("ok") or c.get("okb")) and c.get("ko", "") > t},
+            "fh05_cand": {k: c for k, c in ((db.get("fh05") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t},
+            "fh05u_cand": {k: c for k, c in ((db.get("fh05u") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t}}
 
 
 def restore_open(state, db, now):
@@ -734,6 +744,8 @@ def restore_open(state, db, now):
                                     ("value", "value", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value") or []),
                                     ("value365", "value365", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_value365") or []),
                                     ("fhauto", "fhauto", lambda f: f["mid"], state.get("fh_auto") or []),
+                                    ("fh05", "fh05", lambda f: f["mid"], state.get("fh05") or []),
+                                    ("fh05u", "fh05u", lambda f: f["mid"], state.get("fh05u") or []),
                                     ("trend", "trend", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_trend") or [])):
         part = db.setdefault(kind, {})
         flags = part.setdefault("flags", {})
@@ -758,6 +770,12 @@ def restore_open(state, db, now):
         if k not in cand and c.get("ko", "") > t:
             cand[k] = dict(c)
             n += 1
+    for part in ("fh05", "fh05u"):                                  # ⑭ ⑭u ครึ่งแรก 0.5
+        cand5 = db.setdefault(part, {}).setdefault("cand", {})
+        for k, c in (op.get(f"{part}_cand") or {}).items():
+            if k not in cand5 and c.get("ko", "") > t:
+                cand5[k] = dict(c)
+                n += 1
     return n
 
 
@@ -926,7 +944,7 @@ def apply(store, now=None):
             n_ += restore_cache(store.state, db, now)      # ข้อมูลชั่วคราว (ตัวนับ call · รอบก่อน ④⑤⑧ · เส้นทาง ⑦) จากชีต
             if n_:
                 cur = load(store.dir)
-                for k in ("scan", "move", "flow", "sharp", "value", "value365", "fhauto", "trend", "calls", "calls_k", "calls_by"):
+                for k in ("scan", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "trend", "calls", "calls_k", "calls_by"):
                     if k in db:
                         cur[k] = db[k]
                 save(store.dir, cur)
@@ -1042,6 +1060,14 @@ def apply(store, now=None):
     try:                                                   # ⑫ สูงครึ่งแรกอัตโนมัติที่เตะแล้ว -> state (fhauto)
         import fhauto as FA
         if FA.keep(store.state, db.get("fhauto") or {}, now):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⑭ สูงครึ่งแรก 0.5 ที่เตะแล้ว -> state (fh05)
+        import fh05 as F5
+        if F5.keep(store.state, db.get("fh05") or {}, now):
+            dirty = True
+        if F5.keep(store.state, db.get("fh05u") or {}, now, "u"):
             dirty = True
     except Exception:  # noqa
         pass
