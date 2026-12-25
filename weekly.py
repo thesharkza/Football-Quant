@@ -97,6 +97,8 @@ def _flag_sys():
                 lambda f: "สูงครึ่งแรก: ราคาปิดเต็มเวลา ทีมต่อ ≥ 1.5 และสูง/ต่ำ ≥ 3.5"),
         "fh05": ("⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม", "fh05", F5.counted, None,
                  lambda f: f'สูงครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม +3% (เรตเต็มเวลา {f.get("ftl")})'),
+        "fh05u": (F5.SIDES["u"]["name"], "fh05u", F5.counted, None,
+                  lambda f: f'ต่ำครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม +3% (เรตเต็มเวลา {f.get("ftl")})'),
         "fh1": ("⑫ v1 กฎเดิม (ไม่นับแล้ว)", "fh_auto", (lambda f: FA.counted(f, 1)), None,
                 lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }
@@ -141,7 +143,7 @@ def sel_of(state):
 
 def _side(kind, side, half=False):
     if half:
-        return "สูงครึ่งแรก"
+        return "ต่ำครึ่งแรก" if side == "b" else "สูงครึ่งแรก"
     if kind == "hdp":
         return "เจ้าบ้าน" if side == "a" else "ทีมเยือน"
     return "สูง" if side == "a" else "ต่ำ"
@@ -167,7 +169,11 @@ def _flag_row(key, f, spec):
     res = pf = None
     if isinstance(f.get("res"), list):
         try:
-            b = FA.bet(f) if line_fn is None else AR.bet(f, line_fn(f))
+            if f.get("kind") == "ouh05":                 # ⑭ ⑭u ครึ่งแรก 0.5 (สูง/ต่ำ)
+                import fh05 as F5
+                b = F5.bet(f)
+            else:
+                b = FA.bet(f) if line_fn is None else AR.bet(f, line_fn(f))
         except Exception:  # noqa
             b = None
         if b:

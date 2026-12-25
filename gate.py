@@ -210,12 +210,13 @@ def table(history, state):
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
                      "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
         import fh05 as F5                                       # ⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (25 ธ.ค. 2026)
-        r = F5.stats(state.get("fh05") or [])
-        v = r["verdict"]
-        rows.append({"name": "⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (API)", "kind": "ราคาจาก API", "crit": f"≥{F5.F5_NEED} ไม้ · กำไร > 0 · z ≥ {F5.F5_Z:g}",
-                     "n": r["n"], "need": F5.F5_NEED, "mean": None, "z": r["z"],
-                     "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+        for sd in F5.SIDES.values():                            # ⑭ สูง · ⑭u ต่ำ (ไม่มีประตูครึ่งแรก)
+            r = F5.stats(state.get(sd["st"]) or [])
+            v = r["verdict"]
+            rows.append({"name": sd["name"] + " (API)", "kind": "ราคาจาก API", "crit": f"≥{F5.F5_NEED} ไม้ · กำไร > 0 · z ≥ {F5.F5_Z:g}",
+                         "n": r["n"], "need": F5.F5_NEED, "mean": None, "z": r["z"],
+                         "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
+                         "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
     except Exception:  # noqa
         pass
     for nm, need, r in api:

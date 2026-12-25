@@ -11,7 +11,12 @@
 · แทง = สูงครึ่งแรก 0.5 ที่ราคาดีสุดนั้น (เก็บเจ้า/น้ำต่ำของเจ้าเดียวกันไว้คำนวณ z)
 · ผล = สกอร์ครึ่งแรกจาก API (apiresult เติมเอง) · ยกเลิก/ไม่มีผล ไม่นับ
 · ผ่าน = ครบ F5_NEED 150 ไม้ · กำไร > 0 · z ≥ 2 (เทียบคนแทงสุ่มที่ราคาเจ้านั้น q._vs_noskill · เหมือน ⑫)
-· นับคู่ที่เตะตั้งแต่ F5_FROM · ไม้ที่เตะแล้วเก็บใน state["fh05"] · ข้ามรายวันใน state["fh05_skip"]"""
+· นับคู่ที่เตะตั้งแต่ F5_FROM · ไม้ที่เตะแล้วเก็บใน state["fh05"] · ข้ามรายวันใน state["fh05_skip"]
+
+⑭u ต่ำครึ่งแรก 0.5 = ไม่มีประตูครึ่งแรก (25 ธ.ค. 2026 เจ้าของสั่ง "หาในส่วนไม่มีประตูครึ่งแรกด้วย" · เขียนก่อนนับ ห้ามขยับ):
+  กฎเดียวกันทุกข้อ แต่ฝั่งต่ำ · โอกาสยุติธรรม = 1 − FAIR[เรต] · แทงต่ำครึ่งแรก 0.5 ที่ราคาต่ำดีสุด เมื่อ (1 + น้ำต่ำ) × (1 − FAIR) − 1 ≥ 3%
+  · ผ่าน = 150 ไม้ กำไร > 0 z ≥ 2 · นับคู่ที่เตะตั้งแต่ F5_FROM · ไม้ใน state["fh05u"] · ข้ามรายวันใน state["fh05u_skip"] · ไฟล์ api_odds.json "fh05u"
+  · ทั้งสองฝั่งเป็นตัวนับแยกกัน (คู่เดียวกันเข้าได้ทั้งสองฝั่งถ้าเจ้าต่างกันให้ราคาหลุดคนละฝั่ง)"""
 from datetime import datetime, timedelta
 
 F5_FROM = "2026-12-26 00:00"     # เวลาเตะ (ไทย)
@@ -26,7 +31,10 @@ FAIR = {1.75: 0.548, 2.0: 0.579, 2.25: 0.651, 2.5: 0.688, 2.75: 0.718, 3.0: 0.76
         3.25: 0.778, 3.5: 0.814, 3.75: 0.823, 4.0: 0.868}
 SKIP_TH = {"few": "ราคาเต็มเวลาเจ้าไม่ถึง 4", "range": "เรตเต็มเวลานอกตาราง (1.75–4)", "ev": "ราคาไม่ดีกว่ายุติธรรม 3%",
            "noclose": "ไม่มีราคาปิด"}
-KEEP_KEYS = ("mid", "ko", "at", "name", "league", "line", "ftl", "n", "p", "w", "wu", "book", "ev", "nb", "half", "res", "ft")
+SIDES = {"o": {"db": "fh05", "st": "fh05", "sk": "fh05_skip", "name": "⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม", "bet": "over"},
+         "u": {"db": "fh05u", "st": "fh05u", "sk": "fh05u_skip", "name": "⑭u ต่ำครึ่งแรก 0.5 (ไม่มีประตูครึ่งแรก) ราคาดีกว่ายุติธรรม",
+               "bet": "under"}}
+KEEP_KEYS = ("su", "mid", "ko", "at", "name", "league", "line", "ftl", "n", "p", "w", "wu", "book", "ev", "nb", "half", "res", "ft")
 
 
 def _t(now):
@@ -40,11 +48,13 @@ def _parse(s):
         return None
 
 
-def judge(o05, ou_rows):
-    """แถวราคาสูงครึ่งแรก 0.5 [[เจ้า, น้ำสูง, น้ำต่ำ]] + แถวสูง/ต่ำเต็มเวลา -> dict (ok, why, ftl, n, p, w, wu, book, ev, nb)"""
+def judge(o05, ou_rows, side="o"):
+    """แถวราคาครึ่งแรก 0.5 [[เจ้า, น้ำสูง, น้ำต่ำ]] + แถวสูง/ต่ำเต็มเวลา -> dict (ok, why, ftl, n, p, w, wu, book, ev, nb)
+    side "o" = สูง (w = น้ำสูง, wu = น้ำต่ำเจ้าเดียวกัน, p = โอกาสมีประตู) · "u" = ต่ำ (w = น้ำต่ำ, wu = น้ำสูงเจ้าเดียวกัน, p = โอกาสไม่มีประตู)"""
     import apiodds as AO
     cl = (AO.summary(ou_rows or []) or {}).get("close")
-    best = max(((float(r[1]), float(r[2]), str(r[0])) for r in o05 or []), default=None)
+    a, b = (1, 2) if side == "o" else (2, 1)
+    best = max(((float(r[a]), float(r[b]), str(r[0])) for r in o05 or []), default=None)
     out = {"ok": False, "why": "", "ftl": cl[0] if cl else None, "n": cl[3] if cl else 0, "nb": len(o05 or []),
            "p": None, "w": None, "wu": None, "book": None, "ev": None}
     if best:
@@ -53,6 +63,8 @@ def judge(o05, ou_rows):
         out["why"] = "few"
         return out
     p = FAIR.get(round(cl[0] * 4) / 4)
+    if p is not None and side == "u":
+        p = round(1 - p, 4)
     if p is None:
         out["why"] = "range"
         return out
@@ -63,7 +75,7 @@ def judge(o05, ou_rows):
     return out
 
 
-def update(f5, snaps, sched, now):
+def update(f5, snaps, sched, now, side="o"):
     """เรียกทุกครั้งที่ apiodds ได้ราคาชุดใหม่ -> f5 (dict ใน api_odds.json) {"cand", "flags", "skip"}"""
     import livescore as LS
     cand = f5.setdefault("cand", {})
@@ -76,8 +88,8 @@ def update(f5, snaps, sched, now):
         ko = LS.kick(m) if m else None
         if ko is None or not (0 < (ko - now).total_seconds() / 60 <= F5_WATCH):
             continue
-        j = judge(rows, s.get("ou"))
-        cand[mid] = dict(j, mid=mid, ko=_t(ko), at=t, name=f'{m.get("homeName", "")} v {m.get("awayName", "")}',
+        j = judge(rows, s.get("ou"), side)
+        cand[mid] = dict(j, su=side, mid=mid, ko=_t(ko), at=t, name=f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                          league=m.get("leagueShortName") or m.get("leagueName") or "")
     finalize(f5, now)
     return f5
@@ -94,7 +106,7 @@ def finalize(f5, now):
         near = (_parse(c["ko"]) - _parse(c["at"])).total_seconds() / 60 <= F5_CLOSE_MAX
         if near and c.get("ok"):
             flags[mid] = {k: c.get(k) for k in KEEP_KEYS if c.get(k) is not None}
-            flags[mid].update(kind="ouh05", side="a", half=True, line=0.5, at=c["at"])
+            flags[mid].update(kind="ouh05", side="a" if c.get("su", "o") == "o" else "b", half=True, line=0.5, at=c["at"])
         else:
             why = c.get("why") if near else "noclose"
             d = skip.setdefault(c["ko"][:10], {})
@@ -111,9 +123,9 @@ def counted(f):
     return f.get("ko", "") >= F5_FROM and f.get("w") is not None
 
 
-def keep(state, f5, now=None):
-    """ไม้ที่เตะแล้ว -> state["fh05"] · ผลที่มาทีหลังก็อัปเดต · ข้ามรายวัน (วันที่จบแล้ว) -> state["fh05_skip"] -> True ถ้ามีของใหม่"""
-    kept = state.setdefault("fh05", [])
+def keep(state, f5, now=None, side="o"):
+    """ไม้ที่เตะแล้ว -> state[SIDES[side]["st"]] · ผลที่มาทีหลังก็อัปเดต · ข้ามรายวัน (วันที่จบแล้ว) -> state[...sk] -> True ถ้ามีของใหม่"""
+    kept = state.setdefault(SIDES[side]["st"], [])
     have = {x.get("mid"): x for x in kept}
     new = False
     for f in (f5.get("flags") or {}).values():
@@ -131,7 +143,7 @@ def keep(state, f5, now=None):
             new = True
     now = now or datetime.now()
     today = now.strftime("%Y-%m-%d")
-    sk = state.setdefault("fh05_skip", {})
+    sk = state.setdefault(SIDES[side]["sk"], {})
     for d, v in (f5.get("skip") or {}).items():
         if d < today and sk.get(d) != v:
             sk[d] = dict(v)
@@ -148,7 +160,7 @@ def bet(f):
     res = f.get("res")
     if not isinstance(res, list) or f.get("w") is None:
         return None
-    hv = q.halves_ou("over", 0.5, res[0], res[1])
+    hv = q.halves_ou("under" if f.get("su") == "u" or f.get("side") == "b" else "over", 0.5, res[0], res[1])
     return hv, q.profit(hv, f["w"])
 
 
@@ -170,7 +182,7 @@ def stats(done):
     if n < F5_NEED:
         verdict = f"รอข้อมูล: {n}/{F5_NEED} ไม้"
     else:
-        verdict = "ผ่าน: สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรมได้กำไรเกินโชค" if all(c[3] for c in crit) else "ไม่ผ่าน: กำไรไม่เกินโชค"
+        verdict = "ผ่าน: ครึ่งแรก 0.5 ราคาดีกว่ายุติธรรมได้กำไรเกินโชค" if all(c[3] for c in crit) else "ไม่ผ่าน: กำไรไม่เกินโชค"
     return {"n": n, "w": m["w"], "l": m["l"], "profit": m["profit"], "roi": (m["profit"] / n) if n else None,
             "z": m["z"] if n else None, "mean": None, "crit": crit, "verdict": verdict, "rows": done, "wait": open_,
             "void": sum(1 for f in done if f.get("res") in ("void", "none"))}

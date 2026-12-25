@@ -4135,24 +4135,27 @@ def fh_b_section(store_):
                                                     for d, v in sorted(sk.items(), reverse=True)[:7]))
 
 
-def fh05_section(store_):
+def fh05_section(store_, side="o"):
     """⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (25 ธ.ค. 2026 · เจ้าของสั่งหลังวิเคราะห์คลังย้อนหลัง 17,688 นัด · เลือก 3% และ 150 ไม้)"""
     import apiodds as AO
     import fh05 as F5
     import pandas as pd
-    r_ = F5.stats(store_.state.get("fh05") or [])
+    sd = F5.SIDES[side]
+    r_ = F5.stats(store_.state.get(sd["st"]) or [])
     try:
-        f5 = AO.load(DATA_DIR).get("fh05") or {}
+        f5 = AO.load(DATA_DIR).get(sd["db"]) or {}
     except Exception:  # noqa
         f5 = {}
     op = F5.open_rows(f5, AO._now())
-    with st.expander(f"⑭ ⏱️ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
+    with st.expander(f"⏱️ {sd['name']} · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
                      expanded=bool(op)):
-        st.caption(f"คุณสั่ง 25 ธ.ค. 2026 · ราคายุติธรรมจากคลังย้อนหลัง 17,688 นัด: โอกาสมีประตูครึ่งแรกตามเรตสูง/ต่ำเต็มเวลาตอนปิด "
-                   f"(ค่ากลาง ≥ {F5.F5_MIN_BOOKS} เจ้า) · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทงสูงครึ่งแรก 0.5 ที่ราคาดีสุด "
+        ou_ = "สูง" if side == "o" else "ต่ำ"
+        st.caption(f"คุณสั่ง 25 ธ.ค. 2026 · ราคายุติธรรมจากคลังย้อนหลัง 17,688 นัด: โอกาส{'มี' if side == 'o' else 'ไม่มี'}ประตูครึ่งแรกตามเรตสูง/ต่ำเต็มเวลาตอนปิด "
+                   f"(ค่ากลาง ≥ {F5.F5_MIN_BOOKS} เจ้า) · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทง{ou_}ครึ่งแรก 0.5 ที่ราคาดีสุด "
                    f"เมื่อดีกว่ายุติธรรม ≥ {F5.F5_EV:.0%} · สกอร์ครึ่งแรกเติมจาก API เอง · นับคู่ที่เตะตั้งแต่ {F5.F5_FROM} "
                    f"· ตัดสินเมื่อครบ {F5.F5_NEED} ไม้: กำไร > 0 และ z ≥ {F5.F5_Z:g} (เทียบคนแทงสุ่ม)")
-        st.caption("ตารางยุติธรรม (ห้ามแก้หลังเริ่มนับ): " + " · ".join(f"{k:g} → {v:.1%} ({1 / v:.2f})" for k, v in sorted(F5.FAIR.items())))
+        st.caption("ตารางยุติธรรม (ห้ามแก้หลังเริ่มนับ · เรตเต็มเวลา → โอกาส (ราคายุโรป)): "
+                   + " · ".join(f"{k:g} → {pv:.1%} ({1 / pv:.2f})" for k, v in sorted(F5.FAIR.items()) for pv in [v if side == "o" else 1 - v]))
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
             st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
@@ -4199,10 +4202,11 @@ def fh_tab(store_):
         fh_b_section(store_)
     except Exception as _e:  # noqa
         st.error(f"แสดง ⑫b ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
-    try:
-        fh05_section(store_)
-    except Exception as _e:  # noqa
-        st.error(f"แสดง ⑭ ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    for _sd in ("o", "u"):                                 # ⑭ สูง · ⑭u ต่ำ (ไม่มีประตูครึ่งแรก)
+        try:
+            fh05_section(store_, _sd)
+        except Exception as _e:  # noqa
+            st.error(f"แสดง ⑭{'' if _sd == 'o' else 'u'} ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 
 with tab_fh:
