@@ -110,6 +110,14 @@ The owner asked for the background work to run all the time without opening the 
 - `app._boot_bg` (top of app.py, before the login screen) now starts every background thread when it isn't running: apiodds (no longer needs an iSports key), afb, apiauto (⚡ auto pick/analysis, config from state: `aa_auto`, `legacy_ui`, `aa_lg_add`/`aa_lg_block`, `hist_keys`) and aiauto (Gemini key from Secrets, model names from `state["models"]`, `ai_auto` switch), plus their `restore`. Admin page loads still pass the latest settings as before.
 - Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repository activity.
 
+## VPS deployment (deploy/vps, 25 Dec 2026)
+
+The owner said the app was very slow on Streamlit Cloud and chose a Thai Linux VPS (2 cores / 4 GB, Ubuntu). `deploy/vps/install.sh` (run as root, re-runnable, never touches data or Secrets) installs Python venv `/opt/fq-venv`, code in `/opt/football-quant` (branch main), data in `/var/lib/football-quant` (`QUANT_DATA_DIR`), Secrets in `/home/fq/.streamlit/secrets.toml` (user `fq`), 2 GB swap, Caddy HTTPS (`DOMAIN` or `<ip>.sslip.io`), ufw (22/80/443) and systemd units:
+- `football-quant.service`: `streamlit run app.py` on 127.0.0.1:8501 with `--server.fileWatcherType none` (code changes arrive by restart, not reload).
+- `fq-warm.service`/`.timer`: runs `tools/keepalive.py` against localhost after every start and every 30 min, so `app._boot_bg` starts the background threads without a visitor.
+- `fq-update.timer`: every 5 min `deploy/vps/update.sh` resets to `origin/main` when it changed, reinstalls requirements if they changed, and restarts the app. A merge reaches the VPS within ~5 min; thread version bumps still matter for Streamlit Cloud only.
+Owner guide in Thai: `deploy/vps/README-TH.md`. Never run the VPS and Streamlit Cloud at the same time (both would call the APIs and write the sheet). New data files must stay under `QUANT_DATA_DIR`.
+
 ## Loading popup (app.LoadPop, 25 Dec 2026)
 
 The owner asked for a popup that says what the app is loading, so they wait instead of tapping again or switching pages. `LoadPop(steps)` draws a full-screen overlay card (clicks behind it are blocked) listing each step as ✅ done (seconds) / ⏳ now / ▫️ waiting, with "กรุณารอจนเสร็จ · ไม่ต้องกดซ้ำหรือเปลี่ยนหน้า"; `step(i)` moves on, `done()` removes it. It hides itself (CSS) if one step is stuck for 5 min, e.g. after an error.
