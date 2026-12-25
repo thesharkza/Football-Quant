@@ -129,6 +129,11 @@ The owner said the บันทึกผล tab got very slow and the match wind
   - `Store._write` uses `json.dumps` + one write (same output, about 4× faster than `json.dump` to the file). `_keep_new` reads with `_json_read` (orjson). A save went from about 1.5 s to 0.5 s.
   - Background readers that only read history use `q.hist_ro(dir)`, a process-wide cache keyed by mtime + size (read-only; never mutate it): `aiauto._tg_close` (every apiodds tick), `LS.prefetch`, `aiauto.q_hist`. The `afb` loop no longer reads history every 30 s while the odds test is off (`AFO_DAY` 0). `AO_VER` 47, `AFB_VER` 2.
 
+- Laggy again (owner, 25 Dec 2026). The full-speed iSports history collector called `analysis` about every 20 s, and every call read `api_hist.json` twice and rewrote it whole (80k matches ≈ 15 MB ≈ 1.4 s of CPU holding the GIL). Every sheet push also rebuilt its day grouping (`sheet_views`).
+  - `apihist` keeps the data in memory (`_MEM`): `load` returns a top-level copy (safe across threads; the file is read with orjson only when it changed on disk), `save` writes the file at most every `HIST_SAVE_GAP` 300 s (`force=True` for `restore`), and the loop calls `flush` whenever it idles. A crash loses at most 5 min of collected matches. One call now costs ~0.03 s. `HIST_VER` 3.
+  - `apihist.sheet_views` counts matches per day first and builds rows only for days it will send (~0.05 s when nothing is due).
+  - `apiodds.load`/`save` (api_odds.json, read in many places every cycle) use orjson read/write, falling back to `json`.
+
 ## Automatic settling (autosettle.py, 23 Dec 2026)
 
 The owner asked: once a match ends, enter the score and settle it automatically.
