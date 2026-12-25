@@ -33,6 +33,18 @@ TM_BACK = 14
 TM_ISP_STEP = 2                  # วันที่ย้อนหลังที่ดึงต่อรอบ
 TM_AF_BOOST = 300                # แผน 7,500/วัน (23 ธ.ค. 2026)
 TM_KEEP_BOOST = TM_BACK + 2
+# 25 ธ.ค. 2026 เจ้าของขอ: ระหว่างที่ iSports ยังใช้ได้ ผูกรหัสคู่ iSports -> fixture API-Football ให้ครบย้อนถึง TM_BACK_FROM
+# (ระเบียน/ไม้ที่ใช้รหัส iSports เริ่ม 1 ธ.ค.) และสำรองคู่ที่ระเบียน/ไม้อ้างถึงขึ้น state["team_map"]["p"] -> หลัง iSports หมดสิทธิ์/รีบูตยังหาผลได้
+TM_BACK_FROM = "2026-12-01"
+TM_PAIRS_MAX = 40000             # นัดที่จับแล้วในไฟล์ (เดิม 6000 ≈ 1 สัปดาห์)
+
+
+def back_days(now):
+    """จำนวนวันย้อนหลังที่ดึงตาราง iSports/ fixtures API-Football (ถึง TM_BACK_FROM แต่ไม่น้อยกว่า TM_BACK)"""
+    try:
+        return max(TM_BACK, (now - datetime.strptime(TM_BACK_FROM, "%Y-%m-%d")).days)
+    except ValueError:
+        return TM_BACK
 
 
 def _boost():
@@ -49,7 +61,7 @@ def isp_back(isp_key, now):
     if not isp_key or not _boost() or LS.calls_today() >= LS.cap(120):
         return 0
     n = 0
-    for i in range(1, TM_BACK + 1):
+    for i in range(1, back_days(now) + 1):
         ds = (now - timedelta(days=i)).strftime("%Y-%m-%d")
         if ds in LS._CACHE:
             continue
@@ -146,7 +158,7 @@ def fetch_af(d, key, now, dates):
         d["afx"][ds] = fx
         d["af_at"][ds] = now.strftime("%Y-%m-%d %H:%M")
         d.pop("err", None)
-    lim = (now - timedelta(days=TM_KEEP_BOOST if _boost() else TM_KEEP_DAYS)).strftime("%Y-%m-%d")
+    lim = (now - timedelta(days=back_days(now) + 2 if _boost() else TM_KEEP_DAYS)).strftime("%Y-%m-%d")
     for ds in [x for x in d["afx"] if x < lim]:
         d["afx"].pop(ds, None)
     return n
@@ -289,8 +301,8 @@ def step(data_dir, af_key, opts, now=None, isp_key=None):
         d["gem_tried"].pop(k)
     for k in [k for k in d["day"] if k.split("|")[-1] < lim]:
         d["day"].pop(k)
-    if len(d["pairs"]) > 6000:                           # นัดที่จับแล้ว (กันจับซ้ำ) เก็บเฉพาะล่าสุด
-        for k in list(d["pairs"])[:len(d["pairs"]) - 6000]:
+    if len(d["pairs"]) > TM_PAIRS_MAX:                   # นัดที่จับแล้ว (กันจับซ้ำ) เก็บเฉพาะล่าสุด
+        for k in list(d["pairs"])[:len(d["pairs"]) - TM_PAIRS_MAX]:
             d["pairs"].pop(k)
     d["last"] = {"at": now.strftime("%Y-%m-%d %H:%M"), "isp": n_isp, "af": n_af, "name": got, "gemini": g, "amb": len(amb)}
     save(data_dir, d)
@@ -314,13 +326,53 @@ def mirror(state, data_dir):
     if sm.get("c") != d.get("conf", 0):
         sm["c"] = d.get("conf", 0)
         ch = True
+    try:
+        need = needed_mids(state, q.hist_ro(data_dir))
+    except Exception:  # noqa
+        need = set()
+    sp = sm.setdefault("p", {})
+    for mid in need:
+        pr = d["pairs"].get(mid)
+        if isinstance(pr, list) and pr and sp.get(mid) != pr[0]:
+            sp[mid] = pr[0]
+            ch = True
     return ch
+
+
+def _mids_in(v, out, depth=0):
+    if depth > 3:
+        return
+    if isinstance(v, dict):
+        m = v.get("mid")
+        if m is not None and not isinstance(m, (dict, list)):
+            out.add(str(m))
+        for x in v.values():
+            if isinstance(x, (dict, list)):
+                _mids_in(x, out, depth + 1)
+    elif isinstance(v, list):
+        for x in v:
+            if isinstance(x, (dict, list)):
+                _mids_in(x, out, depth + 1)
+
+
+def needed_mids(state, history):
+    """รหัสคู่ iSports ที่ระเบียน/ไม้ในระบบอ้างถึง (ต้องหาผล/ราคาปิด/เหตุการณ์ในสนามผ่าน API-Football ต่อ)"""
+    out = set()
+    for r in history or []:
+        for k in ("api_auto", "ls"):
+            m = (r.get(k) or {}).get("mid") if isinstance(r.get(k), dict) else None
+            if m:
+                out.add(str(m))
+    for k, v in (state or {}).items():
+        if k.startswith(("api_", "fh_auto", "ai_dir", "ai_news")) and isinstance(v, (dict, list)):
+            _mids_in(v, out)
+    return {m for m in out if m and not m.startswith("af") and m.isdigit()}
 
 
 def restore(state, data_dir):
     """หลังรีบูต: state -> ไฟล์ (ไม่มีชื่อทีม · ไม่เขียนทับ)"""
     sm = state.get("team_map") or {}
-    if not sm.get("t"):
+    if not (sm.get("t") or sm.get("p")):
         return
     d = load(data_dir)
     add = 0
@@ -331,6 +383,10 @@ def restore(state, data_dir):
     for lid, af in (sm.get("l") or {}).items():
         if lid not in d["leagues"]:
             d["leagues"][lid] = {"af": af, "n": "", "afn": ""}
+            add += 1
+    for mid, fid in (sm.get("p") or {}).items():
+        if mid not in d["pairs"]:
+            d["pairs"][mid] = [fid, "s"]                 # s = กู้จาก state
             add += 1
     if add:
         save(data_dir, d)

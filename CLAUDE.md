@@ -393,6 +393,10 @@ Matches where the verdict says bet get a "🤖 AI วิเคราะห์" b
       - Matches come from iSports schedules for today + `HIST_DAYS` 4 days, refreshed every `HIST_SCHED_TTL` 30 min. A team is collected again after `HIST_RESEEN` 7 days.
       - Status is in `apihist.STATUS` and shown in the 📚 expander.
       - `AO_VER` 45.
+    - Harvest iSports before it ends (owner, 25 Dec 2026, "ทำทั้งข้อ 1 และ 2"; the boosted key lasts until 31 Dec):
+      - History collector: picks teams from iSports schedules for today + `HIST_DAYS` 10 days (was 4); days after tomorrow are refreshed every `HIST_FAR_TTL` 6 h. `HIST_VER` 2.
+      - Team map: `teammap.back_days` fetches iSports schedules and API-Football fixtures back to `TM_BACK_FROM` 2026-12-01 (the first records/flags with iSports ids), 2 iSports days per round, and keeps those fixtures while the boost lasts. Pairs kept in the file: `TM_PAIRS_MAX` 40,000 (was 6,000).
+      - Pairs were local only. `mirror` now copies every pair that a record (`api_auto.mid`/`ls.mid`) or a state flag (`api_*`, `fh_auto*`, `ai_dir*`, `ai_news*`; `needed_mids`) refers to into `state["team_map"]["p"]` {iSports mid: fixture id}; `restore` puts them back (source "s"). So `afodds.alias`, results and ⚽ events still work for those ids after iSports ends or a reboot.
     - More API-Football data (owner, 24 Dec 2026: "ทำครบ 3 ข้อ"):
       - Betfair as a second sharp fair price was checked and dropped. API-Football's "Betfair" (book id 3) is the Betfair Sportsbook, not the exchange: its O/U margin on 26 Dec fixtures was 6.4% vs Pinnacle 4.4% and 1xBet 9%. Nothing was built.
       - ⚽ Match events for the 🔬/🗓️ loss reasons (`afevents.py`, display only). `fixtures?ids=` (20 per call, ≤ `EV_CALLS` 40 calls per report) gives goal minutes (missed penalties and extra time excluded; own goals assigned whichever way matches the full-time score, else no minutes), red cards with minute and side, shots on goal, shots and xG. Results are cached in local `af_events.json` (≤ `EV_KEEP` 4,000). iSports ids are found through the team map pairs.
