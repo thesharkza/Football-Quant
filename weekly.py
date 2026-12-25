@@ -82,6 +82,7 @@ def _flag_sys():
     import apisharp as SH
     import apitrend as TR
     import apivalue as VL
+    import fh05 as F5
     import fhauto as FA
     out = {
         "scan": ("④ ราคาหลุดทั้งตลาด", "api_scan", SC.counted, AR.line_scan, lambda f: "ราคาหลุด ≥ 4% + เรตขยับทางเรา"),
@@ -94,6 +95,8 @@ def _flag_sys():
                lambda f: "สูงครึ่งแรก: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น + แฮนดิแคปครึ่งแรกน้ำฝั่งต่อลด/ฝั่งรองขึ้น"),
         "fhb": ("⑫b สูงครึ่งแรก ต่อ ≥ 1.5 + สูง ≥ 3.5", "fh_auto", (lambda f: FA.counted(f, "b")), None,
                 lambda f: "สูงครึ่งแรก: ราคาปิดเต็มเวลา ทีมต่อ ≥ 1.5 และสูง/ต่ำ ≥ 3.5"),
+        "fh05": ("⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม", "fh05", F5.counted, None,
+                 lambda f: f'สูงครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม +3% (เรตเต็มเวลา {f.get("ftl")})'),
         "fh1": ("⑫ v1 กฎเดิม (ไม่นับแล้ว)", "fh_auto", (lambda f: FA.counted(f, 1)), None,
                 lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }

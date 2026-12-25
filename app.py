@@ -4135,6 +4135,52 @@ def fh_b_section(store_):
                                                     for d, v in sorted(sk.items(), reverse=True)[:7]))
 
 
+def fh05_section(store_):
+    """⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (25 ธ.ค. 2026 · เจ้าของสั่งหลังวิเคราะห์คลังย้อนหลัง 17,688 นัด · เลือก 3% และ 150 ไม้)"""
+    import apiodds as AO
+    import fh05 as F5
+    import pandas as pd
+    r_ = F5.stats(store_.state.get("fh05") or [])
+    try:
+        f5 = AO.load(DATA_DIR).get("fh05") or {}
+    except Exception:  # noqa
+        f5 = {}
+    op = F5.open_rows(f5, AO._now())
+    with st.expander(f"⑭ ⏱️ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
+                     expanded=bool(op)):
+        st.caption(f"คุณสั่ง 25 ธ.ค. 2026 · ราคายุติธรรมจากคลังย้อนหลัง 17,688 นัด: โอกาสมีประตูครึ่งแรกตามเรตสูง/ต่ำเต็มเวลาตอนปิด "
+                   f"(ค่ากลาง ≥ {F5.F5_MIN_BOOKS} เจ้า) · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทงสูงครึ่งแรก 0.5 ที่ราคาดีสุด "
+                   f"เมื่อดีกว่ายุติธรรม ≥ {F5.F5_EV:.0%} · สกอร์ครึ่งแรกเติมจาก API เอง · นับคู่ที่เตะตั้งแต่ {F5.F5_FROM} "
+                   f"· ตัดสินเมื่อครบ {F5.F5_NEED} ไม้: กำไร > 0 และ z ≥ {F5.F5_Z:g} (เทียบคนแทงสุ่ม)")
+        st.caption("ตารางยุติธรรม (ห้ามแก้หลังเริ่มนับ): " + " · ".join(f"{k:g} → {v:.1%} ({1 / v:.2f})" for k, v in sorted(F5.FAIR.items())))
+        st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
+        if r_["n"]:
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+                       + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
+        row = lambda c: {"เตะ": c["ko"][5:], "คู่": c.get("name", ""), "ลีก": c.get("league", ""), "เรตเต็มเวลา": c.get("ftl"),
+                         "ยุติธรรม": f'{1 / c["p"]:.2f}' if c.get("p") else "—",
+                         "ราคาดีสุด": f'{1 + c["w"]:.2f} ({c.get("book")})' if c.get("w") is not None else "—",
+                         "ดีกว่า": f'{c["ev"]:+.1%}' if c.get("ev") is not None else "—"}
+        if op:
+            st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
+            st.dataframe(pd.DataFrame([dict(row(c), **{"ดูเมื่อ": c["at"][11:]}) for c in op]), hide_index=True, use_container_width=True)
+        rows = sorted(r_["rows"], key=lambda f: f.get("ko", ""), reverse=True)
+        if rows:
+            def _res(f):
+                b = F5.bet(f)
+                if b:
+                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
+            st.dataframe(pd.DataFrame([dict(row(f), **{"ครึ่งแรก · กำไร": _res(f)}) for f in rows[:300]]),
+                         hide_index=True, use_container_width=True)
+        sk = dict(store_.state.get("fh05_skip") or {})
+        for d, v in (f5.get("skip") or {}).items():
+            sk.setdefault(d, v)
+        if sk:
+            st.caption("ข้ามรายวัน: " + " · ".join(f'{d[5:]}: ' + ", ".join(f"{F5.SKIP_TH.get(k, k)} {n}" for k, n in sorted(v.items()))
+                                                    for d, v in sorted(sk.items(), reverse=True)[:7]))
+
+
 def _hh_txt(h):
     """แฮนดิแคปครึ่งแรก {"o","c"} -> 'เรต น้ำเหย้า/น้ำเยือน → ...' (เรตมุมเจ้าบ้าน)"""
     if not h or not h.get("o") or not h.get("c"):
@@ -4153,6 +4199,10 @@ def fh_tab(store_):
         fh_b_section(store_)
     except Exception as _e:  # noqa
         st.error(f"แสดง ⑫b ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    try:
+        fh05_section(store_)
+    except Exception as _e:  # noqa
+        st.error(f"แสดง ⑭ ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 
 with tab_fh:
