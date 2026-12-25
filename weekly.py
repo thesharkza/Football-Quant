@@ -186,6 +186,15 @@ def _flag_row(key, f, spec):
          "score": f.get("res"), "result": res, "profit": pf, "ft": f.get("ft") if half else None}
     if not half:
         r["clv"] = cl.get("clv")
+        try:                                            # 📐 กำไรคาดหวังจากราคาปิด (closeval · ใช้ได้แม้เรตปิดเปลี่ยน)
+            import closeval as CV
+            v = CV.value(f, line_fn)
+            if v is not None and v[0] is not None:
+                r["close_ev"] = round(v[0], 4)
+                if v[1] == "step":
+                    r["close_steps_for_us"] = v[2]
+        except Exception:  # noqa
+            pass
         r["close_line"] = cl.get("line")
         r["close_moved"] = {"for": "ตามเรา", "against": "สวนเรา"}.get(cl.get("dir"), cl.get("dir"))
         if not cl:
@@ -563,6 +572,9 @@ def _agg(rows):
            "D": sum(r["result"] == "D" for r in done), "L": sum(r["result"] == "L" for r in done),
            "profit": round(sum(r["profit"] for r in done), 2), "roi": round(sum(r["profit"] for r in done) / len(done), 4) if done else None,
            "clv": _calc(clv), "no_result": len(rows) - len(done)}
+    ev = [r["close_ev"] for r in rows if r.get("close_ev") is not None]
+    if ev:                                              # 📐 รวมไม้ที่ราคาปิดเปลี่ยนเรต (ดูประกอบ)
+        out["expected_roi_from_close"] = {"n": len(ev), "mean": round(sum(ev) / len(ev), 4)}
     hits = [r["direction_hit"] for r in rows if r.get("direction_hit") is not None]
     if hits:
         out["direction_hit"] = [sum(1 for h in hits if h), len(hits)]
@@ -664,6 +676,7 @@ PROMPT = """คุณคือนักวิเคราะห์ราคา�
 - clv = ราคาที่ได้เทียบราคายุติธรรมตอนปิด (0.012 = +1.2%) · บวก = ได้ราคาดีกว่าตลาดตอนปิด = การตัดสินใจดี ไม่ว่าผลจะแพ้หรือชนะ
 - result W/D/L และ profit (หน่วย) = ผลสกอร์จริง ซึ่งมีดวงปนอยู่มาก · line_home_view = เรตมุมเจ้าบ้าน (ลบ = เจ้าบ้านต่อ)
 - close_moved ตามเรา/สวนเรา = เรตปิดขยับไปทางฝั่งที่แทงหรือไม่ · ⑫ ไม่มี CLV เพราะแทงที่ราคาปิดอยู่แล้ว วัดด้วยกำไรอย่างเดียว
+- close_ev / expected_roi_from_close (📐) = กำไรคาดหวังจากราคาปิด: เรตเดิมใช้ CLV · เรตเปลี่ยนใช้ค่าเฉลี่ยจากคลังย้อนหลัง ~17,700 นัดตามจำนวนช่วงที่ขยับเข้า/สวน (close_steps_for_us) · ใช้แยกฝีมือกับดวงได้แม้ไม้ที่เรตเปลี่ยน · ดูประกอบ ไม่ใช่เกณฑ์
 - ⑪ direction_hit = AI ทายทิศราคาปิดถูกไหม · ⑩ label = มีข่าวหนุน/ไม่มีข่าว (หน่วย = คู่+ตลาด+ฝั่ง) ไม่มีผลสกอร์
 - ระบบวิเคราะห์จากระเบียน (บทสรุป/ระบบหลัก/แหล่งในบทสรุป/กฎกรอบ CLV): clv = CLV ที่ราคาดีสุด, profit = ที่ราคาดีสุด, market = ตลาด/ฝั่งที่ระบบเลือก
 - rows_cut = จำนวนไม้ที่ตัดออกจากรายการ (ยังอยู่ใน total/splits)

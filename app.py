@@ -395,6 +395,8 @@ def _boot_bg(k0):
     kw = lambda t: [w.strip().lower() for w in _re.split(r"[,\n]", str(t or "")) if w.strip()]
     if need_aa:
         aa_on, leg = stt.get("aa_auto", True) is not False, bool(stt.get("legacy_ui"))
+        if card_off(stt):                              # ✂️ ปิดโหมดการ์ด: ไม่เริ่มคิววิเคราะห์
+            aa_on = leg = False
         _AAb.set_paused(DATA_DIR, not (leg or aa_on))
         _AAb.restore(stt, DATA_DIR)
         if leg or aa_on:
@@ -923,13 +925,19 @@ def stat_hist(store_):
     return q.stat_history(store_.history, store_.state)
 
 
+def card_off(state=None):
+    """✂️ ปิดโหมดการ์ด (25 ธ.ค. 2026 เจ้าของสั่ง: ส่วนวิเคราะห์ในการ์ดไม่มีระบบไหนชนะราคาปิด ตัดทิ้งเพื่อลดการกินสเปค)
+    state["card_off"] ไม่มีค่า = ปิดการ์ด · ไม่สร้างระเบียนวิเคราะห์ใหม่ (หยุดคิว ⚡ + เลือกคู่อัตโนมัติ + ส่งรูป) · โค้ดยังอยู่ เปิดกลับได้"""
+    return (page_store().state if state is None else state).get("card_off", True) is not False
+
+
 def legacy_on():
     """ระบบวิเคราะห์เดิม (ส่งรูป + ⚡ วิเคราะห์จาก API) แสดงอยู่ไหม · 20 ธ.ค. 2026 ผู้ใช้สั่งซ่อน (ค่าเริ่มต้น = ซ่อน)"""
-    return bool(page_store().state.get("legacy_ui"))
+    return bool(page_store().state.get("legacy_ui")) and not card_off()
 
 
 def aa_auto_on():
-    return page_store().state.get("aa_auto", True) is not False
+    return page_store().state.get("aa_auto", True) is not False and not card_off()
 
 
 def _kw_list(txt):
@@ -2479,6 +2487,25 @@ def risk_banner(store_):
     return rk
 
 
+def card_off_panel():
+    """✂️ หน้าวิเคราะห์เมื่อปิดโหมดการ์ด (25 ธ.ค. 2026 เจ้าของสั่ง)"""
+    st.info("✂️ **ปิดโหมดการ์ดวิเคราะห์แล้ว** (คุณสั่ง 25 ธ.ค. 2026) · ไม่สร้างการ์ดวิเคราะห์ใหม่ (หยุดคิว ⚡ เลือกคู่อัตโนมัติ และส่งรูป) "
+            "เพื่อลดการกินสเปคของระบบ · ไม้และสถิติเดิมอยู่ครบ ไม่ได้ลบ")
+    st.markdown("**ทำงานอัตโนมัติต่อ:** ระบบราคา ④ ⑤ ⑦ ⑧ ⑬ ⑫ ⑫b ⑭ ⑭u (แท็บราคา/ครึ่งแรก) · ราคาปิดและ 📐 กำไรคาดหวังจากราคาปิด (แท็บสถิติ 🏁) "
+                "· บันทึกผลอัตโนมัติของคู่ที่ค้างอยู่ · Telegram แจ้งเตือนระบบราคา · คลังย้อนหลัง")
+    st.caption("เหตุผล (ตรวจ 25 ธ.ค. 2026 จากประวัติ 2,169 คู่): ทุกส่วนในการ์ดแพ้ราคาปิด · ระบบหลัก CLV −0.85% (857 ไม้ z −4.1) · "
+               "เกรด C −1.26% (590 ไม้ z −4.9) · ไม้ต่อไม้ −1.09% (712 ไม้ z −4.5) · มิกซ์ −0.95% ถึง −1.16% · โหวต −1.22% · "
+               "กฎกรอบ 🧭 ย้อนหลังติดลบทุกกฎ · คลังย้อนหลัง ~17,700 นัด: ราคาปิดแม่น สิ่งที่แยกกำไร/ขาดทุนได้คือชนะราคาปิดหรือไม่")
+    n_p = sum(1 for r in page_store().history if r.get("status") == "pending")
+    if n_p:
+        st.caption(f"คู่ที่วิเคราะห์ไว้แล้วและยังรอผล {n_p} คู่ · บันทึกผลอัตโนมัติเมื่อเกมจบ (ดูในแท็บบันทึกผล)")
+    if IS_ADMIN:
+        if st.toggle("เปิดโหมดการ์ดกลับ (คิว ⚡ + เลือกคู่อัตโนมัติ + ส่งรูป)", value=False, key="card_on_t"):
+            page_store().state["card_off"] = False
+            page_store().save()
+            st.rerun()
+
+
 def paper_banner():
     try:
         import gate as G
@@ -2564,11 +2591,21 @@ def gate_section(store_):
                f"(ไม้ที่วัด CLV ที่ราคาดีสุดได้) ผ่านเมื่อครบ {G.GATE_NEED} ไม้ · CLV เฉลี่ย ≥ {G.GATE_CLV:+.1%} · z ≥ {G.GATE_Z:g} "
                "· ระบบที่มีเกณฑ์อยู่แล้ว (บทสรุป AI ④ ⑤ ⑦) ใช้เกณฑ์เดิม · เกณฑ์ทั้งหมดเขียนไว้ก่อนนับ ไม่ขยับภายหลัง "
                "· ตัวเลขย้อนหลังไว้ดูประกอบ ไม่ใช้ตัดสิน")
+    try:                                            # 📐 กำไรคาดหวังจากราคาปิด (closeval · 25 ธ.ค. 2026 · ดูประกอบ)
+        import closeval as CV
+        _bs = CV.by_system(store_.state)
+    except Exception:  # noqa
+        CV, _bs = None, {}
     st.dataframe(pd.DataFrame([{
         "ระบบ": x["name"], "ประเภท": x["kind"], "สถานะ": _GATE_ST.get(x["status"], x["status"]),
         "ไม้ที่นับ": f'{x["n"]}/{x["need"]}', "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}',
-        "z": "—" if x["z"] is None else f'{x["z"]:+.2f}', "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rows]),
+        "z": "—" if x["z"] is None else f'{x["z"]:+.2f}',
+        "📐 กำไรคาดหวังจากราคาปิด": CV.fmt(CV.for_gate(x["name"], _bs)) if CV else "—",
+        "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rows]),
         hide_index=True, use_container_width=True)
+    st.caption("📐 = ดูประกอบ ไม่ใช้ตัดสิน · ไม้ที่ราคาปิดอยู่เรตเดิมใช้ CLV ของไม้ · ไม้ที่ราคาปิดเปลี่ยนเรต (เดิมวัด CLV ไม่ได้) "
+               "ใช้ผลตอบแทนเฉลี่ยจากคลังย้อนหลัง ~17,700 นัด ตามจำนวนช่วงที่ราคาปิดขยับเข้า/สวนฝั่งที่แทง "
+               "(แฮนดิแคป +1 ช่วง +5.2% · −1 ช่วง −14.5% · สูง/ต่ำ +1 ช่วง +3.5% · −1 ช่วง −13.3%) · ตารางจากราคาเจ้าเดียว จึงใช้ดูแนวโน้ม")
     with st.expander("📏 ตัวชี้วัด: กฎกรอบ 🧭 อ่านจาก CLV Auto หรือราคาปิด แม่นกว่ากัน"):
         try:
             gf_acc_view(stat_hist(store_))
@@ -2937,7 +2974,9 @@ def api_auto_panel():
 
 
 with tab1:
-    if _tab_open(tab1):
+    if _tab_open(tab1) and card_off():                # ✂️ ปิดโหมดการ์ด (25 ธ.ค. 2026)
+        card_off_panel()
+    elif _tab_open(tab1):
         risk_banner(page_store())
         if IS_ADMIN:
             paper_banner()
@@ -2946,6 +2985,10 @@ with tab1:
                 api_auto_panel()
             except Exception as e_:  # noqa  (ส่วนใหม่ ห้ามทำให้หน้าวิเคราะห์ล้ม)
                 st.warning(f"ส่วนวิเคราะห์อัตโนมัติมีปัญหา: {type(e_).__name__}: {str(e_)[:160]}")
+            if st.button("✂️ ปิดโหมดการ์ด (ลดการกินสเปค)", key="card_off_b"):
+                page_store().state["card_off"] = True
+                page_store().save()
+                st.rerun()
             _lg = st.toggle("แสดงระบบส่งรูปแบบเดิม", value=legacy_on(), key="legacy_ui_t",
                             help="ซ่อนไว้ตั้งแต่ 20 ธ.ค. 2026 · ไม้และสถิติเดิมอยู่ครบในแท็บอื่น · "
                                  "คิววิเคราะห์จาก API ทำงานเมื่อเปิดเลือกคู่อัตโนมัติหรือเปิดระบบเดิม")
@@ -2955,7 +2998,7 @@ with tab1:
                 st.rerun()
             if _lg:
                 st.markdown("#### 🖼️ หรือส่งรูปแบบเดิม")
-    if _tab_open(tab1) and (not IS_ADMIN or legacy_on()):   # ระบบวิเคราะห์เดิม (ผู้ดูแลซ่อนได้ · ผู้ใช้ทั่วไปเห็นตามเดิม)
+    if _tab_open(tab1) and not card_off() and (not IS_ADMIN or legacy_on()):   # ระบบวิเคราะห์เดิม (ผู้ดูแลซ่อนได้ · ผู้ใช้ทั่วไปเห็นตามเดิม)
         ss.setdefault("up_ver", 0)            # เปลี่ยนเลขเวอร์ชันของ key = ล้างรูปที่อัปโหลดทิ้งทันที
         files = st.file_uploader("อัปโหลดรูป 5 รูป: ภาพสรุปแมตช์ · 1X2 · Handicap · Over/Under · H2H",
                                  type=["png", "jpg", "jpeg", "webp", "gif"], accept_multiple_files=True,

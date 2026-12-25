@@ -18,7 +18,7 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta
 
-AA_VER = 8                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
+AA_VER = 9                      # เปลี่ยนเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด
 AA_FILE = "api_auto.json"
 AA_FROM = "2026-12-19 00:00"
 AA_DAY_MAX = 60                 # คู่ต่อวัน (วันของตารางแข่ง) · ผู้ใช้กำหนด 19 ธ.ค. 2026
@@ -630,7 +630,7 @@ def _loop(data_dir, ver):
         if key:
             cfg = mod.STATUS.get("_auto") or {}
             lp = mod.STATUS.get("pick_t") or 0
-            if cfg.get("on") and time.time() - lp >= AA_PICK_GAP * 60:
+            if cfg.get("on") and time.time() - lp >= AA_PICK_GAP * 60 and not mod.paused(data_dir):   # หยุดคิว = หยุดเลือกคู่ด้วย (ปิดโหมดการ์ด 25 ธ.ค. 2026)
                 mod.STATUS["pick_t"] = time.time()
                 try:
                     a, o, nc = mod.auto_pick(data_dir, key, cfg)
