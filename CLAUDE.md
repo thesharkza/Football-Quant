@@ -112,7 +112,7 @@ The owner asked for the background work to run all the time without opening the 
 
 ## VPS deployment (deploy/vps, 25 Dec 2026)
 
-The owner said the app was very slow on Streamlit Cloud and chose a Thai VPS (Cloud VPS 02: 2 cores / 4 GB, Ubuntu). `deploy/vps/install.sh` (run as root, re-runnable, never touches data or Secrets) installs Python venv `/opt/fq-venv`, code in `/opt/football-quant` (branch main), data in `/var/lib/football-quant` (`QUANT_DATA_DIR`), Secrets in `/home/fq/.streamlit/secrets.toml` (user `fq`), 2 GB swap, Caddy HTTPS (`DOMAIN` or `<ip>.sslip.io`), ufw (22/80/443) and systemd units:
+The owner said the app was very slow on Streamlit Cloud and chose a Thai Linux VPS (2 cores / 4 GB, Ubuntu). `deploy/vps/install.sh` (run as root, re-runnable, never touches data or Secrets) installs Python venv `/opt/fq-venv`, code in `/opt/football-quant` (branch main), data in `/var/lib/football-quant` (`QUANT_DATA_DIR`), Secrets in `/home/fq/.streamlit/secrets.toml` (user `fq`), 2 GB swap, Caddy HTTPS (`DOMAIN` or `<ip>.sslip.io`), ufw (22/80/443) and systemd units:
 - `football-quant.service`: `streamlit run app.py` on 127.0.0.1:8501 with `--server.fileWatcherType none` (code changes arrive by restart, not reload).
 - `fq-warm.service`/`.timer`: runs `tools/keepalive.py` against localhost after every start and every 30 min, so `app._boot_bg` starts the background threads without a visitor.
 - `fq-update.timer`: every 5 min `deploy/vps/update.sh` resets to `origin/main` when it changed, reinstalls requirements if they changed, and restarts the app. A merge reaches the VPS within ~5 min; thread version bumps still matter for Streamlit Cloud only.
