@@ -350,6 +350,26 @@ def _match_rows(db):
 MK_TH = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ", "ouh": "สูง/ต่ำครึ่งแรก", "ouh05": "ครึ่งแรก 0.5"}
 
 
+def _sys_key(name):
+    return str(name).split(" ")[0]                    # "⑧ เจ้าคมนำตลาด · Sbobet" -> "⑧" (ทุกเจ้านับ 1 ระบบ)
+
+
+def agree_of(m):
+    """คู่ที่น่าสนใจ: ไม่มีระบบสวนกันในตลาดใดเลย และมีตลาดที่ ≥ M_MIN_SYS ระบบให้ไม้ฝั่งเดียวกัน -> [(ตลาด, ฝั่ง, [ระบบ])] หรือ []"""
+    rows = m.get("rows") or []
+    by = {}
+    for r in rows:
+        by.setdefault(r[1], {}).setdefault(r[2], set()).add(_sys_key(r[0]))
+    if any(len(v) > 1 for v in by.values()):
+        return []
+    out = []
+    for mk, v in by.items():
+        for side, ss in v.items():
+            if len(ss) >= M_MIN_SYS:
+                out.append((mk, side, sorted(ss)))
+    return out
+
+
 def match_text(m, now=None, upd=None):
     """upd = (เวลาอัปเดตราคา HH:MM, นาทีก่อนเตะ) จาก pxage.live_age · ⏱️ บอกว่าราคาปิดเก่าแค่ไหน"""
     rows = m["rows"]
@@ -359,12 +379,16 @@ def match_text(m, now=None, upd=None):
         if len(sides) > 1:
             clash.append(MK_TH.get(mk, mk))
     n_sys = len({r[0] for r in rows})
-    head = ["📋 สรุปรายคู่จากระบบราคา (ได้ราคาปิดแล้ว)", LINE, f"⚽ {m.get('name')}", f"🏆 {m.get('league') or '-'}",
+    ag = agree_of(m)
+    head = ["🔥 หลายระบบตรงกัน (ได้ราคาปิดแล้ว)" if ag else "📋 สรุปรายคู่จากระบบราคา (ได้ราคาปิดแล้ว)", LINE, f"⚽ {m.get('name')}", f"🏆 {m.get('league') or '-'}",
             f"⏰ {_left(m.get('ko'), now)}"]
     if upd:
         head.append(f"⏱️ ราคาปิดนี้ API อัปเดตล่าสุด {upd[0]} ({upd[1]} นาทีก่อนเตะ)"
                     + (" · ราคาเก่า ตลาดจริงอาจขยับไปแล้ว" if upd[1] > 30 else ""))
     head += [LINE, f"🧩 ระบบที่ให้ไม้: {n_sys} ระบบ"]
+    for mk, side, ss in ag:
+        pick = next((r[3] for r in rows if r[1] == mk and r[2] == side), "")
+        head.append(f"🎯 {MK_TH.get(mk, mk)}: {len(ss)} ระบบตรงกัน ({' '.join(ss)}) → {pick.split(' @')[0]}")
     body = []
     for mk in ("hdp", "ou", "ouh", "ouh05"):
         rs = [r for r in rows if r[1] == mk]
@@ -389,6 +413,8 @@ def match_items(db, now):
             continue
         if not any(L is not None and 0 <= L <= M_CLOSE_MAX for L in (_lead(ko, a) for a in m["at"])):
             continue
+        if not agree_of(m):                            # ส่งเฉพาะคู่ที่หลายระบบตรงกัน (26 ธ.ค. 2026 เจ้าของเลือก)
+            continue
         try:
             import pxage as PA
             upd = PA.live_age(db, mid, now)
@@ -406,13 +432,16 @@ SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎี�
            "po": "⏱️ ⑭p สูงครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
            "pu": "⏱️ ⑭up ต่ำครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
            "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่ (การ์ด)",
-           "m": "📋 สรุปรายคู่จากระบบราคา (หลังมีราคาปิด)"}
-TG_OFF_DEFAULT = ["t"]            # ⑬ ระงับไว้ก่อน (เจ้าของสั่ง 22 ธ.ค. 2026: เก็บข้อมูลหลังบ้านให้ชัวร์ก่อน) · ระบบยังเก็บไม้ตามปกติ
+           "m": "🔥 คู่ที่หลายระบบตรงกัน (รวมเป็นข้อความเดียว · ตอนราคาปิด)"}
+# 26 ธ.ค. 2026 เจ้าของ: "ส่งเฉพาะคู่ที่น่าสนใจ คู่ที่มีผลจากหลายระบบให้รวมกัน แยกแล้วงง" -> เลือก "หลายระบบตรงกัน" + "ครั้งเดียวตอนราคาปิด"
+# · ค่าเริ่มต้นใหม่: ปิดแจ้งเตือนรายระบบทั้งหมด เหลือ "m" อย่างเดียว · สวิตช์เก็บใน state["tg_off2"] (ค่าเดิม tg_off ไม่ใช้แล้ว)
+TG_OFF_DEFAULT = ["s", "f", "t", "h", "b", "o", "u", "po", "pu", "a"]
+M_MIN_SYS = 2                     # ระบบขั้นต่ำที่ให้ไม้ฝั่งเดียวกันในตลาดเดียวกัน (⑧ ทุกเจ้านับเป็น 1 ระบบ)
 
 
 def off_of(state):
-    """ระบบที่ระงับการส่ง (state["tg_off"] ตั้งในหน้าตั้งค่า · ไม่มีค่า = TG_OFF_DEFAULT)"""
-    v = (state or {}).get("tg_off")
+    """ระบบที่ระงับการส่ง (state["tg_off2"] ตั้งในหน้าตั้งค่า · ไม่มีค่า = TG_OFF_DEFAULT)"""
+    v = (state or {}).get("tg_off2")
     return list(TG_OFF_DEFAULT) if v is None else [x for x in v if x in SYSTEMS]
 
 
