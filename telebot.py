@@ -243,6 +243,145 @@ def items(db, now):
               if F5.SIDES[su].get("pin") else
               f'เรตสูง/ต่ำเต็มเวลาปิด {c["ftl"]:g} -> โอกาส{"มี" if F5.is_over(su) else "ไม่มี"}ประตูครึ่งแรก {c["p"]:.1%} (ยุติธรรม @{1 / c["p"] - 1:.2f})'),
              f'ราคานี้ดีกว่ายุติธรรม {c["ev"]:+.1%}', f'ราคาปิดดึงเมื่อ {c["at"][11:16]}'], now))
+    try:                                               # 📋 สรุปรายคู่จากระบบราคา (26 ธ.ค. 2026)
+        out.update(match_items(db, now))
+    except Exception as e:  # noqa
+        STATUS["m_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+    return out
+
+
+# ---------------------------------------------------------------- 📋 สรุปรายคู่จากระบบราคา (26 ธ.ค. 2026 เจ้าของสั่ง แทน 📋 ของการ์ดที่ปิดไป)
+# หนึ่งข้อความต่อคู่ที่มีอย่างน้อย 1 ระบบราคาให้ไม้ · ส่งเมื่อมีรอบดึงราคา ≤ M_CLOSE_MAX นาทีก่อนเตะ (= ราคาปิด) และยังไม่เตะ
+# รวมทุกระบบ (④ ⑤ ⑦ ⑧ ⑬ ⑫ ⑫b ⑭ ⑭u ⑭p ⑭up · ⑤ ⑧ ⑬ ที่ไม่ส่งแจ้งเตือนแยกก็รวมด้วย) · ฝั่งที่ระบบสวนกันเอง · ไม้ชนะ/แพ้ราคาปิด
+# ไม่เรียก API/Gemini เพิ่ม · ดูอย่างเดียว ไม่เปลี่ยนกฎหรือการนับ
+M_CLOSE_MAX = 15
+
+
+def _lead(ko, at):
+    try:
+        return (datetime.strptime(str(ko)[:16], "%Y-%m-%d %H:%M") - datetime.strptime(str(at)[:16], "%Y-%m-%d %H:%M")).total_seconds() / 60
+    except (TypeError, ValueError):
+        return None
+
+
+def _close_txt(f, line_fn):
+    """ราคาปิดของไม้เต็มเวลา -> ข้อความสั้น"""
+    cl = f.get("close") or {}
+    if not cl:
+        return "ยังไม่มีราคาปิด"
+    if cl.get("clv") is not None:
+        v = cl["clv"]
+        return f'ปิดเรตเดิม · CLV {v:+.1%} ' + ("✅ ชนะราคาปิด" if v > 0 else "❌ แพ้ราคาปิด")
+    ln = cl.get("line")
+    lt = (_hdp(ln) if f.get("kind") == "hdp" else f"{ln:g}") if ln is not None else "?"
+    out = f'เรตปิดเปลี่ยนเป็น {lt}' + (" (มุมเจ้าบ้าน)" if f.get("kind") == "hdp" else "")
+    try:
+        import closeval as CV
+        v = CV.value(f, line_fn)
+        if v and v[1] == "step":
+            out += f' · {"เข้าทาง" if v[2] > 0 else "สวนทาง"} {abs(v[2])} ช่วง · 📐 ≈{v[0]:+.1%}'
+            return out + (" ✅" if v[0] > 0 else " ❌")
+    except Exception:  # noqa
+        pass
+    d = cl.get("dir")
+    return out + (" · ตลาดเข้าทาง ✅" if d == "for" else " · ตลาดสวนทาง ❌" if d == "against" else "")
+
+
+def _match_rows(db):
+    """-> {mid: {"ko", "name", "league", "rows": [(ระบบ, ตลาด, ฝั่ง, ข้อความไม้, ข้อความปิด)], "at": [เวลาดึงราคาก่อนเตะ]}}"""
+    import apiflow as FL
+    import apimove as MV
+    import apiresult as AR
+    import apiscan as SC
+    import apisharp as SH
+    import apitrend as TR
+    import fh05 as F5
+    import fhauto as FA
+    by = {}
+
+    def add(f, sysn, mk, side, bet, cl, at):
+        m = by.setdefault(str(f.get("mid")), {"ko": f.get("ko"), "name": f.get("name"), "league": f.get("league"), "rows": [], "at": []})
+        m["rows"].append((sysn, mk, side, bet, cl))
+        if at:
+            m["at"].append(at)
+    fl = db.get("flow") or {}
+    full = [("scan", "④ ราคาหลุด", SC.counted, AR.line_scan, lambda f: f.get("cid")),
+            ("move", "⑤ ตามราคาขยับแรง", MV.counted, AR.line_move, lambda f: f.get("book")),
+            ("flow", "⑦ ทฤษฎีราคาไหล", (lambda f: FL.fresh(fl) and FL.counted(f)), FL.line_flow, lambda f: f.get("book")),
+            ("sharp", "⑧ เจ้าคมนำตลาด", SH.counted, SH.line_sharp, lambda f: f.get("book")),
+            ("trend", "⑬ ราคาไหลต่อเนื่อง", TR.counted, TR.line_of, lambda f: f.get("book"))]
+    for part, sysn, cnt, lfn, bk in full:
+        for f in ((db.get(part) or {}).get("flags") or {}).values():
+            try:
+                if not cnt(f) or f.get("w") is None:
+                    continue
+                ln = lfn(f)[1]
+                if ln is None:
+                    continue
+                g = dict(f, line=ln)
+                nm = sysn + (f' · {_book(f.get("book"))}' if part == "sharp" else "")
+                add(f, nm, f["kind"], f["side"], f'{_pick(g, SC.SIDE_TH)} @{f["w"]:.2f} ({_book(bk(f))})',
+                    _close_txt(g, lfn), (f.get("close") or {}).get("at"))
+            except (KeyError, TypeError, ValueError):
+                continue
+    for c in ((db.get("fhauto") or {}).get("cand") or {}).values():
+        cl = c.get("close") or []
+        if not cl or cl[0] is None:
+            continue
+        for ok, frm, nm in (("ok", FA.FHA_FROM, "⑫ สูงครึ่งแรก"), ("okb", FA.FHB_FROM, "⑫b สูงครึ่งแรก ต่อ ≥ 1.5 + สูง ≥ 3.5")):
+            if c.get(ok) and c.get("ko", "") >= frm:
+                best = c.get("best")
+                add(c, nm, "ouh", "a", f'สูงครึ่งแรก {cl[0]:g} @{cl[1]:.2f} (ค่ากลาง)' + (f' · ดีสุด @{best[0]:.2f} ({_book(best[1])})' if best else ""),
+                    "ตัดสินจากราคาปิด", c.get("at"))
+    for su, sd in F5.SIDES.items():
+        for c in ((db.get(sd["db"]) or {}).get("cand") or {}).values():
+            if not c.get("ok") or c.get("ko", "") < F5.start_of(su) or c.get("w") is None:
+                continue
+            nm = sd["name"].split(" ")[0]
+            add(c, nm + (" (Pinnacle)" if sd.get("pin") else " (ตาราง)"), "ouh05", "a" if F5.is_over(su) else "b",
+                f'{"สูง" if F5.is_over(su) else "ต่ำ"}ครึ่งแรก 0.5 @{c["w"]:.2f} ({_book(c.get("book"))}) · ดีกว่ายุติธรรม {c["ev"]:+.1%}',
+                "ตัดสินจากราคาปิด", c.get("at"))
+    return by
+
+
+MK_TH = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ", "ouh": "สูง/ต่ำครึ่งแรก", "ouh05": "ครึ่งแรก 0.5"}
+
+
+def match_text(m, now=None):
+    rows = m["rows"]
+    clash = []
+    for mk in sorted({r[1] for r in rows}):
+        sides = {r[2] for r in rows if r[1] == mk}
+        if len(sides) > 1:
+            clash.append(MK_TH.get(mk, mk))
+    n_sys = len({r[0] for r in rows})
+    head = ["📋 สรุปรายคู่จากระบบราคา (ได้ราคาปิดแล้ว)", LINE, f"⚽ {m.get('name')}", f"🏆 {m.get('league') or '-'}",
+            f"⏰ {_left(m.get('ko'), now)}", LINE, f"🧩 ระบบที่ให้ไม้: {n_sys} ระบบ"]
+    body = []
+    for mk in ("hdp", "ou", "ouh", "ouh05"):
+        rs = [r for r in rows if r[1] == mk]
+        if not rs:
+            continue
+        body.append(f"▪️ {MK_TH[mk]}")
+        for r in rs:
+            body.append(f"• {r[0]}: {r[3]}")
+            if r[4]:
+                body.append(f"   ↳ {r[4]}")
+    tail = [LINE, ("⚠️ ระบบสวนกันเองใน: " + ", ".join(clash)) if clash else "✅ ไม่มีระบบที่ให้ไม้สวนกัน", TAIL]
+    return "\n".join(head + body + tail)
+
+
+def match_items(db, now):
+    """คู่ที่ได้ราคาปิดแล้วและยังไม่เตะ -> {"m|mid": (เวลาเตะ, ข้อความ)}"""
+    t = now.strftime("%Y-%m-%d %H:%M")
+    out = {}
+    for mid, m in _match_rows(db).items():
+        ko = str(m.get("ko") or "")
+        if not ko or ko <= t or not m["rows"]:
+            continue
+        if not any(L is not None and 0 <= L <= M_CLOSE_MAX for L in (_lead(ko, a) for a in m["at"])):
+            continue
+        out[f"m|{mid}"] = (ko, match_text(m, now))
     return out
 
 
@@ -253,7 +392,8 @@ SYSTEMS = {"s": "🔎 ราคาหลุด ④", "f": "🌊 ทฤษฎี�
            "u": "⏱️ ⑭u ต่ำครึ่งแรก 0.5 ไม่มีประตูครึ่งแรก (หลังมีราคาปิด)",
            "po": "⏱️ ⑭p สูงครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
            "pu": "⏱️ ⑭up ต่ำครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
-           "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่"}
+           "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่ (การ์ด)",
+           "m": "📋 สรุปรายคู่จากระบบราคา (หลังมีราคาปิด)"}
 TG_OFF_DEFAULT = ["t"]            # ⑬ ระงับไว้ก่อน (เจ้าของสั่ง 22 ธ.ค. 2026: เก็บข้อมูลหลังบ้านให้ชัวร์ก่อน) · ระบบยังเก็บไม้ตามปกติ
 
 
