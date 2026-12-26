@@ -16,7 +16,15 @@
 ⑭u ต่ำครึ่งแรก 0.5 = ไม่มีประตูครึ่งแรก (25 ธ.ค. 2026 เจ้าของสั่ง "หาในส่วนไม่มีประตูครึ่งแรกด้วย" · เขียนก่อนนับ ห้ามขยับ):
   กฎเดียวกันทุกข้อ แต่ฝั่งต่ำ · โอกาสยุติธรรม = 1 − FAIR[เรต] · แทงต่ำครึ่งแรก 0.5 ที่ราคาต่ำดีสุด เมื่อ (1 + น้ำต่ำ) × (1 − FAIR) − 1 ≥ 3%
   · ผ่าน = 150 ไม้ กำไร > 0 z ≥ 2 · นับคู่ที่เตะตั้งแต่ F5_FROM · ไม้ใน state["fh05u"] · ข้ามรายวันใน state["fh05u_skip"] · ไฟล์ api_odds.json "fh05u"
-  · ทั้งสองฝั่งเป็นตัวนับแยกกัน (คู่เดียวกันเข้าได้ทั้งสองฝั่งถ้าเจ้าต่างกันให้ราคาหลุดคนละฝั่ง)"""
+  · ทั้งสองฝั่งเป็นตัวนับแยกกัน (คู่เดียวกันเข้าได้ทั้งสองฝั่งถ้าเจ้าต่างกันให้ราคาหลุดคนละฝั่ง)
+
+⑭p ⑭up ราคายุติธรรมจาก Pinnacle (26 ธ.ค. 2026 เจ้าของสั่ง หลังพบว่าตารางจาก iSports ที่เรต 1.75–2.0 ให้โอกาสไม่มีประตู
+  สูงกว่าตลาด API-Football ราว 2–3 จุด · ตัวนับคู่ขนาน ⑭/⑭u นับต่อไม่เปลี่ยน · เขียนก่อนนับ ห้ามขยับ):
+  · จักรวาล = คู่ API-Football ที่มีราคาครึ่งแรก 0.5 ของ Pinnacle (FP_BOOK "47") ตอนปิด · ไม่มี = ข้าม (nopin) · ไม่ใช้เรตเต็มเวลา/ตาราง
+  · โอกาสยุติธรรม = ราคา Pinnacle ครึ่งแรก 0.5 ตัดค่าต๋ง (1/ราคา ÷ ผลรวมสองฝั่ง) ของฝั่งนั้น
+  · แทง (สูง ⑭p / ต่ำ ⑭up) ที่ราคาดีสุดของทุกเจ้าเมื่อ (1 + น้ำ) × โอกาสยุติธรรม − 1 ≥ 3% · ไม่ถึง = ข้าม (ev)
+  · ราคาปิด ผล และเกณฑ์ผ่านเหมือน ⑭: 150 ไม้ที่มีสกอร์ครึ่งแรก · กำไร > 0 · z ≥ 2 · นับคู่ที่เตะตั้งแต่ FP_FROM
+  · เก็บ evt (ค่าได้เปรียบตามตาราง ⑭) ไว้ดูเทียบเท่านั้น"""
 from datetime import datetime, timedelta
 
 F5_FROM = "2026-12-26 00:00"     # เวลาเตะ (ไทย)
@@ -26,15 +34,29 @@ F5_MIN_BOOKS = 4                 # เจ้าขั้นต่ำของร
 F5_WATCH = 180                   # นาทีก่อนเตะ: เริ่มติดตาม
 F5_CLOSE_MAX = 15                # นาที: รอบสุดท้ายก่อนเตะ = ราคาปิด
 F5_KEEP_DAYS = 60
+FP_FROM = "2026-12-27 00:00"     # ⑭p ⑭up เวลาเตะ (ไทย)
+FP_BOOK = "47"                   # Pinnacle
 # โอกาสมีประตูครึ่งแรก ≥ 1 ลูก ตามเรตสูง/ต่ำเต็มเวลาตอนปิด (คลังย้อนหลัง 17,688 นัด · เรตที่มี ≥ 150 นัด: 1.75–4.0 · 4.0 มี 159 นัด) · ห้ามแก้หลังเริ่มนับ
 FAIR = {1.75: 0.548, 2.0: 0.579, 2.25: 0.651, 2.5: 0.688, 2.75: 0.718, 3.0: 0.763,
         3.25: 0.778, 3.5: 0.814, 3.75: 0.823, 4.0: 0.868}
 SKIP_TH = {"few": "ราคาเต็มเวลาเจ้าไม่ถึง 4", "range": "เรตเต็มเวลานอกตาราง (1.75–4)", "ev": "ราคาไม่ดีกว่ายุติธรรม 3%",
-           "noclose": "ไม่มีราคาปิด"}
+           "noclose": "ไม่มีราคาปิด", "nopin": "ไม่มีราคา Pinnacle ครึ่งแรก 0.5"}
 SIDES = {"o": {"db": "fh05", "st": "fh05", "sk": "fh05_skip", "name": "⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม", "bet": "over"},
          "u": {"db": "fh05u", "st": "fh05u", "sk": "fh05u_skip", "name": "⑭u ต่ำครึ่งแรก 0.5 (ไม่มีประตูครึ่งแรก) ราคาดีกว่ายุติธรรม",
-               "bet": "under"}}
-KEEP_KEYS = ("su", "mid", "ko", "at", "name", "league", "line", "ftl", "n", "p", "w", "wu", "book", "ev", "nb", "half", "res", "ft")
+               "bet": "under"},
+         "po": {"db": "fh05p", "st": "fh05p", "sk": "fh05p_skip", "name": "⑭p สูงครึ่งแรก 0.5 ดีกว่าราคายุติธรรม Pinnacle",
+                "bet": "over", "pin": True},
+         "pu": {"db": "fh05pu", "st": "fh05pu", "sk": "fh05pu_skip", "bet": "under", "pin": True,
+                "name": "⑭up ต่ำครึ่งแรก 0.5 (ไม่มีประตูครึ่งแรก) ดีกว่าราคายุติธรรม Pinnacle"}}
+KEEP_KEYS = ("su", "mid", "ko", "at", "name", "league", "line", "ftl", "n", "p", "w", "wu", "book", "ev", "nb", "half", "res", "ft", "evt")
+
+
+def is_over(side):
+    return SIDES.get(side, SIDES["o"])["bet"] == "over"
+
+
+def start_of(side):
+    return FP_FROM if SIDES.get(side, {}).get("pin") else F5_FROM
 
 
 def _t(now):
@@ -53,17 +75,31 @@ def judge(o05, ou_rows, side="o"):
     side "o" = สูง (w = น้ำสูง, wu = น้ำต่ำเจ้าเดียวกัน, p = โอกาสมีประตู) · "u" = ต่ำ (w = น้ำต่ำ, wu = น้ำสูงเจ้าเดียวกัน, p = โอกาสไม่มีประตู)"""
     import apiodds as AO
     cl = (AO.summary(ou_rows or []) or {}).get("close")
-    a, b = (1, 2) if side == "o" else (2, 1)
+    a, b = (1, 2) if is_over(side) else (2, 1)
     best = max(((float(r[a]), float(r[b]), str(r[0])) for r in o05 or []), default=None)
     out = {"ok": False, "why": "", "ftl": cl[0] if cl else None, "n": cl[3] if cl else 0, "nb": len(o05 or []),
            "p": None, "w": None, "wu": None, "book": None, "ev": None}
     if best:
         out.update(w=round(best[0], 3), wu=round(best[1], 3), book=best[2])
+    if SIDES.get(side, {}).get("pin"):                 # ⑭p ⑭up: ยุติธรรม = Pinnacle ตัดค่าต๋ง
+        pt = FAIR.get(round(cl[0] * 4) / 4) if cl and cl[3] >= F5_MIN_BOOKS else None
+        if pt is not None and best:
+            out["evt"] = round((1 + best[0]) * (pt if is_over(side) else 1 - pt) - 1, 4)
+        pin = next((r for r in o05 or [] if str(r[0]) == FP_BOOK), None)
+        if not pin or not best:
+            out["why"] = "nopin"
+            return out
+        io, iu = 1 / (1 + float(pin[1])), 1 / (1 + float(pin[2]))
+        p = round((io if is_over(side) else iu) / (io + iu), 4)
+        ev = (1 + best[0]) * p - 1
+        out.update(p=p, ev=round(ev, 4), ok=ev >= F5_EV - 1e-12)
+        out["why"] = "" if out["ok"] else "ev"
+        return out
     if not cl or cl[3] < F5_MIN_BOOKS:
         out["why"] = "few"
         return out
     p = FAIR.get(round(cl[0] * 4) / 4)
-    if p is not None and side == "u":
+    if p is not None and not is_over(side):
         p = round(1 - p, 4)
     if p is None:
         out["why"] = "range"
@@ -101,12 +137,12 @@ def finalize(f5, now):
     t = _t(now)
     for mid in [k for k, c in cand.items() if c.get("ko", "") <= t]:
         c = cand.pop(mid)
-        if c["ko"] < F5_FROM:
+        if c["ko"] < start_of(c.get("su", "o")):
             continue
         near = (_parse(c["ko"]) - _parse(c["at"])).total_seconds() / 60 <= F5_CLOSE_MAX
         if near and c.get("ok"):
             flags[mid] = {k: c.get(k) for k in KEEP_KEYS if c.get(k) is not None}
-            flags[mid].update(kind="ouh05", side="a" if c.get("su", "o") == "o" else "b", half=True, line=0.5, at=c["at"])
+            flags[mid].update(kind="ouh05", side="a" if is_over(c.get("su", "o")) else "b", half=True, line=0.5, at=c["at"])
         else:
             why = c.get("why") if near else "noclose"
             d = skip.setdefault(c["ko"][:10], {})
@@ -120,7 +156,7 @@ def finalize(f5, now):
 
 
 def counted(f):
-    return f.get("ko", "") >= F5_FROM and f.get("w") is not None
+    return f.get("ko", "") >= start_of(f.get("su", "o")) and f.get("w") is not None
 
 
 def keep(state, f5, now=None, side="o"):
@@ -160,7 +196,7 @@ def bet(f):
     res = f.get("res")
     if not isinstance(res, list) or f.get("w") is None:
         return None
-    hv = q.halves_ou("under" if f.get("su") == "u" or f.get("side") == "b" else "over", 0.5, res[0], res[1])
+    hv = q.halves_ou("under" if not is_over(f.get("su", "o")) or f.get("side") == "b" else "over", 0.5, res[0], res[1])
     return hv, q.profit(hv, f["w"])
 
 

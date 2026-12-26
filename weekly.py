@@ -99,6 +99,10 @@ def _flag_sys():
                  lambda f: f'สูงครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม +3% (เรตเต็มเวลา {f.get("ftl")})'),
         "fh05u": (F5.SIDES["u"]["name"], "fh05u", F5.counted, None,
                   lambda f: f'ต่ำครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม +3% (เรตเต็มเวลา {f.get("ftl")})'),
+        "fh05p": (F5.SIDES["po"]["name"], "fh05p", F5.counted, None,
+                  lambda f: f'สูงครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม Pinnacle +3% (ตามตาราง ⑭ {f.get("evt")})'),
+        "fh05pu": (F5.SIDES["pu"]["name"], "fh05pu", F5.counted, None,
+                   lambda f: f'ต่ำครึ่งแรก 0.5: ราคาดีสุด ≥ ยุติธรรม Pinnacle +3% (ตามตาราง ⑭ {f.get("evt")})'),
         "fh1": ("⑫ v1 กฎเดิม (ไม่นับแล้ว)", "fh_auto", (lambda f: FA.counted(f, 1)), None,
                 lambda f: "สูงครึ่งแรก v1: เส้นไม่ลง + น้ำสูงลด/น้ำต่ำขึ้น"),
     }
