@@ -1104,7 +1104,7 @@ def telegram_ui():
         if not cols_[i_ % 3].toggle(lb_, value=k_ not in off, key=f"tg_on_{k_}"):
             new_off.append(k_)
     if new_off != off:
-        stt["tg_off"] = new_off
+        stt["tg_off2"] = new_off
         page_store().save()
     a_, b_ = st.columns(2)
     if a_.button("🔍 หา chat id", key="tg_find", use_container_width=True, help="อ่านข้อความล่าสุดที่ส่งหาบอท (getUpdates)"):
