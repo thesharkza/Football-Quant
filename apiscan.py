@@ -20,10 +20,22 @@ AS_FROM2 = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไ�
 #  · ได้เปรียบตอนเจอ ≤ AS_EV_MAX 15% (เกินนี้ = ราคาผิด/สลับฝั่ง/ค้าง แทงจริงไม่ได้ เช่น ไม้ 23 ธ.ค. น้ำ 1.42 ได้เปรียบ +17.7%)
 #  · ค่าต๋งของเจ้านั้นที่เรตนี้ (1/(1+น้ำ a) + 1/(1+น้ำ b) − 1) ≥ AS_MARGIN_MIN 1.5% (ต่ำกว่านี้ = ฝั่งหนึ่งค้างขณะอีกฝั่งขยับแล้ว
 #    · ราคาจริง 26 ธ.ค. 957 แถว ต่ำสุด 1.6%) · เดิมตัดเฉพาะค่าต๋งติดลบ
-AS_RV = 3
-AS_FROM3 = "2026-12-26 10:00"   # ไม้รุ่น 3 สร้างหลัง deploy เท่านั้น (counted ดู rv ด้วย)
+AS_FROM3 = "2026-12-26 10:00"   # ไม้รุ่น 3 (ไม่นับแล้ว · ถูกแทนด้วยรุ่น 4 ก่อนเริ่มนับ)
 AS_EV_MAX = 0.15
 AS_MARGIN_MIN = 0.015
+# กฎรุ่น 4 (26 ธ.ค. 2026 เจ้าของเลือกทุกข้อ "ออกกฎ ④ รุ่นใหม่ให้เข้ากับ API-Football" · เขียนก่อนเริ่มนับ · นับใหม่ · เกณฑ์ผ่านเดิม 40 ไม้ CLV ≥ +1.0% z ≥ 2)
+#  เหตุ: API-Football มีราว 8 เจ้า ส่วนใหญ่ค่าต๋งราว 10% เทียบค่ากลางเจ้าอื่นแทบไม่มีราคาหลุด และเงื่อนไขเรตขยับทำให้ไม่มีไม้เลยตั้งแต่ 24 ธ.ค.
+#  · ราคายุติธรรม = Pinnacle (AS_PIN "47") ตัดค่าต๋งแบบสัดส่วน ที่เรตหลักของ Pinnacle · ไม่มี Pinnacle = ข้ามคู่/ตลาดนั้น
+#  · เจ้าที่แทง = ทุกเจ้ายกเว้น Pinnacle ที่อยู่เรตเดียวกับ Pinnacle · ได้เปรียบ (1 + น้ำ) × โอกาสยุติธรรม − 1 ≥ AS_EV4 2%
+#  · ตัวกรองราคาค้าง/ผิดของรุ่น 3 คงไว้: ได้เปรียบ ≤ 15% · ค่าต๋งของเจ้านั้น ≥ 1.5% (Pinnacle เองก็ต้อง ≥ 1.5%)
+#  · ตัดเงื่อนไข "เรตหลักเพิ่งขยับเข้าฝั่งที่หลุด" · ยังคงคู่ละ 1 ไม้ ก่อนเตะ 20 นาที – 12 ชม. · ไม่เกิน AS_MAX4 30 ไม้/วัน (โควตาไม่จำกัดแล้ว)
+#  · ราคาปิด (≤ 15 นาทีก่อนเตะ) เทียบ Pinnacle: เรต Pinnacle เดิม -> CLV = (1 + น้ำ) × โอกาสยุติธรรม Pinnacle ตอนปิด − 1
+#    เรต Pinnacle เปลี่ยน -> นับทิศทาง · ไม่มี Pinnacle ตอนปิด -> ไม่มีราคาปิด · clv_c (เทียบค่ากลางทุกเจ้า) ดูประกอบ
+AS_RV = 4
+AS_FROM4 = "2026-12-26 10:00"
+AS_PIN = "47"
+AS_EV4 = 0.02
+AS_MAX4 = 30
 AS_MOVE_GAP = 180
 AS_MIN_BOOKS = 4                # เจ้าที่เรตเดียวกันอย่างน้อยเท่านี้ (ไม่นับเจ้าที่หลุด)
 AS_MAX = 8                      # ติดตามไม่เกินกี่คู่ต่อวัน (คู่ละราว 3 ครั้งตอนปิด)
@@ -71,6 +83,55 @@ def _prev_lines(prev, now):
             for kind in ("hdp", "ou"):
                 if v.get(kind):
                     out[(str(mid), kind)] = (v[kind][0], v["at"])
+    return out
+
+
+def _devig(r):
+    ia, ib = 1 / (1 + r[5]), 1 / (1 + r[6])
+    return ia / (ia + ib)
+
+
+def _margin(r):
+    return 1 / (1 + r[5]) + 1 / (1 + r[6]) - 1
+
+
+def find4(snaps, sched, now, skips=None):
+    """กฎรุ่น 4: เจ้าที่ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle ≥ AS_EV4 ที่เรตเดียวกับ Pinnacle -> [ไม้] เรียงได้เปรียบมากสุด"""
+    import livescore as LS
+    out = []
+    for mid, s in snaps.items():
+        m = sched.get(mid)
+        ko = LS.kick(m) if m else None
+        if ko is None:
+            continue
+        lead = (ko - now).total_seconds() / 60
+        if not (AS_MIN_LEAD <= lead <= AS_MAX_LEAD):
+            continue
+        for kind in ("hdp", "ou"):
+            rows = s.get(kind) or []
+            pin = next((r for r in rows if str(r[0]) == AS_PIN), None)
+            if not pin or _margin(pin) < AS_MARGIN_MIN:
+                continue
+            L, pa = pin[4], _devig(pin)
+            for r in rows:
+                if str(r[0]) == AS_PIN or abs(r[4] - L) > 1e-9:
+                    continue
+                mg = _margin(r)
+                for side, w, p in (("a", r[5], pa), ("b", r[6], 1 - pa)):
+                    ev = (1 + w) * p - 1
+                    if ev < AS_EV4:
+                        continue
+                    why = "margin" if mg < AS_MARGIN_MIN else "evmax" if ev > AS_EV_MAX else None
+                    if why:
+                        if skips is not None:
+                            skips[why] = skips.get(why, 0) + 1
+                        continue
+                    out.append({"rv": AS_RV, "mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
+                                "ev": round(ev, 4), "p": round(p, 4), "mg": round(mg, 4), "pw": [pin[5], pin[6]], "n": len(rows),
+                                "at": now.strftime("%Y-%m-%d %H:%M"), "ko": ko.strftime("%Y-%m-%d %H:%M"),
+                                "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
+                                "league": m.get("leagueShortName") or m.get("leagueName") or ""})
+    out.sort(key=lambda x: -x["ev"])
     return out
 
 
@@ -127,7 +188,8 @@ def update(scan, snaps, sched, now, prev=None):
     per_day = scan.setdefault("day", {})
     seen = {f["mid"] for f in flags.values()}
     sk = {}
-    found = find(snaps, sched, now, prev, sk)
+    found = find4(snaps, sched, now, sk) if AS_RV >= 4 else find(snaps, sched, now, prev, sk)
+    cap = AS_MAX4 if AS_RV >= 4 else AS_MAX
     if sk:                                             # ตัวกรองรุ่น 3 ทิ้งไปกี่ครั้งต่อวัน (ดูประกอบ · เก็บ 3 วัน)
         fd = scan.setdefault("filt", {}).setdefault(day, {})
         for k, v in sk.items():
@@ -135,7 +197,7 @@ def update(scan, snaps, sched, now, prev=None):
     for d in [d for d in scan.get("filt") or {} if d < (now - timedelta(days=3)).strftime("%Y-%m-%d")]:
         scan["filt"].pop(d, None)
     for x in found:
-        if per_day.get(day, 0) >= AS_MAX:
+        if per_day.get(day, 0) >= cap:
             break
         if x["mid"] in seen:
             continue
@@ -146,6 +208,9 @@ def update(scan, snaps, sched, now, prev=None):
         if f.get("ko", "") <= now.strftime("%Y-%m-%d %H:%M") or f["mid"] not in snaps:
             continue
         rows = snaps[f["mid"]].get(f["kind"]) or []
+        if (f.get("rv") or 0) >= 4:                    # รุ่น 4: ราคาปิดเทียบ Pinnacle
+            f["close"] = _close4(f, rows, now)
+            continue
         Lc = _mode_line(rows)
         if Lc is None:
             continue
@@ -165,6 +230,27 @@ def update(scan, snaps, sched, now, prev=None):
     for d in [d for d in per_day if d < (now - timedelta(days=3)).strftime("%Y-%m-%d")]:
         per_day.pop(d, None)
     return scan
+
+
+def _close4(f, rows, now):
+    """ราคาล่าสุดก่อนเตะเทียบ Pinnacle -> dict ราคาปิด (ไม่มี Pinnacle = {"nopin": True})"""
+    t = now.strftime("%Y-%m-%d %H:%M")
+    pin = next((r for r in rows if str(r[0]) == AS_PIN), None)
+    if not pin:
+        return {"at": t, "nopin": True}
+    cl = {"at": t, "line": pin[4], "n": len(rows)}
+    if abs(pin[4] - f["line"]) < 1e-9:
+        pa = _devig(pin)
+        p = pa if f["side"] == "a" else 1 - pa
+        cl.update(p=round(p, 4), clv=round((1 + f["w"]) * p - 1, 4))
+        fr = _fair(rows, f["line"])
+        if fr and fr[3] >= AS_MIN_BOOKS:
+            pc = fr[0] if f["side"] == "a" else 1 - fr[0]
+            cl["clv_c"] = round((1 + f["w"]) * pc - 1, 4)
+    else:
+        up = pin[4] > f["line"]
+        cl["dir"] = "for" if (f["kind"], f["side"], up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
+    return cl
 
 
 def watch_kos(scan, now):
@@ -190,7 +276,7 @@ def close_fix(f):
 
 
 def counted(f):
-    return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM3
+    return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM4
 
 
 def stats(done):
@@ -205,7 +291,7 @@ def stats(done):
     sd = _st.pstdev(same) if n > 1 else None
     z = mean / (sd / math.sqrt(n)) if n > 1 and sd else None
     crit = [("ไม้ที่ราคาปิดเรตเดิม", f"≥ {AS_NEED}", str(n), n >= AS_NEED),
-            ("CLV เฉลี่ย (เทียบราคายุติธรรมตอนปิด)", f"≥ {AS_CLV:+.1%}", "—" if mean is None else f"{mean:+.2%}", None if mean is None else mean >= AS_CLV),
+            ("CLV เฉลี่ย (เทียบราคายุติธรรม Pinnacle ตอนปิด)" if AS_RV >= 4 else "CLV เฉลี่ย (เทียบราคายุติธรรมตอนปิด)", f"≥ {AS_CLV:+.1%}", "—" if mean is None else f"{mean:+.2%}", None if mean is None else mean >= AS_CLV),
             ("z", f"≥ {AS_Z:g}", "—" if z is None else f"{z:.2f}", None if z is None else z >= AS_Z)]
     if n < AS_NEED:
         verdict = f"รอข้อมูล: {n}/{AS_NEED} ไม้"

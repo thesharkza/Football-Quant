@@ -184,7 +184,8 @@ def items(db, now):
             continue
         out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _card("🔎 ④ ราคาหลุด", f,
             f'แทง {_pick(f, SC.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("cid"))})',
-            [f'น้ำเจ้านี้ดีกว่าราคากลาง {f["ev"]:+.1%}',
+            [f'น้ำเจ้านี้ดีกว่าราคายุติธรรมของ Pinnacle {f["ev"]:+.1%}' if (f.get("rv") or 0) >= 4 else f'น้ำเจ้านี้ดีกว่าราคากลาง {f["ev"]:+.1%}',
+             (f'Pinnacle {f["pw"][0]:.2f} / {f["pw"][1]:.2f}' if f.get("pw") else ""),
              (f'เรตเพิ่งขยับเข้าฝั่งนี้ (รอบก่อน {_hdp(f["prev_line"]) if f["kind"] == "hdp" else f["prev_line"]})' if f.get("prev_line") is not None else "")], now))
     fl = db.get("flow") or {}
     if FL.fresh(fl):
@@ -269,6 +270,8 @@ def _close_txt(f, line_fn):
     cl = f.get("close") or {}
     if not cl:
         return "ยังไม่มีราคาปิด"
+    if cl.get("nopin"):
+        return "ไม่มี Pinnacle ตอนปิด"
     if cl.get("clv") is not None:
         v = cl["clv"]
         return f'ปิดเรตเดิม · CLV {v:+.1%} ' + ("✅ ชนะราคาปิด" if v > 0 else "❌ แพ้ราคาปิด")
