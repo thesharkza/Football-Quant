@@ -114,6 +114,16 @@ def note_upd(db, mid, item, now):
     db.setdefault("afupd", {})[mid] = [u.strftime("%Y-%m-%d %H:%M"), ko.strftime("%Y-%m-%d %H:%M")]
 
 
+def note_early(db, mid, item, ko):
+    """⑬ รุ่น 2 (26 ธ.ค. 2026 เจ้าของเลือก): ราคาแรกสุดที่แอปเห็นของแต่ละเจ้า/ตลาด จากทุกคู่ในหน้าที่สแกนอยู่แล้ว
+    (ไม่จำกัด AFS_AHEAD 12 ชม. -> ราว 12–36 ชม. ก่อนเตะ · ไม่เรียก API เพิ่ม) -> db["afearly"][mid][kind][book] = [เรต, น้ำ a, น้ำ b]
+    ใช้เป็นราคาเปิดของ ⑬ เท่านั้น (⑦ ⑫ ยังใช้ afopen เดิม)"""
+    o = _opens({"afopen": db.setdefault("afearly", {})}, mid, ko)
+    item_snap(item, o)
+    for k in [k for k in o if k not in ("hdp", "ou", "_ko")]:   # เก็บเฉพาะตลาดที่ ⑬ ใช้ (ไฟล์เล็ก)
+        o.pop(k, None)
+
+
 def _ko(item):
     try:
         return datetime(1970, 1, 1) + timedelta(seconds=int(item["fixture"]["timestamp"]) + 7 * 3600)
@@ -260,6 +270,10 @@ def prune(db, now):
     for mid in [m for m, v in op.items() if v.get("_ko") and
                 (now - datetime.strptime(v["_ko"], "%Y-%m-%d %H:%M")).total_seconds() > AFS_OPEN_KEEP_H * 3600]:
         op.pop(mid, None)
+    ea = db.get("afearly") or {}
+    for mid in [m for m, v in ea.items() if v.get("_ko") and
+                (now - datetime.strptime(v["_ko"], "%Y-%m-%d %H:%M")).total_seconds() > AFS_OPEN_KEEP_H * 3600]:
+        ea.pop(mid, None)
     lf = db.get("af_last") or {}
     for mid in [m for m in lf if m not in op]:
         lf.pop(mid, None)
@@ -304,11 +318,14 @@ def scan(db, key, now, f2m):
             for it in resp.get("response") or []:
                 fid = str((it.get("fixture") or {}).get("id") or "")
                 ko = _ko(it)
-                if not ko or not (now < ko <= now + timedelta(hours=AFS_AHEAD)):
+                if not ko or ko <= now:
+                    continue
+                mid = mid_of(fid, f2m)
+                note_early(db, mid, it, ko)                 # ⑬ ราคาเปิดที่เห็นเร็วขึ้น (ทุกคู่ในหน้า)
+                if ko > now + timedelta(hours=AFS_AHEAD):
                     continue
                 if fid not in f2m:
                     unmapped += 1
-                mid = mid_of(fid, f2m)
                 s = item_snap(it, _opens(db, mid, ko))
                 if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
                     snaps[mid] = s
@@ -334,6 +351,8 @@ def fetch_fixtures(db, key, now, want):
             STATUS["err"] = f"คู่ {fid}: {err or 'ไม่มีข้อมูล'}"
             continue
         for it in resp.get("response") or []:
+            if _ko(it):
+                note_early(db, mid, it, _ko(it))
             s = item_snap(it, _opens(db, mid, _ko(it)))
             if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
                 snaps[mid] = s
@@ -389,6 +408,8 @@ def snap_for(data_dir, mid, key, now, max_age_min):
         cur = AO.load(data_dir)
         cur.setdefault("afopen", {}).update({k: v for k, v in (db.get("afopen") or {}).items() if k not in cur.get("afopen", {})})
         cur.setdefault("af_last", {}).update(db.get("af_last") or {})
+        for k_ in ("afearly", "afupd"):
+            cur.setdefault(k_, {}).update({k: v for k, v in (db.get(k_) or {}).items() if k_ == "afupd" or k not in cur.get(k_, {})})
         cur["af_calls"] = {k: max(v, (cur.get("af_calls") or {}).get(k, 0)) for k, v in (db.get("af_calls") or {}).items()}
         AO.save(data_dir, cur)
     merge_last(sn, now)

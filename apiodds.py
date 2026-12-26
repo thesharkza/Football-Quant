@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 55                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 56                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -359,6 +359,7 @@ def cycle(data_dir, key, now=None):
         for part, sub_ in (("move", "prev"), ("sharp", "prev"), ("flow", "path"), ("trend", "path"), ("fhauto", "cand"), ("fh05", "cand"), ("fh05u", "cand"), ("fh05p", "cand"), ("fh05pu", "cand")):
             (db.get(part) or {}).pop(sub_, None)
         db.pop("afopen", None)
+        db.pop("afearly", None)
         db["px_src"], db["px_at"] = PX_SRC, _fmt(now)
     af_want, af_key = {}, None
     if use_af:                                         # ราคา API-Football (afodds): สแกนทุกคู่ทุก AO_SCAN_GAP · ดึงเฉพาะคู่ช่วงใกล้เตะ/ระเบียนของเรา
@@ -473,7 +474,7 @@ def cycle(data_dir, key, now=None):
             pass
         try:                                           # ⑬ ราคาไหลต่อเนื่อง (apitrend · ไม่ใช้โควตาเพิ่ม)
             import apitrend as TR
-            TR.update(db.setdefault("trend", {}), snaps, sched, now)
+            TR.update(db.setdefault("trend", {}), snaps, sched, now, db.get("afearly") if PX_SRC == "af" else None)
         except Exception:  # noqa
             pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
@@ -515,7 +516,7 @@ def cycle(data_dir, key, now=None):
     with _LOCK:
         cur = load(data_dir)
         for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend",
-                  "af_scan_at", "afopen", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
+                  "af_scan_at", "afopen", "afearly", "afupd", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
             if k in db:
                 cur[k] = db[k]
         cur["map"].update(db["map"])
