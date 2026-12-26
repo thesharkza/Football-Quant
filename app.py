@@ -1356,9 +1356,8 @@ def api_compare_section(store_):
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
-    st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคากลางของเจ้าอื่นจนได้เปรียบ ≥ "
-                f"{SC.AS_EV:.0%} **และเรตตลาดเพิ่งเปลี่ยนเข้าข้างฝั่งนั้น** (เทียบรอบดึงราคาก่อน ≤ {SC.AS_MOVE_GAP // 60} ชม.) "
-                f"· ติดตามไม่เกิน {SC.AS_MAX} คู่/วัน · ข้อมูลช้า 2 นาที · ไม่ใช่คำสั่งแทง")
+    st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคายุติธรรมของ Pinnacle (เรตเดียวกัน ตัดค่าต๋งแล้ว) จนได้เปรียบ ≥ "
+                f"{SC.AS_EV4:.0%} · ติดตามไม่เกิน {SC.AS_MAX4} คู่/วัน · ไม่ใช่คำสั่งแทง")
     if fl:
         st.dataframe(pd.DataFrame([{
             "เตะ": f["ko"][5:], "คู่": f["name"], "ลีก": f["league"], "ตลาด": "แฮนดิแคป" if f["kind"] == "hdp" else "สูง/ต่ำ",
@@ -1366,7 +1365,8 @@ def api_compare_section(store_):
             "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
             "เรตรอบก่อน": ("—" if f.get("prev_line") is None else
                            _hdp_txt(f["prev_line"] if f["side"] == "a" else -f["prev_line"]) if f["kind"] == "hdp" else f"{f['prev_line']:g}"),
-            "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}", "เทียบกับ": f"{f['n']} เจ้า",
+            "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}",
+            "เทียบกับ": (f"Pinnacle {f['pw'][0]:.2f}/{f['pw'][1]:.2f}" if f.get("pw") else f"{f['n']} เจ้า"),
             "เจอเมื่อ": f["at"][11:]} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
@@ -1431,9 +1431,10 @@ def api_compare_section(store_):
         if r_fh["rows"]:
             st.dataframe(pd.DataFrame(r_fh["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
     with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
-        st.caption(f"กฎรุ่น {SC.AS_RV} (26 ธ.ค. 2026): ได้เปรียบตอนเจอ ≥ {SC.AS_EV:.0%} และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25 "
-                   f"เทียบรอบดึงราคาก่อน · ตัวกรองราคาค้าง/ผิด: ได้เปรียบไม่เกิน {SC.AS_EV_MAX:.0%} และค่าต๋งของเจ้านั้น ≥ {SC.AS_MARGIN_MIN:.1%} "
-                   f"· ไม้กฎรุ่น 1–2 ไม่นับแล้ว")
+        st.caption(f"กฎรุ่น {SC.AS_RV} (26 ธ.ค. 2026 · ปรับให้เข้ากับ API-Football): เจ้าใดก็ได้ยกเว้น Pinnacle ที่อยู่เรตเดียวกับ Pinnacle "
+                   f"ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle (ตัดค่าต๋งแล้ว) ≥ {SC.AS_EV4:.0%} · ไม่ต้องรอเรตขยับ · คู่ละ 1 ไม้ ไม่เกิน {SC.AS_MAX4} ไม้/วัน "
+                   f"· ตัวกรองราคาค้าง/ผิด: ได้เปรียบไม่เกิน {SC.AS_EV_MAX:.0%} และค่าต๋งของเจ้านั้น (และ Pinnacle) ≥ {SC.AS_MARGIN_MIN:.1%} "
+                   f"· CLV เทียบ Pinnacle ตอนปิด · ไม้กฎรุ่น 1–3 ไม่นับแล้ว")
         try:
             _flt = (AO.load(DATA_DIR).get("scan") or {}).get("filt") or {}
             if _flt:
@@ -1441,7 +1442,7 @@ def api_compare_section(store_):
                     f'{d[5:]} ได้เปรียบเกิน {v.get("evmax", 0)} · ค่าต๋งต่ำ {v.get("margin", 0)}' for d, v in sorted(_flt.items())))
         except Exception:  # noqa
             pass
-        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM3[:16]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
+        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM4[:16]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
                    f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
         st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
         fo, ag = r_scan["moved"]
@@ -1454,6 +1455,7 @@ def api_compare_section(store_):
                                         "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
                                                 "ไม่มีราคาปิด (ดึงห่างเตะเกิน 15 นาที)" if f["close"].get("late") else
+                                                "ไม่มีราคาปิด (ไม่มี Pinnacle ตอนปิด)" if f["close"].get("nopin") else
                                                 ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
                                         "ผลจริง": AR.cell(f, AR.line_scan)}
                                        for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)

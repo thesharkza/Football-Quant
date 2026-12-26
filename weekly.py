@@ -85,7 +85,7 @@ def _flag_sys():
     import fh05 as F5
     import fhauto as FA
     out = {
-        "scan": ("④ ราคาหลุดทั้งตลาด", "api_scan", SC.counted, AR.line_scan, lambda f: "ราคาหลุด ≥ 4% + เรตขยับทางเรา"),
+        "scan": ("④ ราคาหลุดทั้งตลาด", "api_scan", SC.counted, AR.line_scan, lambda f: "ดีกว่าราคายุติธรรม Pinnacle ≥ 2%"),
         "move": ("⑤ ตามราคาขยับแรง", "api_move", MV.counted, AR.line_move, lambda f: "ตามฝั่งที่ราคาขยับแรง"),
         "flow": ("⑦ ทฤษฎีราคาไหล", "api_flow", FL.counted, FL.line_flow, lambda f: FL.RULE_TH.get(f.get("rule"), f.get("rule"))),
         "trend": ("⑬ ราคาไหลต่อเนื่อง", "api_trend", TR.counted, TR.line_of, lambda f: TR.RULE_TH.get(f.get("rule"), f.get("rule"))),
