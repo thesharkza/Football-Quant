@@ -350,7 +350,8 @@ def _match_rows(db):
 MK_TH = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ", "ouh": "สูง/ต่ำครึ่งแรก", "ouh05": "ครึ่งแรก 0.5"}
 
 
-def match_text(m, now=None):
+def match_text(m, now=None, upd=None):
+    """upd = (เวลาอัปเดตราคา HH:MM, นาทีก่อนเตะ) จาก pxage.live_age · ⏱️ บอกว่าราคาปิดเก่าแค่ไหน"""
     rows = m["rows"]
     clash = []
     for mk in sorted({r[1] for r in rows}):
@@ -359,7 +360,11 @@ def match_text(m, now=None):
             clash.append(MK_TH.get(mk, mk))
     n_sys = len({r[0] for r in rows})
     head = ["📋 สรุปรายคู่จากระบบราคา (ได้ราคาปิดแล้ว)", LINE, f"⚽ {m.get('name')}", f"🏆 {m.get('league') or '-'}",
-            f"⏰ {_left(m.get('ko'), now)}", LINE, f"🧩 ระบบที่ให้ไม้: {n_sys} ระบบ"]
+            f"⏰ {_left(m.get('ko'), now)}"]
+    if upd:
+        head.append(f"⏱️ ราคาปิดนี้ API อัปเดตล่าสุด {upd[0]} ({upd[1]} นาทีก่อนเตะ)"
+                    + (" · ราคาเก่า ตลาดจริงอาจขยับไปแล้ว" if upd[1] > 30 else ""))
+    head += [LINE, f"🧩 ระบบที่ให้ไม้: {n_sys} ระบบ"]
     body = []
     for mk in ("hdp", "ou", "ouh", "ouh05"):
         rs = [r for r in rows if r[1] == mk]
@@ -384,7 +389,12 @@ def match_items(db, now):
             continue
         if not any(L is not None and 0 <= L <= M_CLOSE_MAX for L in (_lead(ko, a) for a in m["at"])):
             continue
-        out[f"m|{mid}"] = (ko, match_text(m, now))
+        try:
+            import pxage as PA
+            upd = PA.live_age(db, mid, now)
+        except Exception:  # noqa
+            upd = None
+        out[f"m|{mid}"] = (ko, match_text(m, now, upd))
     return out
 
 

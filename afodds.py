@@ -11,7 +11,7 @@
 · ดึงสองแบบ: สแกนทุกคู่ (odds?date= ทีละหน้า) ทุก apiodds.AO_SCAN_GAP · ดึงเฉพาะคู่ (odds?fixture=) ช่วงใกล้เตะ/ระเบียนของเรา
 """
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 AFS_AHEAD = 12                   # ชม.: สแกนเก็บราคาคู่ที่จะเตะภายในเท่านี้
 AFS_MAX_PAGES = 150              # หน้าสูงสุดต่อวันที่ต่อการสแกน
@@ -99,6 +99,19 @@ def item_snap(item, opens):
             op = opens.setdefault(kind, {}).setdefault(code, list(cur))
             snap.setdefault(kind, []).append([code] + [round(float(x), 3) for x in op] + [round(float(x), 3) for x in cur])
     return snap
+
+
+def note_upd(db, mid, item, now):
+    """⏱️ ความสดของราคา (26 ธ.ค. 2026 เจ้าของสั่ง): จำเวลาที่ API-Football อัปเดตราคาครั้งล่าสุดของคู่นี้ที่เห็นก่อนเตะ
+    db["afupd"][mid] = [เวลาอัปเดต (ไทย "YYYY-MM-DD HH:MM"), เวลาเตะ] · ดูอย่างเดียว ไม่เปลี่ยนกฎหรือการนับของระบบใด"""
+    ko = _ko(item)
+    try:
+        u = datetime.fromisoformat(str(item.get("update"))).astimezone(timezone.utc).replace(tzinfo=None) + timedelta(hours=7)
+    except (TypeError, ValueError):
+        return
+    if ko is None or now.replace(tzinfo=None) >= ko:
+        return
+    db.setdefault("afupd", {})[mid] = [u.strftime("%Y-%m-%d %H:%M"), ko.strftime("%Y-%m-%d %H:%M")]
 
 
 def _ko(item):
@@ -250,6 +263,10 @@ def prune(db, now):
     lf = db.get("af_last") or {}
     for mid in [m for m in lf if m not in op]:
         lf.pop(mid, None)
+    up = db.get("afupd") or {}                         # ⏱️ เก็บ 2 วันหลังเตะ (สำเนาที่จบแล้วอยู่ใน state["af_upd"])
+    lim = (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
+    for mid in [m for m, v in up.items() if str(v[1]) < lim]:
+        up.pop(mid, None)
 
 
 def used(db, now):
@@ -295,6 +312,7 @@ def scan(db, key, now, f2m):
                 s = item_snap(it, _opens(db, mid, ko))
                 if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
                     snaps[mid] = s
+                    note_upd(db, mid, it, now)
                     db.setdefault("af_last", {})[mid] = now.strftime("%Y-%m-%d %H:%M")
             page += 1
     STATUS.update(scan_at=now.strftime("%Y-%m-%d %H:%M"), scan_calls=calls, scan_n=len(snaps), unmapped=unmapped)
@@ -319,6 +337,7 @@ def fetch_fixtures(db, key, now, want):
             s = item_snap(it, _opens(db, mid, _ko(it)))
             if s.get("hdp") or s.get("ou") or s.get("hdph") or s.get("ouh"):
                 snaps[mid] = s
+                note_upd(db, mid, it, now)
         db.setdefault("af_last", {})[mid] = now.strftime("%Y-%m-%d %H:%M")
     STATUS.update(fix_at=now.strftime("%Y-%m-%d %H:%M"), fix_calls=calls, fix_n=len(snaps))
     return snaps, calls
