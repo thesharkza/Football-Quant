@@ -1431,9 +1431,17 @@ def api_compare_section(store_):
         if r_fh["rows"]:
             st.dataframe(pd.DataFrame(r_fh["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
     with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
-        st.caption(f"กฎรุ่น {SC.AS_RV} (20 ธ.ค. 2026): ได้เปรียบตอนเจอ ≥ {SC.AS_EV:.0%} และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25 "
-                   f"เทียบรอบดึงราคาก่อน · ไม้กฎรุ่น 1 (≥ 3% ไม่ดูเรต) ไม่นับแล้ว")
-        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM2[:10]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
+        st.caption(f"กฎรุ่น {SC.AS_RV} (26 ธ.ค. 2026): ได้เปรียบตอนเจอ ≥ {SC.AS_EV:.0%} และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25 "
+                   f"เทียบรอบดึงราคาก่อน · ตัวกรองราคาค้าง/ผิด: ได้เปรียบไม่เกิน {SC.AS_EV_MAX:.0%} และค่าต๋งของเจ้านั้น ≥ {SC.AS_MARGIN_MIN:.1%} "
+                   f"· ไม้กฎรุ่น 1–2 ไม่นับแล้ว")
+        try:
+            _flt = (AO.load(DATA_DIR).get("scan") or {}).get("filt") or {}
+            if _flt:
+                st.caption("ตัวกรองทิ้งไป (ดูประกอบ): " + " · ".join(
+                    f'{d[5:]} ได้เปรียบเกิน {v.get("evmax", 0)} · ค่าต๋งต่ำ {v.get("margin", 0)}' for d, v in sorted(_flt.items())))
+        except Exception:  # noqa
+            pass
+        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM3[:16]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
                    f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
         st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
         fo, ag = r_scan["moved"]
