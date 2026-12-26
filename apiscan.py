@@ -15,8 +15,15 @@ AS_FROM = "2026-12-19 00:00"     # ไม้กฎรุ่น 1 (ไม่น�
 AS_EV = 0.04                    # ได้เปรียบขั้นต่ำเทียบราคายุติธรรม (รุ่น 1 = 0.03)
 # กฎรุ่น 2 (20 ธ.ค. 2026 ผู้ใช้สั่ง): ได้เปรียบ ≥ +4% และเรตหลักของตลาดเปลี่ยนเข้าข้างฝั่งที่หลุด ≥ 0.25
 # เทียบรอบดึงราคาก่อนหน้า (≤ AS_MOVE_GAP นาที · ค่ากลางจาก apimove.prev) · นับใหม่จาก AS_FROM2 · เกณฑ์ผ่านเดิม
-AS_RV = 2
 AS_FROM2 = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-20 00:00"
+# กฎรุ่น 3 (26 ธ.ค. 2026 เจ้าของสั่ง "เพิ่มตัวกรองราคาค้างหรือผิด" · เขียนก่อนเริ่มนับ · นับใหม่ · เกณฑ์ผ่านเดิม): ทุกข้อของรุ่น 2 และ
+#  · ได้เปรียบตอนเจอ ≤ AS_EV_MAX 15% (เกินนี้ = ราคาผิด/สลับฝั่ง/ค้าง แทงจริงไม่ได้ เช่น ไม้ 23 ธ.ค. น้ำ 1.42 ได้เปรียบ +17.7%)
+#  · ค่าต๋งของเจ้านั้นที่เรตนี้ (1/(1+น้ำ a) + 1/(1+น้ำ b) − 1) ≥ AS_MARGIN_MIN 1.5% (ต่ำกว่านี้ = ฝั่งหนึ่งค้างขณะอีกฝั่งขยับแล้ว
+#    · ราคาจริง 26 ธ.ค. 957 แถว ต่ำสุด 1.6%) · เดิมตัดเฉพาะค่าต๋งติดลบ
+AS_RV = 3
+AS_FROM3 = "2026-12-26 10:00"   # ไม้รุ่น 3 สร้างหลัง deploy เท่านั้น (counted ดู rv ด้วย)
+AS_EV_MAX = 0.15
+AS_MARGIN_MIN = 0.015
 AS_MOVE_GAP = 180
 AS_MIN_BOOKS = 4                # เจ้าที่เรตเดียวกันอย่างน้อยเท่านี้ (ไม่นับเจ้าที่หลุด)
 AS_MAX = 8                      # ติดตามไม่เกินกี่คู่ต่อวัน (คู่ละราว 3 ครั้งตอนปิด)
@@ -67,7 +74,7 @@ def _prev_lines(prev, now):
     return out
 
 
-def find(snaps, sched, now, prev=None):
+def find(snaps, sched, now, prev=None, skips=None):
     """snaps = apiodds.parse(ทุกคู่) · sched = {matchId(str): คู่ในตารางแข่ง} · prev = apimove.prev (ค่ากลางรอบก่อน)
     -> [ราคาหลุดที่ได้เปรียบ ≥ AS_EV และเรตเปลี่ยนเข้าข้าง] เรียงจากได้เปรียบมากสุด"""
     import livescore as LS
@@ -88,8 +95,10 @@ def find(snaps, sched, now, prev=None):
                 continue
             pv, pat = pl.get((mid, kind), (None, None))
             for r in rows:
-                if abs(r[4] - L) > 1e-9 or 1 / (1 + r[5]) + 1 / (1 + r[6]) < 1.0:
-                    continue                           # คนละเรต / ค่าต๋งติดลบ (ราคาค้างหรือผิด)
+                if abs(r[4] - L) > 1e-9:
+                    continue                           # คนละเรต
+                mg = 1 / (1 + r[5]) + 1 / (1 + r[6]) - 1
+                low = mg < AS_MARGIN_MIN               # ค่าต๋งต่ำ/ติดลบ (ราคาค้างหรือผิด · รุ่น 3)
                 others = [x for x in rows if x[0] != r[0]]
                 fr = _fair(others, L)
                 if not fr or fr[3] < AS_MIN_BOOKS:
@@ -98,8 +107,13 @@ def find(snaps, sched, now, prev=None):
                 for side, w, p in (("a", r[5], pa), ("b", r[6], 1 - pa)):
                     ev = (1 + w) * p - 1
                     if ev >= AS_EV and move_for(kind, side, pv, L) == "for":
+                        why = "margin" if low else "evmax" if ev > AS_EV_MAX else None
+                        if why:                        # ตัวกรองรุ่น 3: นับว่ากรองทิ้งกี่ครั้ง (ดูประกอบ)
+                            if skips is not None:
+                                skips[why] = skips.get(why, 0) + 1
+                            continue
                         out.append({"rv": AS_RV, "prev_line": pv, "prev_at": pat, "mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
-                                    "ev": round(ev, 4), "p": round(p, 4), "n": fr[3], "at": now.strftime("%Y-%m-%d %H:%M"),
+                                    "ev": round(ev, 4), "p": round(p, 4), "n": fr[3], "mg": round(mg, 4), "at": now.strftime("%Y-%m-%d %H:%M"),
                                     "ko": ko.strftime("%Y-%m-%d %H:%M"), "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                                     "league": m.get("leagueShortName") or m.get("leagueName") or ""})
     out.sort(key=lambda x: -x["ev"])
@@ -112,7 +126,15 @@ def update(scan, snaps, sched, now, prev=None):
     day = now.strftime("%Y-%m-%d")
     per_day = scan.setdefault("day", {})
     seen = {f["mid"] for f in flags.values()}
-    for x in find(snaps, sched, now, prev):
+    sk = {}
+    found = find(snaps, sched, now, prev, sk)
+    if sk:                                             # ตัวกรองรุ่น 3 ทิ้งไปกี่ครั้งต่อวัน (ดูประกอบ · เก็บ 3 วัน)
+        fd = scan.setdefault("filt", {}).setdefault(day, {})
+        for k, v in sk.items():
+            fd[k] = fd.get(k, 0) + v
+    for d in [d for d in scan.get("filt") or {} if d < (now - timedelta(days=3)).strftime("%Y-%m-%d")]:
+        scan["filt"].pop(d, None)
+    for x in found:
         if per_day.get(day, 0) >= AS_MAX:
             break
         if x["mid"] in seen:
@@ -168,7 +190,7 @@ def close_fix(f):
 
 
 def counted(f):
-    return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM2
+    return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM3
 
 
 def stats(done):
