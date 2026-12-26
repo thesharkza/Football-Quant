@@ -22,6 +22,7 @@ AS_MIN_BOOKS = 4                # เจ้าที่เรตเดียว�
 AS_MAX = 8                      # ติดตามไม่เกินกี่คู่ต่อวัน (คู่ละราว 3 ครั้งตอนปิด)
 AS_MIN_LEAD, AS_MAX_LEAD = 20, 12 * 60   # นาทีก่อนเตะ
 AS_NEED, AS_CLV, AS_Z = 40, 0.010, 2.0
+AS_CLOSE_MAX = 15               # ราคาปิดต้องดึงไม่เกินกี่นาทีก่อนเตะ (26 ธ.ค. 2026 เจ้าของสั่ง · แก้วิธีวัด เหมือน ⑤ ⑦ ⑧ ⑬ · ไม่ใช่เปลี่ยนกฎ)
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
 
 
@@ -150,6 +151,22 @@ def watch_kos(scan, now):
     return [f["ko"] for f in (scan.get("flags") or {}).values() if f.get("ko", "") > t]
 
 
+def close_fix(f):
+    """ไม้ที่เตะแล้ว: ราคาปิดที่ดึงห่างเวลาเตะเกิน AS_CLOSE_MAX นาที -> {"late": True} (ไม่มี clv/dir · ไม่เข้าเกณฑ์) -> True ถ้าแก้"""
+    from datetime import datetime
+    cl = f.get("close") or {}
+    if not cl or cl.get("late"):
+        return False
+    try:
+        gap = (datetime.strptime(f["ko"][:16], "%Y-%m-%d %H:%M") - datetime.strptime(cl["at"][:16], "%Y-%m-%d %H:%M")).total_seconds() / 60
+    except (KeyError, TypeError, ValueError):
+        return False
+    if gap <= AS_CLOSE_MAX:
+        return False
+    f["close"] = {"at": cl.get("at"), "line": cl.get("line"), "n": cl.get("n"), "late": True}
+    return True
+
+
 def counted(f):
     return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM2
 
@@ -157,6 +174,8 @@ def counted(f):
 def stats(done):
     """done = ไม้ที่เตะแล้ว (store.state["api_scan"]) -> สรุปตามเกณฑ์ (เฉพาะกฎรุ่นปัจจุบัน)"""
     done = [f for f in done if counted(f) and f.get("close")]
+    for f in done:                                     # กันไว้อีกชั้น: ราคาปิดห่างเตะเกิน AS_CLOSE_MAX นาที ไม่นับ
+        close_fix(f)
     same = [f["close"]["clv"] for f in done if "clv" in f["close"]]
     moved = [f["close"]["dir"] for f in done if "dir" in f["close"]]
     n = len(same)

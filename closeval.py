@@ -26,7 +26,7 @@ def steps(kind, side, l0, l1):
 def value(f, line_fn):
     """ไม้หนึ่งไม้ -> (กำไรคาดหวัง, ที่มา "clv"/"step", ช่วง) หรือ None (ยังไม่มีราคาปิด/ไม่มีข้อมูล)"""
     cl = f.get("close")
-    if not isinstance(cl, dict) or cl.get("line") is None or line_fn is None:
+    if not isinstance(cl, dict) or cl.get("line") is None or cl.get("late") or line_fn is None:
         return None
     try:
         kind, l0 = line_fn(f)

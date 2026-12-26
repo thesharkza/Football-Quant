@@ -1089,11 +1089,17 @@ def apply(store, now=None):
         pass
     t = _fmt(now)
     kept = store.state.setdefault("api_scan", [])
+    import apiscan as SC
+    for x in kept:                                         # ไม้เก่าที่เก็บไว้แล้ว: แก้ราคาปิดที่ห่างเตะเกิน 15 นาที (ครั้งเดียว)
+        if SC.close_fix(x):
+            dirty = True
     have = {(x.get("mid"), x.get("kind"), x.get("side")) for x in kept}
     byk = {(x.get("mid"), x.get("kind"), x.get("side")): x for x in kept}
     for fl in ((db.get("scan") or {}).get("flags") or {}).values():
         k3 = (fl["mid"], fl["kind"], fl["side"])
         if fl.get("ko", "") <= t and fl.get("close") and k3 not in have:
+            fl = dict(fl)
+            SC.close_fix(fl)                               # ราคาปิดต้อง ≤ SC.AS_CLOSE_MAX นาทีก่อนเตะ (26 ธ.ค. 2026)
             kept.append(fl)
             dirty = True
         elif k3 in byk and fl.get("res") is not None and byk[k3].get("res") is None:

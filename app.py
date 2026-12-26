@@ -1445,6 +1445,7 @@ def api_compare_section(store_):
                                         "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
                                         "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
                                         "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
+                                                "ไม่มีราคาปิด (ดึงห่างเตะเกิน 15 นาที)" if f["close"].get("late") else
                                                 ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
                                         "ผลจริง": AR.cell(f, AR.line_scan)}
                                        for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
