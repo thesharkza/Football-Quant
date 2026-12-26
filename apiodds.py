@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 53                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 54                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -1074,6 +1074,12 @@ def apply(store, now=None):
         for su_, sd_ in F5.SIDES.items():
             if F5.keep(store.state, db.get(sd_["db"]) or {}, now, su_):
                 dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⏱️ ความสดของราคาปิด API-Football -> state (pxage)
+        import pxage as PA
+        if PA.mirror(store.state, db, now):
+            dirty = True
     except Exception:  # noqa
         pass
     try:                                                   # สำรองข้อมูลชั่วคราวขึ้นชีต (กันรีบูตแล้วหาย)
