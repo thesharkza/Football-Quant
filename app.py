@@ -1098,10 +1098,10 @@ def telegram_ui():
     stt = page_store().state
     off = TB.off_of(stt)
     st.caption("ระบบที่ส่งแจ้งเตือน (ปิด = ระงับการส่งเท่านั้น ระบบยังเก็บไม้และนับผลตามปกติ · เปิดกลับแล้วคู่ที่ยังไม่เตะจะถูกส่ง):")
-    cols_ = st.columns(len(TB.SYSTEMS))
+    cols_ = st.columns(3)                              # 3 คอลัมน์ (ระบบเยอะขึ้น · 26 ธ.ค. 2026)
     new_off = []
     for i_, (k_, lb_) in enumerate(TB.SYSTEMS.items()):
-        if not cols_[i_].toggle(lb_, value=k_ not in off, key=f"tg_on_{k_}"):
+        if not cols_[i_ % 3].toggle(lb_, value=k_ not in off, key=f"tg_on_{k_}"):
             new_off.append(k_)
     if new_off != off:
         stt["tg_off"] = new_off
