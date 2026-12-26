@@ -18,12 +18,20 @@
 - ตัดสินครั้งเดียวต่อคู่ต่อตลาด ที่รอบดึง odds/main แรกในช่วง 30–90 นาทีก่อนเตะ · แทงราคาดีที่สุดในเรตค่ากลาง
 - ราคาปิด = รอบสุดท้าย ≤ 15 นาทีก่อนเตะ (ดึงเพิ่ม 1 ครั้ง ≤ 12 นาทีก่อนเตะถ้ายังไม่มี) · CLV = (1 + น้ำที่แทง) × โอกาสยุติธรรมตอนปิด − 1
   เรตปิดเปลี่ยน = ดูทิศอย่างเดียว ไม่นับ
+
+รุ่น 2 (TR_RV 2 · 26 ธ.ค. 2026 เจ้าของเลือก "ทำต่อ ⑬ ที่มีไม้น้อย" -> "เฉพาะ ⑬" · เขียนก่อนเริ่มนับ · นับใหม่ทั้งสองตลาดตั้งแต่ TR_FROM
+2026-12-26 13:00 · ไม้รุ่น 1 ไม่นับ · เกณฑ์ผ่านเดิม):
+- ราคาเปิด = ราคาแรกสุดที่แอปเห็นของแต่ละเจ้าจาก API-Football (afodds.note_early: ทุกคู่ในหน้าสแกน odds?date= ที่ดึงอยู่แล้ว
+  ไม่จำกัด 12 ชม. -> ราว 12–36 ชม. ก่อนเตะ · ไม่เรียก API เพิ่ม) แล้วใช้ฐานนิยม/ค่ากลางน้ำแบบเดิม · ไม่มีข้อมูลนี้ = ราคาแรกที่เห็นเดิม (afopen)
+  เหตุ: API-Football ไม่มีราคาเปิดของเจ้ามือ ราคาเปิดเดิม = ราคาแรกที่เห็นภายใน 12 ชม. -> 25 ธ.ค. เรตเท่าเปิดแทบทุกคู่ ไม้ 0
+  (ยุค iSports ราคาเปิดจริง 22 ธ.ค. เรตเท่าเปิด 54% ได้ 15 ไม้) · กฎอื่นทุกข้อเหมือนเดิม · ⑦ ⑫ ยังใช้ราคาเปิดเดิม
 """
 import math
 import statistics as _st
 from datetime import datetime, timedelta
 
-TR_FROM = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-22 11:00"
+TR_RV = 2                          # รุ่น 2 = ราคาเปิดที่เห็นเร็วขึ้น (26 ธ.ค. 2026) · ไม้ที่ rv ไม่ตรงไม่นับ
+TR_FROM = "2026-12-26 13:00"   # 26 ธ.ค. 2026 รุ่น 2 นับใหม่ · ก่อนนั้น "2026-12-24 00:00" (ยุค API-Football รุ่น 1) · 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-22 11:00"
 TR_DEC = (30, 90)                  # นาทีก่อนเตะที่ตัดสิน
 TR_AHEAD = 8 * 60                  # เก็บเส้นทางเรตคู่ที่จะเตะภายในกี่นาที
 TR_PATH_MAX = 24
@@ -40,7 +48,7 @@ RULES = {"hdp": ("hdp_up", "hdp_down"), "ou": ("ou_up", "ou_down")}
 SKIP_TH = {"flat": "เรตเท่าเปิด", "bounce": "ไหลแล้วถอยกลับ", "water": "น้ำไม่ต่ำกว่าเปิด", "fewbooks": "เจ้าน้อย",
            "noprice": "ไม่มีน้ำ", "noopen": "ไม่มีราคาเปิด"}
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
-KEEP_KEYS = ("mid", "kind", "side", "rule", "steps", "line", "w", "book", "n", "open", "w_open", "w_now", "p", "at", "ko", "lead",
+KEEP_KEYS = ("rv", "osrc", "mid", "kind", "side", "rule", "steps", "line", "w", "book", "n", "open", "w_open", "w_now", "p", "at", "ko", "lead",
              "name", "league", "close", "res")
 
 
@@ -101,7 +109,15 @@ def judge(kind, op, lines, rows, c):
     return rule_of(kind, side, Lo), side, info
 
 
-def update(tr, snaps, sched, now):
+def early_open(early, mid, kind):
+    """⑬ รุ่น 2: ราคาแรกสุดที่เห็น (afodds afearly) -> [เรตเปิด, น้ำ a, น้ำ b, จำนวนเจ้า] หรือ None"""
+    import apiflow as FL
+    e = ((early or {}).get(mid) or {}).get(kind) or {}
+    rows = [[b] + list(v) + list(v) for b, v in e.items() if isinstance(v, list) and len(v) == 3]
+    return FL.opening(rows) if rows else None
+
+
+def update(tr, snaps, sched, now, early=None):
     """เรียกทุกครั้งที่ apiodds ดึง odds/main -> tr (dict ใน api_odds.json) {"path", "flags", "skips"} · ไม่ใช้โควตาเพิ่ม"""
     import apiflow as FL
     import apimove as MV
@@ -135,6 +151,9 @@ def update(tr, snaps, sched, now):
             if not (TR_DEC[0] <= lead <= TR_DEC[1]):
                 continue
             path.pop(k, None)
+            eo = early_open(early, mid, kind)              # รุ่น 2: ราคาแรกสุดที่เห็น
+            if eo:
+                pe["open"], pe["osrc"] = eo, "early"
             if not pe.get("open"):
                 skips[k] = {"why": "noopen", "at": t, "ko": _t(ko)}
                 continue
@@ -149,7 +168,7 @@ def update(tr, snaps, sched, now):
             if w is None:
                 skips[k] = {"why": "noprice", "at": t, "ko": _t(ko)}
                 continue
-            flags[k] = {"mid": mid, "kind": kind, "side": side, "rule": rule, "line": c[0], "w": w, "book": bk, "n": c[2],
+            flags[k] = {"rv": TR_RV, "osrc": pe.get("osrc", "first"), "mid": mid, "kind": kind, "side": side, "rule": rule, "line": c[0], "w": w, "book": bk, "n": c[2],
                         "open": pe["open"][:3], "p": round(c[1], 4), "at": t, "ko": _t(ko), "lead": ld,
                         "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                         "league": m.get("leagueShortName") or m.get("leagueName") or "", **info}
@@ -184,7 +203,7 @@ def update(tr, snaps, sched, now):
 
 
 def counted(f):
-    return f.get("at", "") >= TR_FROM
+    return f.get("at", "") >= TR_FROM and f.get("rv") == TR_RV
 
 
 def watch_kos(tr, now):
@@ -221,7 +240,7 @@ def keep(state, tr):
     days = {}
     for k, v in (tr.get("skips") or {}).items():
         d, kind = v.get("ko", "")[:10], k.rsplit("|", 1)[-1]
-        if d and TR_FROM[:10] <= d < today and d not in sk:
+        if d and TR_FROM[:10] <= d < today and d not in sk and v.get("at", "") >= TR_FROM:
             c = days.setdefault(d, {}).setdefault(kind, {})
             c[v.get("why", "?")] = c.get(v.get("why", "?"), 0) + 1
     for f in (tr.get("flags") or {}).values():
