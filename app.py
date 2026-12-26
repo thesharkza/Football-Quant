@@ -4192,13 +4192,20 @@ def fh05_section(store_, side="o"):
     op = F5.open_rows(f5, AO._now())
     with st.expander(f"⏱️ {sd['name']} · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
                      expanded=bool(op)):
-        ou_ = "สูง" if side == "o" else "ต่ำ"
-        st.caption(f"คุณสั่ง 25 ธ.ค. 2026 · ราคายุติธรรมจากคลังย้อนหลัง 17,688 นัด: โอกาส{'มี' if side == 'o' else 'ไม่มี'}ประตูครึ่งแรกตามเรตสูง/ต่ำเต็มเวลาตอนปิด "
-                   f"(ค่ากลาง ≥ {F5.F5_MIN_BOOKS} เจ้า) · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทง{ou_}ครึ่งแรก 0.5 ที่ราคาดีสุด "
-                   f"เมื่อดีกว่ายุติธรรม ≥ {F5.F5_EV:.0%} · สกอร์ครึ่งแรกเติมจาก API เอง · นับคู่ที่เตะตั้งแต่ {F5.F5_FROM} "
-                   f"· ตัดสินเมื่อครบ {F5.F5_NEED} ไม้: กำไร > 0 และ z ≥ {F5.F5_Z:g} (เทียบคนแทงสุ่ม)")
-        st.caption("ตารางยุติธรรม (ห้ามแก้หลังเริ่มนับ · เรตเต็มเวลา → โอกาส (ราคายุโรป)): "
-                   + " · ".join(f"{k:g} → {pv:.1%} ({1 / pv:.2f})" for k, v in sorted(F5.FAIR.items()) for pv in [v if side == "o" else 1 - v]))
+        ou_ = "สูง" if F5.is_over(side) else "ต่ำ"
+        pin_ = bool(sd.get("pin"))
+        if pin_:
+            st.caption(f"คุณสั่ง 26 ธ.ค. 2026 · ตัวนับคู่ขนานของ ⑭/⑭u · ราคายุติธรรม = ราคา Pinnacle ครึ่งแรก 0.5 ตอนปิด ตัดค่าต๋ง (ไม่ใช้ตารางจาก iSports) "
+                       f"· ไม่มีราคา Pinnacle = ข้าม · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทง{ou_}ครึ่งแรก 0.5 ที่ราคาดีสุด "
+                       f"เมื่อดีกว่ายุติธรรม ≥ {F5.F5_EV:.0%} · นับคู่ที่เตะตั้งแต่ {F5.FP_FROM} "
+                       f"· ตัดสินเมื่อครบ {F5.F5_NEED} ไม้: กำไร > 0 และ z ≥ {F5.F5_Z:g} · คอลัมน์ \"ตามตาราง ⑭\" ไว้ดูเทียบเท่านั้น")
+        else:
+            st.caption(f"คุณสั่ง 25 ธ.ค. 2026 · ราคายุติธรรมจากคลังย้อนหลัง 17,688 นัด: โอกาส{'มี' if side == 'o' else 'ไม่มี'}ประตูครึ่งแรกตามเรตสูง/ต่ำเต็มเวลาตอนปิด "
+                     f"(ค่ากลาง ≥ {F5.F5_MIN_BOOKS} เจ้า) · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทง{ou_}ครึ่งแรก 0.5 ที่ราคาดีสุด "
+                     f"เมื่อดีกว่ายุติธรรม ≥ {F5.F5_EV:.0%} · สกอร์ครึ่งแรกเติมจาก API เอง · นับคู่ที่เตะตั้งแต่ {F5.F5_FROM} "
+                     f"· ตัดสินเมื่อครบ {F5.F5_NEED} ไม้: กำไร > 0 และ z ≥ {F5.F5_Z:g} (เทียบคนแทงสุ่ม)")
+            st.caption("ตารางยุติธรรม (ห้ามแก้หลังเริ่มนับ · เรตเต็มเวลา → โอกาส (ราคายุโรป)): "
+                     + " · ".join(f"{k:g} → {pv:.1%} ({1 / pv:.2f})" for k, v in sorted(F5.FAIR.items()) for pv in [v if F5.is_over(side) else 1 - v]))
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
             st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
@@ -4206,7 +4213,8 @@ def fh05_section(store_, side="o"):
         row = lambda c: {"เตะ": c["ko"][5:], "คู่": c.get("name", ""), "ลีก": c.get("league", ""), "เรตเต็มเวลา": c.get("ftl"),
                          "ยุติธรรม": f'{1 / c["p"]:.2f}' if c.get("p") else "—",
                          "ราคาดีสุด": f'{1 + c["w"]:.2f} ({c.get("book")})' if c.get("w") is not None else "—",
-                         "ดีกว่า": f'{c["ev"]:+.1%}' if c.get("ev") is not None else "—"}
+                         "ดีกว่า": f'{c["ev"]:+.1%}' if c.get("ev") is not None else "—",
+                         **({"ตามตาราง ⑭": f'{c["evt"]:+.1%}' if c.get("evt") is not None else "—"} if pin_ else {})}
         if op:
             st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
             st.dataframe(pd.DataFrame([dict(row(c), **{"ดูเมื่อ": c["at"][11:]}) for c in op]), hide_index=True, use_container_width=True)
@@ -4219,7 +4227,7 @@ def fh05_section(store_, side="o"):
                 return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
             st.dataframe(pd.DataFrame([dict(row(f), **{"ครึ่งแรก · กำไร": _res(f)}) for f in rows[:300]]),
                          hide_index=True, use_container_width=True)
-        sk = dict(store_.state.get("fh05_skip") or {})
+        sk = dict(store_.state.get(sd["sk"]) or {})
         for d, v in (f5.get("skip") or {}).items():
             sk.setdefault(d, v)
         if sk:
@@ -4245,11 +4253,42 @@ def fh_tab(store_):
         fh_b_section(store_)
     except Exception as _e:  # noqa
         st.error(f"แสดง ⑫b ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
-    for _sd in ("o", "u"):                                 # ⑭ สูง · ⑭u ต่ำ (ไม่มีประตูครึ่งแรก)
+    import fh05 as _F5
+    for _sd in _F5.SIDES:                                  # ⑭ สูง · ⑭u ต่ำ · ⑭p ⑭up ยุติธรรมจาก Pinnacle
         try:
             fh05_section(store_, _sd)
         except Exception as _e:  # noqa
-            st.error(f"แสดง ⑭{'' if _sd == 'o' else 'u'} ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+            st.error(f"แสดง {_F5.SIDES[_sd]['name'][:3]} ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+    try:
+        af_arch_section()
+    except Exception as _e:  # noqa
+        st.error(f"แสดงคลัง API-Football ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+
+
+def af_arch_section():
+    """📦 คลังย้อนหลัง API-Football (afarch · 26 ธ.ค. 2026 เจ้าของสั่ง) · ตรวจตาราง ⑭ ด้วยข้อมูลแหล่งเดียวกับที่แทง · ดูอย่างเดียว"""
+    import afarch as ARC
+    import pandas as pd
+    sm = ARC.summary(DATA_DIR)
+    with st.expander(f"📦 คลังย้อนหลัง API-Football · {sm['ht']:,} นัดมีสกอร์ครึ่งแรก ({sm['days']} วัน)"):
+        st.caption("คุณสั่ง 26 ธ.ค. 2026 · ทุกวันเก็บราคาสุดท้ายก่อนเตะของทุกเจ้า (odds?date=) + สกอร์ครึ่งแรก/เต็มเวลา ของวันที่จบแล้ว "
+                   "(วันที่ UTC · ย้อนได้ราว 7–8 วันเท่าที่ API ยังมี) · ใช้ตรวจ/สร้างตาราง ⑭ จากแหล่งเดียวกับที่แทง · ดูอย่างเดียว ไม่เปลี่ยนเกณฑ์ระบบใด")
+        st.caption(f'ช่วง {sm["first"] or "—"} ถึง {sm["last"] or "—"} · คู่ที่มีราคา {sm["n"]:,} · จบแล้วมีสกอร์ครึ่งแรก {sm["ht"]:,} '
+                   f'· มีราคา Pinnacle ครึ่งแรก 0.5 {sm["pin"]:,}'
+                   + (f' · ล่าสุด {ARC.STATUS["at"]} UTC' if ARC.STATUS.get("at") else "")
+                   + (f' · ⚠️ {ARC.STATUS["err"]}' if ARC.STATUS.get("err") else ""))
+        cb = ARC.calib(DATA_DIR)
+        if cb:
+            st.markdown("**ตรวจตาราง ⑭: โอกาสมีประตูครึ่งแรก ตามเรตสูง/ต่ำเต็มเวลา (ค่ากลาง ≥ 4 เจ้า)**")
+            st.dataframe(pd.DataFrame([{"เรตเต็มเวลา": c["line"], "นัด": c["n"], "จริง (API-Football)": f'{c["real"]:.1%}',
+                                        "ตาราง ⑭ (iSports)": f'{c["table"]:.1%}' if c["table"] else "—",
+                                        "Pinnacle (ตัดค่าต๋ง)": f'{c["pin"]:.1%} ({c["n_pin"]})' if c["pin"] is not None else "—"}
+                                       for c in cb]), hide_index=True, use_container_width=True)
+            st.caption("นัดน้อย = ยังสรุปไม่ได้ (คลังเดิม iSports ใช้เรตที่มี ≥ 150 นัด) · ตาราง ⑭ ล็อกไว้ ไม่แก้ตามตารางนี้")
+        rs = ARC.rows(DATA_DIR)
+        if rs:
+            st.download_button("⬇️ CSV คลัง API-Football", pd.DataFrame(rs).to_csv(index=False).encode("utf-8-sig"),
+                               file_name="af_archive.csv", mime="text/csv", key="af_arch_csv")
 
 
 with tab_fh:

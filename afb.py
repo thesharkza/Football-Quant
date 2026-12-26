@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 import football_quant_v58 as q
 
 AFB_FILE = "af_fb.json"
-AFB_VER = 2                      # เธรดของไฟล์นี้ (เปลี่ยนเมื่อแก้ลูป)
+AFB_VER = 3                      # เธรดของไฟล์นี้ (เปลี่ยนเมื่อแก้ลูป)
 AFB_TICK = 30                    # วินาทีต่อรอบ
 AFB_DAY = 5000                   # ครั้ง/วัน รวมทุกงานในไฟล์นี้ (แผน 7,500/วัน · 23 ธ.ค. 2026 · เดิม 45 ตอนแผนฟรี)
 AFB_AFTER = 130                  # นาทีหลังเตะ
@@ -611,6 +611,15 @@ def _loop(data_dir, ver):
                 mod.STATUS.pop("afo_err", None)
             except (SystemExit, Exception) as e:  # noqa
                 mod.STATUS["afo_err"] = f"{type(e).__name__}: {str(e)[:120]}"
+            try:                                       # 📦 คลังย้อนหลัง API-Football (afarch · 26 ธ.ค. 2026)
+                import afarch as ARC
+                ARC.step(data_dir, key)
+            except (SystemExit, Exception) as e:  # noqa
+                try:
+                    import afarch as ARC
+                    ARC.STATUS["err"] = f"{type(e).__name__}: {str(e)[:120]}"
+                except Exception:  # noqa
+                    pass
         time.sleep(AFB_TICK)
 
 

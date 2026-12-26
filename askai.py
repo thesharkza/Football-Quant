@@ -356,6 +356,10 @@ def _sec_systems(history, state=None):
         r = F5.stats((state or {}).get("fh05") or [])
         out.append(f'⑭ สูงครึ่งแรก 0.5 (ราคาดีสุด ≥ ราคายุติธรรมจากเรตสูง/ต่ำเต็มเวลาตอนปิด +3%): {r["n"]}/{F5.F5_NEED} ไม้'
                    + (f' กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "") + f" · เกณฑ์กำไร > 0 และ z ≥ {F5.F5_Z:g}")
+        for su_ in ("po", "pu"):
+            r = F5.stats((state or {}).get(F5.SIDES[su_]["st"]) or [])
+            out.append(f'{F5.SIDES[su_]["name"]} (ยุติธรรม = ราคา Pinnacle ครึ่งแรก 0.5 ตัดค่าต๋ง · ราคาดีสุด +3%): {r["n"]}/{F5.F5_NEED} ไม้'
+                       + (f' กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "") + f" · เกณฑ์กำไร > 0 และ z ≥ {F5.F5_Z:g}")
         r = F5.stats((state or {}).get("fh05u") or [])
         out.append(f'⑭u ต่ำครึ่งแรก 0.5 = ไม่มีประตูครึ่งแรก (ราคาดีสุด ≥ ราคายุติธรรม (1 − โอกาสมีประตู) +3%): {r["n"]}/{F5.F5_NEED} ไม้'
                    + (f' กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "") + f" · เกณฑ์กำไร > 0 และ z ≥ {F5.F5_Z:g}")
