@@ -4120,7 +4120,7 @@ def fh_auto_section(store_):
     pr = lambda c: f"{ln(c[0])} · สูง {c[1]:.2f} / ต่ำ {c[2]:.2f} ({c[3]} เจ้า)" if c else "—"
     with st.expander(f"⑫ 🤖 สูงครึ่งแรกอัตโนมัติจาก API · {r_['verdict']}" + (f" · ตอนนี้เข้าเงื่อนไข {len(op)} คู่" if op else ""),
                      expanded=bool(op)):
-        st.caption(f"คุณสั่ง 21 ธ.ค. 2026 · กฎ v2 (23 ธ.ค. 2026) · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า · นับคู่ที่เตะตั้งแต่ {FA.FHA_FROM} "
+        st.caption(f"คุณสั่ง 21 ธ.ค. 2026 · กฎ v3 (27 ธ.ค. 2026: ราคาเปิด = ราคาแรกสุดที่แอปเห็นจาก API-Football ราว 12–36 ชม. ก่อนเตะ · เงื่อนไขอื่นเหมือน v2) · ทุกคู่ที่ API มีราคาสูง/ต่ำครึ่งแรก ≥ {FA.FHA_MIN_BOOKS} เจ้า · นับคู่ที่เตะตั้งแต่ {FA.FHA_FROM} "
                    f"(เกณฑ์เขียนไว้ก่อนเริ่มนับ) · เทียบราคาเปิดกับราคาปิด (รอบสุดท้าย ≤ {FA.FHA_CLOSE_MAX} นาทีก่อนเตะ · ดึงเพิ่ม 1 ครั้งถ้ายังไม่มี): "
                    "เรตครึ่งแรกต้องเท่าเดิมหรือไหลขึ้น (ไหลลง = ข้าม) · น้ำสูงตอนปิด < ตอนเปิด และน้ำต่ำตอนปิด > ตอนเปิด "
                    "· แฮนดิแคปครึ่งแรก: น้ำฝั่งต่อตอนปิด < ตอนเปิด และน้ำฝั่งรองตอนปิด > ตอนเปิด (ฝั่งต่อดูจากเรตเปิด · เปิด 0 ดูเรตปิด) "
@@ -4150,10 +4150,11 @@ def fh_auto_section(store_):
                                         "ครึ่งแรก · กำไร": _res(f), "แฮนดิแคปครึ่งแรก เปิด → ปิด": _hh_txt(f.get("hh"))}
                                        for f in rows[:300]]),
                          hide_index=True, use_container_width=True)
-        r1 = FA.stats(store_.state.get("fh_auto") or [], 1)
-        if r1["rows"]:
-            st.caption(f'กฎ v1 เดิม (ไม่นับแล้ว · ดูเทียบ · เตะ {FA.FHA_FROM_RV[1][:10]} ถึงก่อน {FA.FHA_FROM[:16]}): {r1["n"]} ไม้ · '
-                       f'ได้ {r1["w"]} เสีย {r1["l"]} · กำไร {r1["profit"]:+.2f} หน่วย' if r1["n"] else "กฎ v1 เดิม: ยังไม่มีผล")
+        for rv_, end_ in ((1, FA.FHA_FROM_RV[2]), (2, FA.FHA_FROM_RV[3])):
+            r1 = FA.stats(store_.state.get("fh_auto") or [], rv_)
+            if r1["rows"]:
+                st.caption(f'กฎ v{rv_} เดิม (ไม่นับแล้ว · ดูเทียบ · เตะ {FA.FHA_FROM_RV[rv_][:10]} ถึงก่อน {end_[:16]}): {r1["n"]} ไม้ · '
+                           f'ได้ {r1["w"]} เสีย {r1["l"]} · กำไร {r1["profit"]:+.2f} หน่วย' if r1["n"] else f"กฎ v{rv_} เดิม: ยังไม่มีผล")
         sk = dict(store_.state.get("fh_auto_skip") or {})
         for d, v in (fa.get("skip") or {}).items():
             sk.setdefault(d, v)

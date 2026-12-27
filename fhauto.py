@@ -25,12 +25,20 @@
   · เงื่อนไข (ไม่ใช้เงื่อนไขเรต/น้ำของ v2 เลย): ราคาปิดเต็มเวลา (ค่ากลางที่เรตส่วนใหญ่ ≥ FHA_MIN_BOOKS เจ้า)
     แฮนดิแคป ทีมต่อ ≥ FHB_HDP 1.5 (ฝั่งไหนก็ได้) และ สูง/ต่ำ ≥ FHB_OU 3.5 · ไม่เข้า = ข้าม (big) · ข้อมูลเต็มเวลาไม่พอ = ข้าม (bignone)
   · แทง/ราคา/ผล/เกณฑ์ผ่าน เหมือน ⑫ (สูงครึ่งแรกที่เรตปิด น้ำค่ากลาง · ครบ 150 ไม้ กำไร > 0 z ≥ 2)
-  · นับคู่ที่เตะตั้งแต่ FHB_FROM · ไม้เดียวกับ v2 ได้ (ไม้หนึ่งคู่ ติด mb = True) · ข้ามรายวันแยกใน skip_b / state["fh_auto_skip_b"]"""
+  · นับคู่ที่เตะตั้งแต่ FHB_FROM · ไม้เดียวกับ v2 ได้ (ไม้หนึ่งคู่ ติด mb = True) · ข้ามรายวันแยกใน skip_b / state["fh_auto_skip_b"]
+
+กฎ v3 (FHA_RV = 3 · 27 ธ.ค. 2026 เจ้าของเลือก "ออกกฎ ⑫ v3" · เขียนก่อนนับ · นับใหม่ตั้งแต่ FHA_FROM · ไม้ v2 ไม่นับแล้ว ดูเทียบได้):
+  · เงื่อนไขทุกข้อของ v2 เหมือนเดิม (เรตไม่ลง · น้ำสูงลด/น้ำต่ำขึ้น · แฮนดิแคปครึ่งแรกฝั่งต่อน้ำลด/ฝั่งรองขึ้น · ≥ 4 เจ้า)
+  · เปลี่ยนเฉพาะราคาเปิด: ใช้ราคาแรกสุดที่แอปเห็นจาก API-Football ของแต่ละเจ้า (afodds.note_early · ราว 12–36 ชม. ก่อนเตะ
+    จากหน้าที่สแกนอยู่แล้ว ไม่เรียก API เพิ่ม · แบบเดียวกับ ⑬ v2) ทั้งสูง/ต่ำครึ่งแรก (ouh) และแฮนดิแคปครึ่งแรก (hdph)
+    เจ้าที่ไม่มีราคาแรกสุด -> ใช้ราคาแรกที่เห็นเดิม (afopen) · ไม้เก็บ osrc = "early" ถ้าราคาเปิดสูง/ต่ำครึ่งแรกมาจากราคาแรกสุด
+  · เหตุผล: API-Football ไม่มีราคาเปิดจริง ราคาแรกที่เห็นในช่วง 12 ชม. แทบเท่าราคาปิด -> 26 ธ.ค. ข้าม "น้ำไม่เข้า" 118 จาก 245 คู่
+  · ⑫b ไม่เปลี่ยน (ยังใช้ราคาเดิมทุกอย่าง)"""
 from datetime import datetime, timedelta
 
-FHA_RV = 2
-FHA_FROM = "2026-12-24 00:00"   # 23 ธ.ค. 2026 ย้ายราคาไป API-Football -> นับใหม่ (เกณฑ์เดิม) · เดิม "2026-12-23 15:00"
-FHA_FROM_RV = {1: "2026-12-22 00:00", 2: FHA_FROM}   # v1 = กฎเดิม 22–23 ธ.ค. 2026 (ไม่นับแล้ว ดูเทียบ)
+FHA_RV = 3
+FHA_FROM = "2026-12-28 00:00"   # v3 (27 ธ.ค. 2026 เจ้าของเลือก) นับใหม่ · v2 เดิม "2026-12-24 00:00"
+FHA_FROM_RV = {1: "2026-12-22 00:00", 2: "2026-12-24 00:00", 3: FHA_FROM}   # v1/v2 = กฎเดิม (ไม่นับแล้ว ดูเทียบ)
 FHA_MIN_BOOKS = 4
 FHA_WATCH = 180              # นาทีก่อนเตะ: เริ่มติดตามคู่ (เก็บรอบล่าสุดไว้ตัดสินตอนเตะ)
 FHA_CLOSE_MAX = 15           # นาที: รอบสุดท้ายก่อนเตะต้องใกล้เตะพอถึงเป็นราคาปิด
@@ -99,8 +107,24 @@ def big_ok(hf, fo):
     return abs(h[0]) >= FHB_HDP - 1e-9 and o[0] >= FHB_OU - 1e-9
 
 
-def update(fa, snaps, sched, now):
-    """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fa (dict ใน api_odds.json) {"cand", "flags", "skip"}"""
+def early_rows(rows, early_k):
+    """v3: แทนราคาเปิดของแต่ละเจ้าด้วยราคาแรกสุด early_k {เจ้า: [เรต, น้ำ a, น้ำ b]} -> (แถวใหม่, ใช้ราคาแรกสุดไหม)"""
+    if not early_k:
+        return rows, False
+    out, used = [], False
+    for r in rows or []:
+        e = early_k.get(str(r[0]))
+        if e and len(e) >= 3:
+            out.append([r[0], float(e[0]), float(e[1]), float(e[2])] + list(r[4:7]))
+            used = True
+        else:
+            out.append(r)
+    return out, used
+
+
+def update(fa, snaps, sched, now, early=None):
+    """เรียกทุกครั้งที่ apiodds ดึง odds/main -> fa (dict ใน api_odds.json) {"cand", "flags", "skip"}
+    early = db["afearly"] (v3 ราคาเปิด = ราคาแรกสุด · ⑫b ยังใช้แถวเดิม)"""
     import livescore as LS
     cand = fa.setdefault("cand", {})
     t = _t(now)
@@ -115,9 +139,12 @@ def update(fa, snaps, sched, now):
         rows = s.get("ouh") or []
         if not rows:
             continue
-        ok, why, op, cl, best = judge(rows)
-        hh, hf, fo = _hcp(s.get("hdph")), _hcp(s.get("hdp")), _hcp(s.get("ou"))
-        if why == "few":                                # ⑫b ใช้จักรวาลเดียวกัน (ราคาสูง/ต่ำครึ่งแรกเจ้าพอ)
+        ea = (early or {}).get(mid) or {}
+        rows3, osrc = early_rows(rows, ea.get("ouh"))
+        ok, why, op, cl, best = judge(rows3)            # ⑫ v3: ราคาเปิด = ราคาแรกสุด
+        why_b = judge(rows)[1] if osrc else why         # ⑫b: แถวเดิม (ไม่เปลี่ยน)
+        hh, hf, fo = _hcp(early_rows(s.get("hdph"), ea.get("hdph"))[0]), _hcp(s.get("hdp")), _hcp(s.get("ou"))
+        if why_b == "few":                              # ⑫b ใช้จักรวาลเดียวกัน (ราคาสูง/ต่ำครึ่งแรกเจ้าพอ)
             okb, whyb = False, "few"
         else:
             b = big_ok(hf, fo)
@@ -126,7 +153,9 @@ def update(fa, snaps, sched, now):
             h = hcp_ok(hh)
             if h is not True:
                 ok, why = False, ("hcpnone" if h is None else "hcp")
+        ob = judge(rows)[2] if osrc else None           # ⑫b แสดงราคาเปิดเดิม · ⑫ ใช้ราคาแรกสุด
         cand[mid] = {"mid": mid, "ko": _t(ko), "at": t, "ok": ok, "why": why, "open": op, "close": cl, "best": best,
+                     "osrc": "early" if osrc else "first", "open_b": ob,
                      "hh": hh, "hf": hf, "fo": fo, "okb": okb, "whyb": whyb,
                      "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
                      "league": m.get("leagueShortName") or m.get("leagueName") or ""}
@@ -158,8 +187,11 @@ def finalize(fa, now):
             flags[mid] = {"mid": mid, "ko": c["ko"], "at": c["at"], "name": c["name"], "league": c["league"],
                           "open": op, "line": cl[0], "w": cl[1], "wu": cl[2], "n": cl[3], "best": c.get("best"),
                           "kind": "ou", "side": "a", "half": True, "hh": c.get("hh"), "hf": c.get("hf"), "fo": c.get("fo")}
+            if not ok_a and c.get("open_b"):            # ⑫b อย่างเดียว -> ราคาเปิดเดิม
+                flags[mid]["open"] = c["open_b"]
             if ok_a:
                 flags[mid]["rv"] = FHA_RV
+                flags[mid]["osrc"] = c.get("osrc")
             if ok_b:
                 flags[mid]["mb"] = True
     lim = _t(now - timedelta(days=2))
@@ -172,7 +204,7 @@ def finalize(fa, now):
 
 
 def counted(f, rv=None):
-    """rv = 1/2 (กฎ v1/v2) · "b" = ⑫b ต่อ ≥ 1.5 + สูง ≥ 3.5"""
+    """rv = 1/2/3 (กฎ v1/v2/v3) · "b" = ⑫b ต่อ ≥ 1.5 + สูง ≥ 3.5"""
     rv = rv or FHA_RV
     if rv == "b":
         return bool(f.get("mb")) and f.get("ko", "") >= FHB_FROM
@@ -194,7 +226,7 @@ def watch_kos(fa, now):
     return sorted(out)
 
 
-KEEP_KEYS = ("rv", "mb", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft", "hh", "hf", "fo")
+KEEP_KEYS = ("rv", "osrc", "mb", "mid", "ko", "at", "name", "league", "open", "line", "w", "wu", "n", "best", "half", "res", "ft", "hh", "hf", "fo")
 
 
 def keep(state, fa, now=None):

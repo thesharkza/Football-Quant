@@ -117,10 +117,10 @@ def note_upd(db, mid, item, now):
 def note_early(db, mid, item, ko):
     """⑬ รุ่น 2 (26 ธ.ค. 2026 เจ้าของเลือก): ราคาแรกสุดที่แอปเห็นของแต่ละเจ้า/ตลาด จากทุกคู่ในหน้าที่สแกนอยู่แล้ว
     (ไม่จำกัด AFS_AHEAD 12 ชม. -> ราว 12–36 ชม. ก่อนเตะ · ไม่เรียก API เพิ่ม) -> db["afearly"][mid][kind][book] = [เรต, น้ำ a, น้ำ b]
-    ใช้เป็นราคาเปิดของ ⑬ เท่านั้น (⑦ ⑫ ยังใช้ afopen เดิม)"""
+    ใช้เป็นราคาเปิดของ ⑬ (hdp/ou) และ ⑫ v3 (ouh/hdph · 27 ธ.ค. 2026) · ⑦ ยังใช้ afopen เดิม"""
     o = _opens({"afopen": db.setdefault("afearly", {})}, mid, ko)
     item_snap(item, o)
-    for k in [k for k in o if k not in ("hdp", "ou", "_ko")]:   # เก็บเฉพาะตลาดที่ ⑬ ใช้ (ไฟล์เล็ก)
+    for k in [k for k in o if k not in ("hdp", "ou", "ouh", "hdph", "_ko")]:   # เก็บเฉพาะตลาดที่ ⑬ ⑫ ใช้ (ไฟล์เล็ก)
         o.pop(k, None)
 
 
