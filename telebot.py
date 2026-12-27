@@ -351,7 +351,8 @@ MK_TH = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ", "ouh": 
 
 
 def _sys_key(name):
-    return str(name).split(" ")[0]                    # "⑧ เจ้าคมนำตลาด · Sbobet" -> "⑧" (ทุกเจ้านับ 1 ระบบ)
+    k = str(name).split(" ")[0]                       # "⑧ เจ้าคมนำตลาด · Sbobet" -> "⑧" (ทุกเจ้านับ 1 ระบบ)
+    return "⑭" if k.startswith("⑭") else k           # 27 ธ.ค. 2026 เจ้าของสั่ง: ⑭ ⑭u ⑭p ⑭up นับเป็นระบบเดียว
 
 
 def agree_of(m):
