@@ -1106,6 +1106,11 @@ def telegram_ui():
     if new_off != off:
         stt["tg_off2"] = new_off
         page_store().save()
+    bad_ = TB.bad_of(stt)                              # 27 ธ.ค. 2026: ระบบ/ตลาดที่แพ้ราคาปิดชัด ไม่นับใน 🔥
+    mk_ = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ"}
+    st.caption(f"🔥 หลายระบบตรงกัน: ไม่นับระบบ/ตลาดที่แพ้ราคาปิดชัด (ไม้ตั้งแต่ {TB.BAD_FROM[:10]} มี CLV ≥ {TB.BAD_MIN_N} ไม้ และ z ≤ {TB.BAD_Z:g} · "
+               "ดีขึ้นแล้วกลับมาเอง · ไม่กระทบการนับ) · ตอนนี้ไม่นับ: "
+               + (" · ".join(f"{k} {mk_.get(m, m)} (CLV {v[1]:+.1%}, {v[0]} ไม้, z {v[2]:.1f})" for (k, m), v in sorted(bad_.items())) or "ไม่มี"))
     a_, b_ = st.columns(2)
     if a_.button("🔍 หา chat id", key="tg_find", use_container_width=True, help="อ่านข้อความล่าสุดที่ส่งหาบอท (getUpdates)"):
         try:
