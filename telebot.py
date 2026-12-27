@@ -355,9 +355,69 @@ def _sys_key(name):
     return "⑭" if k.startswith("⑭") else k           # 27 ธ.ค. 2026 เจ้าของสั่ง: ⑭ ⑭u ⑭p ⑭up นับเป็นระบบเดียว
 
 
-def agree_of(m):
-    """คู่ที่น่าสนใจ: ไม่มีระบบสวนกันในตลาดใดเลย และมีตลาดที่ ≥ M_MIN_SYS ระบบให้ไม้ฝั่งเดียวกัน -> [(ตลาด, ฝั่ง, [ระบบ])] หรือ []"""
-    rows = m.get("rows") or []
+# 27 ธ.ค. 2026 เจ้าของเลือก "ตัดอัตโนมัติตาม CLV": ระบบ/ตลาดเต็มเวลาที่แพ้ราคาปิดชัด ไม่นับในการเช็ค "หลายระบบตรงกัน"
+# (ไม้ที่นับแล้วตั้งแต่ BAD_FROM ที่มี CLV ≥ BAD_MIN_N และ z ≤ BAD_Z · ⑧ ทุกเจ้ารวมกัน) · ดีขึ้นเมื่อไหร่ก็กลับมาเอง
+# · แสดงผลอย่างเดียว ไม่เปลี่ยนการนับหรือเกณฑ์ของระบบใด · ระบบครึ่งแรก (ไม่มี CLV) ไม่ถูกตัด
+BAD_FROM, BAD_MIN_N, BAD_Z = "2026-12-24 00:00", 20, -2.0
+BAD = {}                                              # {(ระบบ, ตลาด): (n, mean, z)} ที่ถูกตัด (ตั้งใน step)
+_BAD_AT = [None]
+
+
+def bad_of(state):
+    """state -> {(ระบบ, ตลาด): (n, CLV เฉลี่ย, z)} ของระบบ/ตลาดที่แพ้ราคาปิดชัด"""
+    import math
+    import statistics as st_
+    import apiflow as FL
+    import apimove as MV
+    import apiscan as SC
+    import apisharp as SH
+    import apitrend as TR
+    out = {}
+    for key, sk, cnt in (("④", "api_scan", SC.counted), ("⑤", "api_move", MV.counted), ("⑦", "api_flow", FL.counted),
+                         ("⑧", "api_sharp", SH.counted), ("⑬", "api_trend", TR.counted)):
+        by = {}
+        for f in (state or {}).get(sk) or []:
+            try:
+                if str(f.get("ko") or "") < BAD_FROM or not cnt(f):
+                    continue
+                c = (f.get("close") or {}).get("clv")
+                if c is not None:
+                    by.setdefault(f.get("kind"), []).append(float(c))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        for mk, xs in by.items():
+            if len(xs) < BAD_MIN_N:
+                continue
+            sd = st_.stdev(xs)
+            z = st_.mean(xs) / (sd / math.sqrt(len(xs))) if sd > 0 else 0.0
+            if z <= BAD_Z:
+                out[(key, mk)] = (len(xs), st_.mean(xs), z)
+    return out
+
+
+def _bad_load(data_dir):
+    """อ่าน state.json (เฉพาะเมื่อไฟล์เปลี่ยน) -> BAD"""
+    global BAD
+    p = os.path.join(data_dir, "state.json")
+    try:
+        mt = os.path.getmtime(p)
+        if _BAD_AT[0] == mt:
+            return
+        with open(p, "r", encoding="utf-8") as fh:
+            BAD = bad_of(json.load(fh))
+        _BAD_AT[0] = mt
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _is_bad(r, bad=None):
+    return (_sys_key(r[0]), r[1]) in (BAD if bad is None else bad)
+
+
+def agree_of(m, bad=None):
+    """คู่ที่น่าสนใจ: ไม่มีระบบสวนกันในตลาดใดเลย และมีตลาดที่ ≥ M_MIN_SYS ระบบให้ไม้ฝั่งเดียวกัน -> [(ตลาด, ฝั่ง, [ระบบ])] หรือ []
+    · ไม่นับระบบ/ตลาดที่แพ้ราคาปิดชัด (BAD)"""
+    rows = [r for r in (m.get("rows") or []) if not _is_bad(r, bad)]
     by = {}
     for r in rows:
         by.setdefault(r[1], {}).setdefault(r[2], set()).add(_sys_key(r[0]))
@@ -375,8 +435,9 @@ def match_text(m, now=None, upd=None):
     """upd = (เวลาอัปเดตราคา HH:MM, นาทีก่อนเตะ) จาก pxage.live_age · ⏱️ บอกว่าราคาปิดเก่าแค่ไหน"""
     rows = m["rows"]
     clash = []
-    for mk in sorted({r[1] for r in rows}):
-        sides = {r[2] for r in rows if r[1] == mk}
+    good = [r for r in rows if not _is_bad(r)]
+    for mk in sorted({r[1] for r in good}):
+        sides = {r[2] for r in good if r[1] == mk}
         if len(sides) > 1:
             clash.append(MK_TH.get(mk, mk))
     n_sys = len({r[0] for r in rows})
@@ -397,7 +458,8 @@ def match_text(m, now=None, upd=None):
             continue
         body.append(f"▪️ {MK_TH[mk]}")
         for r in rs:
-            body.append(f"• {r[0]}: {r[3]}")
+            b = BAD.get((_sys_key(r[0]), r[1]))
+            body.append(f"• {r[0]}: {r[3]}" + (f" ⛔ ไม่นับ (แพ้ราคาปิด CLV {b[1]:+.1%} · {b[0]} ไม้)" if b else ""))
             if r[4]:
                 body.append(f"   ↳ {r[4]}")
     tail = [LINE, ("⚠️ ระบบสวนกันเองใน: " + ", ".join(clash)) if clash else "✅ ไม่มีระบบที่ให้ไม้สวนกัน", TAIL]
@@ -478,6 +540,7 @@ def step(data_dir, now=None):
                 sent.setdefault(k, v)
             tg["init"] = True
         off = set(_state_off(data_dir))
+        _bad_load(data_dir)
         new = [(k, v) for k, v in items(db, now).items() if k not in sent and k.split("|", 1)[0] not in off]
     new.sort(key=lambda x: x[1][0])
     done = {}
