@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 56                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 57                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -463,7 +463,7 @@ def cycle(data_dir, key, now=None):
             pass
         try:                                           # ⑫ สูงครึ่งแรกอัตโนมัติ (fhauto · ไม่ใช้โควตาเพิ่ม)
             import fhauto as FA
-            FA.update(db.setdefault("fhauto", {}), snaps, sched, now)
+            FA.update(db.setdefault("fhauto", {}), snaps, sched, now, db.get("afearly") if PX_SRC == "af" else None)
         except Exception:  # noqa
             pass
         try:                                           # ⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (fh05 · ไม่ใช้โควตาเพิ่ม)
