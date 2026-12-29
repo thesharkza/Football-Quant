@@ -26,7 +26,7 @@ import math
 import statistics as _st
 from datetime import datetime, timedelta
 
-PB_FROM = "2026-12-30 00:00"
+PB_FROM = "2026-12-29 10:00"                  # เจ้าของเลื่อนจาก 30 ธ.ค. 00:00 (29 ธ.ค. 2026 · ก่อนมีไม้ใด)
 PB_BOOKS = {"47": "Pinnacle", "8": "Bet365", "31": "Sbobet", "af11": "1xBet"}
 PB_SYS = {"mv": "⑤ ราคาขยับแรง", "fl": "⑦ ราคาไหล", "tr": "⑬ ราคาไหลต่อเนื่อง", "sh": "⑧ เจ้านำตลาด"}
 PB_PIN = "47"
