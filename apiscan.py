@@ -301,4 +301,36 @@ def stats(done):
             "verdict": verdict, "rows": done}
 
 
+PIN_MOVE_P = 0.001                # 29 ธ.ค. 2026: โอกาสยุติธรรม Pinnacle ตอนปิดต่างจากตอนเจอ ≥ 0.1 จุด = "Pinnacle ขยับ" (ดูประกอบเท่านั้น)
+
+
+def pin_split(rows):
+    """ไม้ ④ v4 ที่เตะแล้ว (stats()["rows"]) -> แยกตามว่า Pinnacle ขยับก่อนปิดไหม (เจ้าของขอ 29 ธ.ค. 2026 · ดูประกอบ ไม่ใช่เกณฑ์)
+    API-Football อัปเดตราคาราว 2 ชม./ครั้ง ไม้ที่ Pinnacle ไม่ขยับเลย CLV = ได้เปรียบตอนเจอพอดี จึงไม่ได้บอกว่าตลาดเห็นด้วย
+    -> [(ชื่อกลุ่ม, [flags], [clv])] : ขยับ (เรตเดิม) / ค้าง (เรตเดิม) / เรตเปลี่ยน"""
+    mv, stl, ln = [], [], []
+    for f in rows:
+        if (f.get("rv") or 0) < 4:
+            continue
+        cl = f.get("close") or {}
+        if "dir" in cl:
+            ln.append(f)
+        elif "clv" in cl and cl.get("p") is not None and f.get("ev") is not None and f.get("w") is not None:
+            p0 = (1 + f["ev"]) / (1 + f["w"])
+            (mv if abs(cl["p"] - p0) >= PIN_MOVE_P else stl).append(f)
+    return [("Pinnacle ขยับ (เรตเดิม)", mv, [f["close"]["clv"] for f in mv]),
+            ("Pinnacle ค้าง (เรตเดิม · CLV = ได้เปรียบตอนเจอ)", stl, [f["close"]["clv"] for f in stl]),
+            ("เรต Pinnacle เปลี่ยน (ดูทิศอย่างเดียว)", ln, [])]
+
+
+def mzn(v):
+    """[clv] -> (n, mean, z)"""
+    n = len(v)
+    if not n:
+        return 0, None, None
+    m = sum(v) / n
+    sd = _st.pstdev(v) if n > 1 else None
+    return n, m, (m / (sd / math.sqrt(n)) if sd else None)
+
+
 _LOADED_AT = __import__("time").time()  # app.py ใช้ตรวจว่าไฟล์บนเซิร์ฟเวอร์ใหม่กว่า (ต้องโหลดใหม่)

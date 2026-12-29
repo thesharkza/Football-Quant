@@ -142,6 +142,12 @@ def table(history, state):
     try:
         import apiscan as SC
         r = SC.stats(state.get("api_scan") or [])
+        try:                                           # 29 ธ.ค. 2026: ดูประกอบ แยกไม้ที่ Pinnacle ขยับจริง
+            _n, _m, _z = SC.mzn(SC.pin_split(r["rows"])[0][2])
+            if _n:
+                r = dict(r, ref=f"Pinnacle ขยับจริง {_n} ไม้ · CLV {_m:+.2%}" + (f" · z {_z:+.1f}" if _z is not None else ""))
+        except Exception:  # noqa
+            pass
         api.append(("④ ราคาหลุดทั้งตลาด (API)", SC.AS_NEED, r))
     except Exception:  # noqa
         pass
@@ -223,7 +229,7 @@ def table(history, state):
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
         rows.append({"name": nm, "kind": "ราคาจาก API", "crit": f"≥{need} ไม้ · CLV ≥ +1.0% · z ≥ 2", "n": r.get("n") or 0, "need": need,
-                     "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": ""})
+                     "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": r.get("ref") or ""})
     order = {"pass": 0, "wait": 1, "fail": 2}
     rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
     return rows
