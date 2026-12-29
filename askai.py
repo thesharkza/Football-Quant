@@ -339,6 +339,11 @@ def _sec_systems(history, state=None):
             for k, nm in (("hdp", "แฮนดิแคป"), ("ou", "สูง/ต่ำ"))) + " · เกณฑ์ CLV ≥ +1% และ z ≥ 2 ต่อตลาด")
     except Exception:  # noqa
         pass
+    try:                                                   # ⑮ ราคาไหลรายเจ้า (29 ธ.ค. 2026)
+        import perbook as PB
+        out.extend(PB.lines(state))
+    except Exception:  # noqa
+        pass
     try:                                                   # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
         import shadow as SV
         out.extend(SV.lines(state))
