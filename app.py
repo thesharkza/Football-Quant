@@ -1481,6 +1481,7 @@ def api_compare_section(store_):
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
     api_trend_section(r_tr, store_.state)
+    perbook_section(store_.state)
     api_sharp_section(r_sh)
     api_value_section(r_vl)
     api_value_section(r_v3, "Bet365", "⑨b")
@@ -1985,6 +1986,39 @@ def trend_now(key):
         "ไหล (ช่วง)": f.get("steps"), "น้ำเปิด → ตอนนี้": f'{(f.get("w_open") or 0):.2f} → {(f.get("w_now") or 0):.2f}',
         "กฎ": TR.RULE_TH.get(f.get("rule"), f.get("rule")), "นับ": "✅" if TR.counted(f) else "—"} for f in fs]),
         hide_index=True, use_container_width=True)
+
+
+def perbook_section(state):
+    """⑮ ราคาไหลรายเจ้า: ⑤ ⑦ ⑬ ⑧ × Pinnacle/Bet365/Sbobet/1xBet วัดด้วยราคาปิด Pinnacle (perbook · 29 ธ.ค. 2026 เจ้าของขอ)"""
+    import perbook as PB
+    import apiresult as AR
+    import pandas as pd
+    xs = PB.stats(state)
+    nn = sum(len(x["rows"]) for x in xs)
+    with st.expander(f"⑮ ราคาไหลรายเจ้า · ⑤ ⑦ ⑬ ⑧ × 4 เจ้า · {nn} ไม้"):
+        st.caption(f"เจ้าของขอ 29 ธ.ค. 2026 (ก่อนยกเลิกระบบที่ไม่ผ่าน ลองกับราคาเจ้าอื่น) · ตัวนับคู่ขนาน 16 ตัว นับตั้งแต่ {PB.PB_FROM} · "
+                   "⑤ ⑦ ⑬ ใช้กฎเดิมทุกข้อแต่ดูราคาไหลของเจ้านั้นเจ้าเดียว แล้วแทงที่เรต/น้ำของเจ้านั้น · ⑧ ใช้เจ้านั้นเป็นเจ้านำ "
+                   "(แทงราคาดีสุดในเรตค่ากลางเหมือนเดิม) · ราคาปิด ≤ 15 นาทีก่อนเตะ · CLV = (1 + น้ำที่แทง) × โอกาสยุติธรรม Pinnacle ตอนปิด − 1 "
+                   f"(เรต Pinnacle เดิมเท่านั้น) · ผ่าน = {PB.PB_NEED} ไม้แรกที่ราคาปิดเรตเดิม CLV ≥ {PB.PB_CLV:+.1%} และ z ≥ {PB.PB_Z:g} · "
+                   "ระบบแม่ ⑤ ⑦ ⑬ ⑧ วัดด้วยค่ากลางทุกเจ้า จึงเทียบตัวเลขกันตรง ๆ ไม่ได้ · มี 16 ตัวนับ ผ่านโดยบังเอิญได้ง่ายกว่าตัวเดียว")
+        tb = []
+        for x in xs:
+            hd, ou = x["mk"]["hdp"], x["mk"]["ou"]
+            tb.append({"ระบบ × เจ้า": x["name"][2:], "ผล": x["verdict"],
+                       "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}', "z": "—" if x["z"] is None else f'{x["z"]:+.1f}',
+                       "แฮนดิแคป": f"{hd[0]} · {hd[1]:+.1%}" if hd[0] else "—", "สูง/ต่ำ": f"{ou[0]} · {ou[1]:+.1%}" if ou[0] else "—",
+                       "เรตปิดเปลี่ยน ตาม/สวน": f'{x["dir"][0]}/{x["dir"][1]}',
+                       "ผลจริง": AR.text(AR.summary(x["rows"], PB.line_of)) if x["rows"] else ""})
+        st.dataframe(pd.DataFrame(tb), hide_index=True, use_container_width=True)
+        rows = sorted([r for x in xs for r in x["rows"]], key=lambda r: r.get("ko") or "", reverse=True)[:150]
+        if rows:
+            st.dataframe(pd.DataFrame([{"เตะ": (r.get("ko") or "")[5:], "คู่": r.get("name"), "ระบบ": PB.PB_SYS[r["s"]].split(" ")[0],
+                                        "เจ้า": PB.PB_BOOKS.get(r["b"], r["b"]), "ฝั่ง": PB.SIDE_TH.get((r["kind"], r["side"]), ""),
+                                        "เรต": r.get("line"), "น้ำ": r.get("w"),
+                                        "CLV (Pinnacle)": "—" if r.get("clv") is None else f'{r["clv"]:+.1%}',
+                                        "ทิศ": {"for": "ตาม", "against": "สวน"}.get(r.get("dir"), ""),
+                                        "ผล": "-".join(map(str, r["res"])) if isinstance(r.get("res"), list) else (r.get("res") or "")}
+                                       for r in rows]), hide_index=True, use_container_width=True)
 
 
 def api_trend_section(r_tr, state):

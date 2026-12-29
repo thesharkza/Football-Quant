@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 57                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 58                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -477,6 +477,11 @@ def cycle(data_dir, key, now=None):
             TR.update(db.setdefault("trend", {}), snaps, sched, now, db.get("afearly") if PX_SRC == "af" else None)
         except Exception:  # noqa
             pass
+        try:                                           # ⑮ ราคาไหลรายเจ้า (perbook · 29 ธ.ค. 2026 · ไม่ใช้โควตาเพิ่ม)
+            import perbook as PB
+            PB.update(db.setdefault("pb", {}), snaps, sched, now, db.get("afearly") if PX_SRC == "af" else None)
+        except Exception:  # noqa
+            pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
         import apiresult as AR
         if not scan_over():
@@ -490,7 +495,8 @@ def cycle(data_dir, key, now=None):
                     + list(((db.get("fh05u") or {}).get("flags") or {}).values())
                     + list(((db.get("fh05p") or {}).get("flags") or {}).values())
                     + list(((db.get("fh05pu") or {}).get("flags") or {}).values())
-                    + list(((db.get("trend") or {}).get("flags") or {}).values()), key, now,
+                    + list(((db.get("trend") or {}).get("flags") or {}).values())
+                    + list(((db.get("pb") or {}).get("flags") or {}).values()), key, now,
                     rows=AFO.rows_all(db, tm) if use_af else None)
     except Exception:  # noqa
         pass
@@ -515,7 +521,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend",
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend", "pb",
                   "af_scan_at", "afopen", "afearly", "afupd", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
             if k in db:
                 cur[k] = db[k]
@@ -729,7 +735,16 @@ def open_snapshot(db, now):
             "fh05_cand": {k: c for k, c in ((db.get("fh05") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t},
             "fh05u_cand": {k: c for k, c in ((db.get("fh05u") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t},
             "fh05p_cand": {k: c for k, c in ((db.get("fh05p") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t},
-            "fh05pu_cand": {k: c for k, c in ((db.get("fh05pu") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t}}
+            "fh05pu_cand": {k: c for k, c in ((db.get("fh05pu") or {}).get("cand") or {}).items() if c.get("ok") and c.get("ko", "") > t},
+            "pb": _pb_open(db, now)}
+
+
+def _pb_open(db, now):
+    try:
+        import perbook as PB
+        return PB.open_part(db.get("pb") or {}, now)
+    except Exception:  # noqa
+        return {}
 
 
 def restore_open(state, db, now):
@@ -777,6 +792,11 @@ def restore_open(state, db, now):
         if k not in cand and c.get("ko", "") > t:
             cand[k] = dict(c)
             n += 1
+    try:                                                           # ⑮ ราคาไหลรายเจ้า
+        import perbook as PB
+        n += PB.restore(state, db, now, giveup)
+    except Exception:  # noqa
+        pass
     for part in ("fh05", "fh05u", "fh05p", "fh05pu"):              # ⑭ ⑭u ⑭p ⑭up ครึ่งแรก 0.5
         cand5 = db.setdefault(part, {}).setdefault("cand", {})
         for k, c in (op.get(f"{part}_cand") or {}).items():
@@ -1085,6 +1105,12 @@ def apply(store, now=None):
         pass
     try:                                                   # สำรองข้อมูลชั่วคราวขึ้นชีต (กันรีบูตแล้วหาย)
         if keep_cache(store.state, db, now):
+            dirty = True
+    except Exception:  # noqa
+        pass
+    try:                                                   # ⑮ ราคาไหลรายเจ้าที่เตะแล้ว -> state (perbook)
+        import perbook as PB
+        if PB.keep(store.state, db.get("pb") or {}):
             dirty = True
     except Exception:  # noqa
         pass

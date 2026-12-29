@@ -230,6 +230,11 @@ def table(history, state):
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
         rows.append({"name": nm, "kind": "ราคาจาก API", "crit": f"≥{need} ไม้ · CLV ≥ +1.0% · z ≥ 2", "n": r.get("n") or 0, "need": need,
                      "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": r.get("ref") or ""})
+    try:                                               # ⑮ ราคาไหลรายเจ้า (perbook · 29 ธ.ค. 2026)
+        import perbook as PB
+        rows += PB.gate_rows(state)
+    except Exception:  # noqa
+        pass
     order = {"pass": 0, "wait": 1, "fail": 2}
     rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
     return rows
