@@ -1454,6 +1454,20 @@ def api_compare_section(store_):
         if fo or ag:
             st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
         st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(r_scan["rows"], AR.line_scan)))
+        _sp = SC.pin_split(r_scan["rows"])
+        if any(g[1] for g in _sp):
+            _rw = []
+            for _nm, _fl, _cv in _sp:
+                _n, _m, _z = SC.mzn(_cv)
+                _rw.append({"กลุ่ม": _nm, "ไม้": len(_fl), "CLV เฉลี่ย": "—" if _m is None else f"{_m:+.2%}",
+                            "z": "—" if _z is None else f"{_z:+.1f}",
+                            "ทิศเรต (ตาม/สวน)": (f'{sum(f["close"]["dir"] == "for" for f in _fl)}/{sum(f["close"]["dir"] == "against" for f in _fl)}'
+                                               if _fl and not _cv else ""),
+                            "ผลจริง": AR.text(AR.summary(_fl, AR.line_scan)) if _fl else ""})
+            st.markdown("**แยกตามว่า Pinnacle ขยับก่อนปิดไหม** (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+            st.dataframe(pd.DataFrame(_rw), hide_index=True, use_container_width=True)
+            st.caption(f"API-Football อัปเดตราคาราว 2 ชม./ครั้ง · ไม้ที่โอกาสยุติธรรม Pinnacle ตอนปิดต่างจากตอนเจอไม่ถึง {SC.PIN_MOVE_P * 100:.1f} จุด "
+                       "นับเป็น \"ค้าง\": CLV เท่ากับได้เปรียบตอนเจอ จึงบอกไม่ได้ว่าตลาดเห็นด้วย · กลุ่ม \"ขยับ\" คือหลักฐานที่เชื่อได้กว่า")
         if r_scan["rows"]:
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
                                         "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
