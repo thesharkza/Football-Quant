@@ -392,7 +392,8 @@ def gate_rows(state):
             continue
         out.append({"name": x["name"] + " (API · วัดด้วย Pinnacle)", "kind": "ราคาจาก API",
                     "crit": f"≥{PB_NEED} ไม้ · CLV เทียบ Pinnacle ≥ {PB_CLV:+.1%} · z ≥ {PB_Z:g}", "n": x["n"], "need": PB_NEED,
-                    "mean": x["mean"], "z": x["z"], "status": x["status"], "ref": "ตัวนับคู่ขนานรายเจ้า (⑮)"})
+                    "mean": x["mean"], "z": x["z"], "status": x["status"], "ref": "ตัวนับคู่ขนานรายเจ้า (⑮)",
+                    "_rows": x["rows"]})
     return out
 
 
