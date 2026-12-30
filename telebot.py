@@ -182,11 +182,16 @@ def items(db, now):
     for f in ((db.get("scan") or {}).get("flags") or {}).values():
         if f.get("ko", "") <= t or f.get("rv") != SC.AS_RV:
             continue
-        out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _card("🔎 ④ ราคาหลุด", f,
+        import realbet as RB                           # 💵 ไม้จริง เมื่อ ④ ผ่านเกณฑ์ (30 ธ.ค. 2026)
+        _live = RB.LIVE.get("ok")
+        out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _card(
+            "💵 ④ ไม้จริง · ระบบผ่านเกณฑ์" if _live else "🔎 ④ ราคาหลุด", f,
             f'แทง {_pick(f, SC.SIDE_TH)} @{f["w"]:.2f} ({_book(f.get("cid"))})',
             [f'น้ำเจ้านี้ดีกว่าราคายุติธรรมของ Pinnacle {f["ev"]:+.1%}' if (f.get("rv") or 0) >= 4 else f'น้ำเจ้านี้ดีกว่าราคากลาง {f["ev"]:+.1%}',
              (f'Pinnacle {f["pw"][0]:.2f} / {f["pw"][1]:.2f}' if f.get("pw") else ""),
-             (f'เรตเพิ่งขยับเข้าฝั่งนี้ (รอบก่อน {_hdp(f["prev_line"]) if f["kind"] == "hdp" else f["prev_line"]})' if f.get("prev_line") is not None else "")], now))
+             (f'เรตเพิ่งขยับเข้าฝั่งนี้ (รอบก่อน {_hdp(f["prev_line"]) if f["kind"] == "hdp" else f["prev_line"]})' if f.get("prev_line") is not None else ""),
+             (RB.text(f, RB.LIVE.get("bank")) if _live else ""),
+             ("แทงเร็ว: ราคาหลุดมักอยู่ไม่นาน · น้ำต่ำกว่านี้ = ได้เปรียบลดลง" if _live else "")], now))
     fl = db.get("flow") or {}
     if FL.fresh(fl):
         for f in (fl.get("flags") or {}).values():
@@ -549,6 +554,11 @@ def step(data_dir, now=None):
             tg["init"] = True
         off = set(_state_off(data_dir))
         _bad_load(data_dir)
+        try:
+            import realbet as RB
+            RB.load(data_dir)
+        except Exception:  # noqa
+            pass
         new = [(k, v) for k, v in items(db, now).items() if k not in sent and k.split("|", 1)[0] not in off]
     new.sort(key=lambda x: x[1][0])
     done = {}
