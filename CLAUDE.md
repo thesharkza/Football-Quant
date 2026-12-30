@@ -22,6 +22,10 @@ On 19 Dec 2026 the owner asked to treat every system as paper bets until one pas
 - Systems with their own criteria keep them: the verdict (`verdict.stats`), AI (`askai.stats`), ④ ⑤ ⑦.
 - While nothing passes, `gate.paper_note()` puts a 🧻 paper-mode notice on every non-skip verdict box and at the top of the analysis tab. Once a system passes, the notice names it instead. `decide()` is unchanged, so forward counts continue.
 - New systems: they appear automatically if added to `verdict.SOURCES`; a test with its own counter needs a row in `gate.table()`.
+- 💰 Real results next to CLV, plus a long-term gate (owner, 30 Dec 2026: "ต้องวัดด้วยผลแพ้ชนะควบคู่ CLV ไปด้วย เผื่อผลในระยะยาว"; owner chose "column + long-term gate" and "cut when clearly bad"; written before any system passed; don't change these numbers).
+  - Every 🏁 row with flag rows gets "💰 ผลจริง (แพ้ชนะ)": all settled bets in that counter (W-D-L, profit at the bet water, ROI, profit z shown from 10 bets). `gate.res_of(rows, bet)`; price flags use `_gen_bet` (`f["line"]`, else `f["to"][0]` for ⑤), ⑫/⑫b use `fhauto.bet`, ⑭ family `fh05.bet`. Rows pass `_rows` (and `_bet`, `_judged`) into `gate._finish`, which removes them. Analysis systems (card mode), ⑩ and ⑪ have no column.
+  - "🏁 ด่านระยะยาว", only for rows whose status is pass: `gate.long_term` takes the bets after the pass point (the `need`-th judged bet by time: a same-line CLV, or a result for profit-criteria systems). Every `LT_STEP` 100 bets with a result: profit z ≤ `LT_Z` −2 → ⛔ stop. At `LT_NEED` 1,000 bets: ROI > 0 → ✅ confirmed, else ⛔. A ⛔ row gets status "stop" (not counted as passed, so `paper_note` drops it). The CLV pass criteria are unchanged.
+  - ⑮ counters stop adding rows after 60 same-line closes, so their long-term gate can't run yet.
 
 ## Stats count only API records (21 Dec 2026)
 

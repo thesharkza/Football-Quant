@@ -19,6 +19,9 @@ GATE_FROM = "2026-12-19 00:00"
 GATE_NEED = 60
 GATE_CLV = 0.010
 GATE_Z = 2.0
+LT_STEP = 100    # ด่านผลจริงระยะยาว (30 ธ.ค. 2026 เจ้าของเลือก · ลงทะเบียนก่อนมีระบบผ่าน ห้ามแก้)
+LT_Z = -2.0      # ทุก 100 ไม้หลังผ่าน: z กำไรจริง ≤ −2 -> ⛔ หยุดใช้
+LT_NEED = 1000   # ครบ 1,000 ไม้หลังผ่าน: ROI > 0 -> ✅ ยืนยันระยะยาว · ไม่ถึง -> ⛔
 SKIP_SRC = ("AI วิเคราะห์", "กรอบเขียวไม่มี ⚠️ ไม้เหมือนกัน", "กรอบเหลือง ⚠️ ทุกระบบ ไม้เหมือนกัน (สวน)", "กรอบเหลือง ✅ 1 เสียง (ตาม ✅)", "กรอบเขียว ⚠️ 1 เสียง (สวน ⚠️)", "กรอบ 🧭 ระบบหลัก ✅ (ตาม)", "กรอบ 🧭 ระบบหลัก ⚠️ (สวน)")   # มีแถวของตัวเอง (เกณฑ์ askai / greenflow)
 STATE = globals().get("STATE") or {}   # app ตั้งค่าทุกครั้งที่รันหน้า: {"passed": [...], "n_sys": int}
 
@@ -91,6 +94,86 @@ def _sys_calc(history):
                 if fwd:
                     a["fwd"].append(v)
     return out
+
+
+def _gen_bet(f):
+    """ไม้ราคา (hdp/ou) -> (halves, กำไร) หรือ None · เรต = f["line"] หรือ f["to"][0] (⑤)"""
+    import apiresult as AR
+    L = f.get("line") if f.get("line") is not None else (f.get("to") or [None])[0]
+    if L is None or f.get("kind") not in ("hdp", "ou"):
+        return None
+    try:
+        return AR.bet(f, (f["kind"], L))
+    except Exception:  # noqa
+        return None
+
+
+def _clv_of(f):
+    c = f.get("close")
+    return c.get("clv") if isinstance(c, dict) else f.get("clv")
+
+
+def res_of(rows, bet=None):
+    """ผลจริง (แพ้ชนะ) ของไม้ทั้งหมดที่จบแล้ว -> {"n", "w", "d", "l", "profit", "roi", "z"} หรือ None"""
+    bet = bet or _gen_bet
+    ps, w, d, l_ = [], 0, 0, 0
+    for f in rows or []:
+        b = bet(f)
+        if not b:
+            continue
+        hv, p = b
+        r = sum(hv) / len(hv)
+        ps.append(p)
+        w += r > 0
+        d += r == 0
+        l_ += r < 0
+    if not ps:
+        return None
+    n, m, z = _calc(ps)
+    return {"n": n, "w": w, "d": d, "l": l_, "profit": sum(ps), "roi": m, "z": z}
+
+
+def long_term(rows, need, bet=None, judged=None):
+    """ด่านระยะยาว (ใช้เมื่อผ่านเกณฑ์แล้วเท่านั้น): จุดผ่าน = ไม้ที่ need ที่ใช้ตัดสิน (เรียงตามเวลา)
+    ไม้หลังจุดผ่านที่มีผล ตรวจทุก LT_STEP ไม้: z กำไร ≤ LT_Z -> stop · ครบ LT_NEED: ROI > 0 -> ok ไม่ถึง -> stop
+    -> {"n", "profit", "roi", "z", "st": "run"/"ok"/"stop", "at"} หรือ None"""
+    bet = bet or _gen_bet
+    judged = judged or (lambda f: _clv_of(f) is not None)
+    rs = sorted(rows or [], key=lambda f: str(f.get("at") or f.get("ko") or ""))
+    k = 0
+    for i, f in enumerate(rs):
+        if judged(f):
+            k += 1
+            if k >= need:
+                break
+    if k < need:
+        return None
+    ps = [b[1] for b in (bet(f) for f in rs[i + 1:]) if b]
+    st, at = "run", None
+    for c in range(LT_STEP, len(ps) + 1, LT_STEP):
+        _, m, z = _calc(ps[:c])
+        if z is not None and z <= LT_Z:
+            st, at = "stop", c
+            break
+        if c >= LT_NEED:
+            st, at = ("ok" if m > 0 else "stop"), c
+            break
+    n, m, z = _calc(ps)
+    return {"n": n, "profit": sum(ps), "roi": m, "z": z, "st": st, "at": at}
+
+
+def _finish(x):
+    """เติมผลจริง + ด่านระยะยาวให้แถว 🏁 แล้วลบคีย์ภายใน"""
+    rows, bet, jd = x.pop("_rows", None), x.pop("_bet", None), x.pop("_judged", None)
+    if rows is None:
+        return x
+    x["res"] = res_of(rows, bet)
+    if x["status"] == "pass":
+        lt = long_term(rows, x["need"], bet, jd)
+        x["lt"] = lt
+        if lt and lt["st"] == "stop":
+            x["status"] = "stop"
+    return x
 
 
 def systems(history):
@@ -208,13 +291,15 @@ def table(history, state):
         rows.append({"name": "⑫ สูงครึ่งแรกอัตโนมัติ (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
                      "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                     "_rows": r["rows"], "_bet": FA.bet, "_judged": lambda f: FA.bet(f) is not None})
         r = FA.stats(state.get("fh_auto") or [], "b")           # ⑫b ต่อ ≥ 1.5 + สูง ≥ 3.5 (23 ธ.ค. 2026)
         v = r["verdict"]
         rows.append({"name": "⑫b สูงครึ่งแรก ต่อ ≥ 1.5 + สูง ≥ 3.5 (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
                      "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                     "_rows": r["rows"], "_bet": FA.bet, "_judged": lambda f: FA.bet(f) is not None})
         import fh05 as F5                                       # ⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (25 ธ.ค. 2026)
         for sd in F5.SIDES.values():                            # ⑭ สูง · ⑭u ต่ำ (ไม่มีประตูครึ่งแรก)
             r = F5.stats(state.get(sd["st"]) or [])
@@ -222,20 +307,23 @@ def table(history, state):
             rows.append({"name": sd["name"] + " (API)", "kind": "ราคาจาก API", "crit": f"≥{F5.F5_NEED} ไม้ · กำไร > 0 · z ≥ {F5.F5_Z:g}",
                          "n": r["n"], "need": F5.F5_NEED, "mean": None, "z": r["z"],
                          "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                         "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else ""})
+                         "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                         "_rows": r["rows"], "_bet": F5.bet, "_judged": lambda f: F5.bet(f) is not None})
     except Exception:  # noqa
         pass
     for nm, need, r in api:
         v = r.get("verdict") or ""
         stt = "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait")
         rows.append({"name": nm, "kind": "ราคาจาก API", "crit": f"≥{need} ไม้ · CLV ≥ +1.0% · z ≥ 2", "n": r.get("n") or 0, "need": need,
-                     "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": r.get("ref") or ""})
+                     "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": r.get("ref") or "",
+                     "_rows": r.get("rows")})
     try:                                               # ⑮ ราคาไหลรายเจ้า (perbook · 29 ธ.ค. 2026)
         import perbook as PB
         rows += PB.gate_rows(state)
     except Exception:  # noqa
         pass
-    order = {"pass": 0, "wait": 1, "fail": 2}
+    rows = [_finish(x) for x in rows]
+    order = {"pass": 0, "wait": 1, "fail": 2, "stop": 3}
     rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
     return rows
 
