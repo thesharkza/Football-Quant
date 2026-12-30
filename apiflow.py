@@ -397,7 +397,7 @@ def keep(state, fl):
         k2 = (f["mid"], f["kind"])
         if f.get("close_final") and counted(f) and k2 not in have:
             kept.append({k: f.get(k) for k in ("mid", "kind", "side", "rule", "line", "w", "book", "n", "open", "p", "at", "ko",
-                                               "lead", "name", "league", "w_open", "w_now", "close", "res", "rv", "x_open", "x_now")}
+                                               "lead", "name", "league", "w_open", "w_now", "close", "res", "rv", "x_open", "x_now", "pe")}
                         | ({"noclose": True} if not f.get("close") else {}))
             new = True
         elif k2 in have and f.get("res") is not None and have[k2].get("res") is None:

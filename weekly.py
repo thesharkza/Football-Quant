@@ -114,7 +114,10 @@ def _flag_sys():
             out[k] = (nm, (lambda st, k=k: SV.src_rows(k, st)), (lambda f, k=k: SV.counted(k, f)), AR.line_move,
                       lambda f: "สวนฝั่งที่ราคาขยับแรง")
             continue
-        b = out[src]
+        if src == "sharp":                               # ⑧p: บรรทัด/เหตุผลแบบ ⑧
+            b = (None, None, None, SH.line_sharp, lambda f: "เจ้าคมขยับก่อน ตลาดยังไม่ตาม · น้ำ ≥ ยุติธรรม Pinnacle")
+        else:
+            b = out[src]
         out[k] = (nm, sk, (lambda f, k=k: SV.counted(k, f)), b[3], b[4])
     for b, bn in SH.SH_BOOKS.items():
         out["sharp" + b] = (f"⑧ เจ้าคมนำตลาด · {bn}", "api_sharp", (lambda f, b=b: SH.counted(f) and str(f.get("book")) == b),
