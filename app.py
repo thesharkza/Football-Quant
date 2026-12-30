@@ -4369,6 +4369,13 @@ def af_arch_section():
                    f'· มีราคา Pinnacle ครึ่งแรก 0.5 {sm["pin"]:,}'
                    + (f' · ล่าสุด {ARC.STATUS["at"]} UTC' if ARC.STATUS.get("at") else "")
                    + (f' · ⚠️ {ARC.STATUS["err"]}' if ARC.STATUS.get("err") else ""))
+        import afpath as APH                           # 🛤️ คลังเส้นทางราคา (30 ธ.ค. 2026)
+        ps_ = APH.summary(DATA_DIR)
+        st.caption("🛤️ คลังเส้นทางราคา (เริ่ม 30 ธ.ค. 2026 · ทุกราคาที่แอปดึงก่อนเตะ เก็บเมื่อราคาเปลี่ยน · ไว้ทดสอบ ⑤ ⑦ ⑧ ⑬ ⑫ ⑮ ย้อนหลัง): "
+                   + (f"{len(ps_)} วัน · {sum(x[1] for x in ps_):,} คู่ · จบแล้วมีผล {sum(x[2] for x in ps_):,} · "
+                      f"ดึงรวม {sum(x[3] for x in ps_):,} ครั้ง · {sum(x[4] for x in ps_) / 1024:.1f} MB" if ps_ else "ยังไม่มีข้อมูล")
+                   + (f' · ล่าสุด {APH.STATUS["at"]}' if APH.STATUS.get("at") else "")
+                   + (f' · ⚠️ {APH.STATUS["err"]}' if APH.STATUS.get("err") else ""))
         cb = ARC.calib(DATA_DIR)
         if cb:
             st.markdown("**ตรวจตาราง ⑭: โอกาสมีประตูครึ่งแรก ตามเรตสูง/ต่ำเต็มเวลา (ค่ากลาง ≥ 4 เจ้า)**")
