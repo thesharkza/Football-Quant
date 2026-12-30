@@ -48,7 +48,7 @@ RULES = {"hdp": ("hdp_up", "hdp_down"), "ou": ("ou_up", "ou_down")}
 SKIP_TH = {"flat": "เรตเท่าเปิด", "bounce": "ไหลแล้วถอยกลับ", "water": "น้ำไม่ต่ำกว่าเปิด", "fewbooks": "เจ้าน้อย",
            "noprice": "ไม่มีน้ำ", "noopen": "ไม่มีราคาเปิด"}
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
-KEEP_KEYS = ("rv", "osrc", "mid", "kind", "side", "rule", "steps", "line", "w", "book", "n", "open", "w_open", "w_now", "p", "at", "ko", "lead",
+KEEP_KEYS = ("pe", "rv", "osrc", "mid", "kind", "side", "rule", "steps", "line", "w", "book", "n", "open", "w_open", "w_now", "p", "at", "ko", "lead",
              "name", "league", "close", "res")
 
 

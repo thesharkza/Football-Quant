@@ -190,7 +190,7 @@ def keep(state, sh):
     for f in (sh.get("flags") or {}).values():
         k3 = (f["mid"], f["kind"], f["bid"])
         if f.get("close_final") and f.get("close") and counted(f) and k3 not in have:
-            kept.append({k: f.get(k) for k in ("mid", "kind", "bid", "side", "from", "to", "cons", "line", "w", "book", "at",
+            kept.append({k: f.get(k) for k in ("mid", "kind", "bid", "side", "from", "to", "cons", "line", "w", "book", "pe", "at",
                                                "ko", "lead", "name", "league", "close", "res")})
             new = True
         elif k3 in have and f.get("res") is not None and have[k3].get("res") is None:

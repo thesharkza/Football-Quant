@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 58                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 59                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -480,6 +480,11 @@ def cycle(data_dir, key, now=None):
         try:                                           # ⑮ ราคาไหลรายเจ้า (perbook · 29 ธ.ค. 2026 · ไม่ใช้โควตาเพิ่ม)
             import perbook as PB
             PB.update(db.setdefault("pb", {}), snaps, sched, now, db.get("afearly") if PX_SRC == "af" else None)
+        except Exception:  # noqa
+            pass
+        try:                                           # ⑤p ⑦p ⑧p ⑬p: ติดป้ายราคาเทียบ Pinnacle ให้ไม้ใหม่รอบนี้ (30 ธ.ค. 2026)
+            import shadow as SV
+            SV.tag_pin(db, snaps, _fmt(now))
         except Exception:  # noqa
             pass
     try:                                               # ผลจริงของราคาหลุด/ราคาขยับแรง (apiresult · ตารางแข่งวันละ 1-2 ครั้ง)
