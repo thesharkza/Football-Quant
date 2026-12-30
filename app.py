@@ -1106,6 +1106,19 @@ def telegram_ui():
     if new_off != off:
         stt["tg_off2"] = new_off
         page_store().save()
+    try:                                               # 💵 ขั้นตัดสินใจไม้จริง ④ (realbet · 30 ธ.ค. 2026)
+        import realbet as RB
+        ok_, why_ = RB.live4(stt)
+        b0_ = RB.bank_of(stt) or 0.0
+        b1_ = st.number_input("💵 ทุน (บาท) สำหรับคำนวณเงินต่อไม้จริง (0 = แสดงเป็น % อย่างเดียว)", min_value=0.0, value=float(b0_),
+                              step=1000.0, key="rb_bank")
+        if b1_ != b0_:
+            stt["bankroll"] = b1_ or None
+            page_store().save()
+        st.caption(("✅ " if ok_ else "⏸️ ") + why_ + f" · ไม้ ④ ที่ส่งตอนระบบผ่านจะขึ้นหัว 💵 ไม้จริง พร้อมเงินแนะนำ ¼ Kelly เพดาน {RB.RB_CAP:.0%} ของทุน "
+                   "(Kelly = ได้เปรียบเทียบ Pinnacle ÷ น้ำ) · ถ้าด่านระยะยาวขึ้น ⛔ จะกลับเป็นไม้กระดาษเอง")
+    except Exception as e_:  # noqa
+        st.caption(f"💵 คำนวณไม่ได้: {type(e_).__name__}")
     bad_ = TB.bad_of(stt)                              # 27 ธ.ค. 2026: ระบบ/ตลาดที่แพ้ราคาปิดชัด ไม่นับใน 🔥
     mk_ = {"hdp": "แฮนดิแคป", "ou": "สูง/ต่ำ"}
     st.caption(f"📋 สรุปรายคู่: ส่งทุกคู่ที่มีไม้ (ไม่ต้องตรงกัน · ไม่รวม ⑭) · ไม่นับระบบ/ตลาดที่แพ้ราคาปิดชัด (ไม้ตั้งแต่ {TB.BAD_FROM[:10]} มี CLV ≥ {TB.BAD_MIN_N} ไม้ และ z ≤ {TB.BAD_Z:g} · "
@@ -1362,6 +1375,14 @@ def api_compare_section(store_):
 
     # ---- ราคาหลุดที่กำลังติดตาม (ใช้งานได้ทันที)
     fl, _ = api_scan_open()
+    try:
+        import realbet as RB
+        _live4, _why4 = RB.live4(store_.state)
+        _bank4 = RB.bank_of(store_.state)
+    except Exception:  # noqa
+        RB, _live4, _why4, _bank4 = None, False, "", None
+    if _live4:
+        st.success("💵 " + _why4 + " · ไม้ ④ ด้านล่างเป็นไม้จริง (เงินแนะนำ ¼ Kelly เพดาน 2% ของทุน · ตรวจน้ำจริงก่อนแทง)")
     st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคายุติธรรมของ Pinnacle (เรตเดียวกัน ตัดค่าต๋งแล้ว) จนได้เปรียบ ≥ "
                 f"{SC.AS_EV4:.0%} · ติดตามไม่เกิน {SC.AS_MAX4} คู่/วัน · ไม่ใช่คำสั่งแทง")
     if fl:
@@ -1373,7 +1394,9 @@ def api_compare_section(store_):
                            _hdp_txt(f["prev_line"] if f["side"] == "a" else -f["prev_line"]) if f["kind"] == "hdp" else f"{f['prev_line']:g}"),
             "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบ": f"{f['ev']:+.1%}",
             "เทียบกับ": (f"Pinnacle {f['pw'][0]:.2f}/{f['pw'][1]:.2f}" if f.get("pw") else f"{f['n']} เจ้า"),
-            "เจอเมื่อ": f["at"][11:]} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
+            "เจอเมื่อ": f["at"][11:],
+            **({"💰 เงินแนะนำ": (lambda s_: "—" if not s_ else f'{s_["frac"]:.1%}' + (f' ≈ {s_["baht"]:,} บ.' if s_["baht"] else ""))(RB.stake(f, _bank4))}
+               if _live4 else {})} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
     import apiresult as AR
