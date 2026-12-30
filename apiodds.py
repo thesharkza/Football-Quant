@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 59                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 60                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -432,6 +432,12 @@ def cycle(data_dir, key, now=None):
             elif (rid not in db["odds"] or rid in ana_need) and (not use_af or (AFO.alias(v["mid"], m2f) or "") in af_want):
                 miss[rid] = miss.get(rid, 0) + 1
         sched = AFO.sched(db, tm) if use_af else _sched(LS, key, now)
+        if use_af:
+            try:                                       # 🛤️ คลังเส้นทางราคา (afpath · 30 ธ.ค. 2026 · ไม่เรียก API เพิ่ม)
+                import afpath as APH
+                APH.note(data_dir, snaps, sched, db, now)
+            except Exception as ex_:  # noqa
+                __import__("afpath").STATUS["err"] = f"{type(ex_).__name__}: {str(ex_)[:120]}"
         if not scan_over():
             SC.update(scan, snaps, sched, now, (db.get("move") or {}).get("prev"))   # ก่อน apimove เขียนรอบนี้ทับ
         try:                                           # ราคาขยับแรง (apimove · ไม่ใช้โควตาเพิ่ม)
