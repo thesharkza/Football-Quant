@@ -42,7 +42,24 @@ AS_MAX = 8                      # ติดตามไม่เกินกี�
 AS_MIN_LEAD, AS_MAX_LEAD = 20, 12 * 60   # นาทีก่อนเตะ
 AS_NEED, AS_CLV, AS_Z = 40, 0.010, 2.0
 AS_CLOSE_MAX = 15               # ราคาปิดต้องดึงไม่เกินกี่นาทีก่อนเตะ (26 ธ.ค. 2026 เจ้าของสั่ง · แก้วิธีวัด เหมือน ⑤ ⑦ ⑧ ⑬ · ไม่ใช่เปลี่ยนกฎ)
-SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ"}
+SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ",
+           ("hdph", "a"): "เจ้าบ้าน (ครึ่งแรก)", ("hdph", "b"): "ทีมเยือน (ครึ่งแรก)", ("ouh", "a"): "สูงครึ่งแรก", ("ouh", "b"): "ต่ำครึ่งแรก"}
+# ④h ราคาหลุดครึ่งแรก (31 ธ.ค. 2026 เจ้าของเลือก "สร้าง ④ ครึ่งแรก" สำหรับสเตปรวมทุกตลาด · เขียนก่อนเริ่มนับ ห้ามขยับ)
+#  · กฎเดียวกับ ④ รุ่น 4 ทุกข้อ แต่ใช้ตลาดแฮนดิแคปครึ่งแรก (hdph) และสูงต่ำครึ่งแรก (ouh) เส้นหลัก:
+#    ราคายุติธรรม = Pinnacle ตัดค่าต๋งแบบสัดส่วนที่เรตหลักครึ่งแรกของ Pinnacle · เจ้าอื่นที่เรตเดียวกัน ได้เปรียบ ≥ 2% และ ≤ 15%
+#    ค่าต๋งของเจ้านั้นและของ Pinnacle ≥ 1.5% · คู่ละ 1 ไม้ (รวมสองตลาดครึ่งแรก) · ก่อนเตะ 20 นาที – 12 ชม. · ≤ AS_H_MAX 30 ไม้/วัน
+#  · ราคาปิด ≤ 15 นาทีก่อนเตะ เทียบ Pinnacle ครึ่งแรก (เรตเดิม = CLV · เรตเปลี่ยน = ทิศ · ไม่มี Pinnacle = ไม่มีราคาปิด)
+#  · ผลจริงใช้สกอร์ครึ่งแรก (half) · นับตั้งแต่ AS_H_FROM · ตัวนับแยก ไม่ปนกับ ④ (state["api_scan_h"])
+#  · เกณฑ์ผ่านเหมือน ④: ไม้ที่ราคาปิดเรตเดิม ≥ 40 · CLV เฉลี่ย ≥ +1.0% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป (step.py)
+AS_H_RV = "h1"
+AS_H_FROM = "2027-01-01 00:00"
+AS_H_MAX = 30
+AS_H_KINDS = ("hdph", "ouh")
+
+
+def base_kind(k):
+    """hdph -> hdp · ouh -> ou (ใช้ตัดสินผล/ทิศเรต)"""
+    return {"hdph": "hdp", "ouh": "ou"}.get(k, k)
 
 
 def _fair(rows, L):
@@ -95,8 +112,8 @@ def _margin(r):
     return 1 / (1 + r[5]) + 1 / (1 + r[6]) - 1
 
 
-def find4(snaps, sched, now, skips=None):
-    """กฎรุ่น 4: เจ้าที่ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle ≥ AS_EV4 ที่เรตเดียวกับ Pinnacle -> [ไม้] เรียงได้เปรียบมากสุด"""
+def find4(snaps, sched, now, skips=None, kinds=("hdp", "ou")):
+    """kinds = ("hdp", "ou") ④ / AS_H_KINDS ④h ครึ่งแรก · กฎรุ่น 4: เจ้าที่ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle ≥ AS_EV4 ที่เรตเดียวกับ Pinnacle -> [ไม้] เรียงได้เปรียบมากสุด"""
     import livescore as LS
     out = []
     for mid, s in snaps.items():
@@ -107,7 +124,7 @@ def find4(snaps, sched, now, skips=None):
         lead = (ko - now).total_seconds() / 60
         if not (AS_MIN_LEAD <= lead <= AS_MAX_LEAD):
             continue
-        for kind in ("hdp", "ou"):
+        for kind in kinds:
             rows = s.get(kind) or []
             pin = next((r for r in rows if str(r[0]) == AS_PIN), None)
             if not pin or _margin(pin) < AS_MARGIN_MIN:
@@ -126,7 +143,7 @@ def find4(snaps, sched, now, skips=None):
                         if skips is not None:
                             skips[why] = skips.get(why, 0) + 1
                         continue
-                    out.append({"rv": AS_RV, "mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
+                    out.append({**({"rv": AS_H_RV, "half": True} if kind in AS_H_KINDS else {"rv": AS_RV}), "mid": mid, "kind": kind, "side": side, "cid": r[0], "line": L, "w": w,
                                 "ev": round(ev, 4), "p": round(p, 4), "mg": round(mg, 4), "pw": [pin[5], pin[6]], "n": len(rows),
                                 "at": now.strftime("%Y-%m-%d %H:%M"), "ko": ko.strftime("%Y-%m-%d %H:%M"),
                                 "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
@@ -181,15 +198,19 @@ def find(snaps, sched, now, prev=None, skips=None):
     return out
 
 
-def update(scan, snaps, sched, now, prev=None):
-    """เพิ่มราคาหลุดใหม่ (ไม่เกิน AS_MAX/วัน · คู่ละ 1 ไม้) และอัปเดตราคาปิดของที่ติดตามอยู่ -> scan (dict ใน api_odds.json)"""
+def update(scan, snaps, sched, now, prev=None, half=False):
+    """เพิ่มราคาหลุดใหม่ (ไม่เกิน AS_MAX/วัน · คู่ละ 1 ไม้) และอัปเดตราคาปิดของที่ติดตามอยู่ -> scan (dict ใน api_odds.json)
+    half=True -> ④h ครึ่งแรก (db["scan_h"])"""
     flags = scan.setdefault("flags", {})
     day = now.strftime("%Y-%m-%d")
     per_day = scan.setdefault("day", {})
     seen = {f["mid"] for f in flags.values()}
     sk = {}
-    found = find4(snaps, sched, now, sk) if AS_RV >= 4 else find(snaps, sched, now, prev, sk)
-    cap = AS_MAX4 if AS_RV >= 4 else AS_MAX
+    if half:
+        found, cap = find4(snaps, sched, now, sk, AS_H_KINDS), AS_H_MAX
+    else:
+        found = find4(snaps, sched, now, sk) if AS_RV >= 4 else find(snaps, sched, now, prev, sk)
+        cap = AS_MAX4 if AS_RV >= 4 else AS_MAX
     if sk:                                             # ตัวกรองรุ่น 3 ทิ้งไปกี่ครั้งต่อวัน (ดูประกอบ · เก็บ 3 วัน)
         fd = scan.setdefault("filt", {}).setdefault(day, {})
         for k, v in sk.items():
@@ -208,7 +229,7 @@ def update(scan, snaps, sched, now, prev=None):
         if f.get("ko", "") <= now.strftime("%Y-%m-%d %H:%M") or f["mid"] not in snaps:
             continue
         rows = snaps[f["mid"]].get(f["kind"]) or []
-        if (f.get("rv") or 0) >= 4:                    # รุ่น 4: ราคาปิดเทียบ Pinnacle
+        if f.get("half") or (isinstance(f.get("rv"), int) and f["rv"] >= 4):   # รุ่น 4 / ④h: ราคาปิดเทียบ Pinnacle
             f["close"] = _close4(f, rows, now)
             continue
         Lc = _mode_line(rows)
@@ -249,7 +270,7 @@ def _close4(f, rows, now):
             cl["clv_c"] = round((1 + f["w"]) * pc - 1, 4)
     else:
         up = pin[4] > f["line"]
-        cl["dir"] = "for" if (f["kind"], f["side"], up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
+        cl["dir"] = "for" if (base_kind(f["kind"]), f["side"], up) in (("hdp", "b", True), ("hdp", "a", False), ("ou", "a", True), ("ou", "b", False)) else "against"
     return cl
 
 
@@ -279,9 +300,13 @@ def counted(f):
     return f.get("rv") == AS_RV and f.get("at", "") >= AS_FROM4
 
 
-def stats(done):
-    """done = ไม้ที่เตะแล้ว (store.state["api_scan"]) -> สรุปตามเกณฑ์ (เฉพาะกฎรุ่นปัจจุบัน)"""
-    done = [f for f in done if counted(f) and f.get("close")]
+def counted_h(f):
+    return f.get("rv") == AS_H_RV and f.get("at", "") >= AS_H_FROM
+
+
+def stats(done, half=False):
+    """done = ไม้ที่เตะแล้ว (store.state["api_scan"] / ["api_scan_h"] เมื่อ half) -> สรุปตามเกณฑ์ (เฉพาะกฎรุ่นปัจจุบัน)"""
+    done = [f for f in done if (counted_h(f) if half else counted(f)) and f.get("close")]
     for f in done:                                     # กันไว้อีกชั้น: ราคาปิดห่างเตะเกิน AS_CLOSE_MAX นาที ไม่นับ
         close_fix(f)
     same = [f["close"]["clv"] for f in done if "clv" in f["close"]]
@@ -310,7 +335,7 @@ def pin_split(rows):
     -> [(ชื่อกลุ่ม, [flags], [clv])] : ขยับ (เรตเดิม) / ค้าง (เรตเดิม) / เรตเปลี่ยน"""
     mv, stl, ln = [], [], []
     for f in rows:
-        if (f.get("rv") or 0) < 4:
+        if not (f.get("half") or (isinstance(f.get("rv"), int) and f["rv"] >= 4)):
             continue
         cl = f.get("close") or {}
         if "dir" in cl:

@@ -100,7 +100,7 @@ def _gen_bet(f):
     """ไม้ราคา (hdp/ou) -> (halves, กำไร) หรือ None · เรต = f["line"] หรือ f["to"][0] (⑤)"""
     import apiresult as AR
     L = f.get("line") if f.get("line") is not None else (f.get("to") or [None])[0]
-    if L is None or f.get("kind") not in ("hdp", "ou"):
+    if L is None or f.get("kind") not in ("hdp", "ou", "hdph", "ouh"):
         return None
     try:
         return AR.bet(f, (f["kind"], L))
@@ -232,6 +232,11 @@ def table(history, state):
         except Exception:  # noqa
             pass
         api.append(("④ ราคาหลุดทั้งตลาด (API)", SC.AS_NEED, r))
+    except Exception:  # noqa
+        pass
+    try:                                               # ④h ราคาหลุดครึ่งแรก (31 ธ.ค. 2026 · ตัวนับแยก)
+        import apiscan as SC
+        api.append(("④h ราคาหลุดครึ่งแรก (API)", SC.AS_NEED, SC.stats(state.get("api_scan_h") or [], half=True)))
     except Exception:  # noqa
         pass
     try:

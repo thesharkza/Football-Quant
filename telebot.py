@@ -117,10 +117,13 @@ def _teams(name):
 
 
 def _pick(f, side_th):
-    """ฝั่งที่แทง + เรต (แฮนดิแคปมุมฝั่งนั้น ใช้ชื่อทีม)"""
-    if f["kind"] == "hdp":
+    """ฝั่งที่แทง + เรต (แฮนดิแคปมุมฝั่งนั้น ใช้ชื่อทีม) · hdph/ouh = ครึ่งแรก (④h · 31 ธ.ค. 2026)"""
+    if f["kind"] in ("hdp", "hdph"):
         h, a = _teams(f.get("name"))
-        return f'{h if f["side"] == "a" else a} {_hdp(f["line"] if f["side"] == "a" else -f["line"])} (แฮนดิแคป)'
+        return (f'{h if f["side"] == "a" else a} {_hdp(f["line"] if f["side"] == "a" else -f["line"])} '
+                + ("(แฮนดิแคปครึ่งแรก)" if f["kind"] == "hdph" else "(แฮนดิแคป)"))
+    if f["kind"] == "ouh":
+        return f'{"สูง" if f["side"] == "a" else "ต่ำ"}ครึ่งแรก {f["line"]:g}'
     return f'{side_th.get(("ou", f["side"]), f["side"])} {f["line"]:g}'
 
 
@@ -192,6 +195,11 @@ def items(db, now):
              (f'เรตเพิ่งขยับเข้าฝั่งนี้ (รอบก่อน {_hdp(f["prev_line"]) if f["kind"] == "hdp" else f["prev_line"]})' if f.get("prev_line") is not None else ""),
              (RB.text(f, RB.LIVE.get("bank")) if _live else ""),
              ("แทงเร็ว: ราคาหลุดมักอยู่ไม่นาน · น้ำต่ำกว่านี้ = ได้เปรียบลดลง" if _live else "")], now))
+    try:                                               # 🧩 สเตปประจำวัน (31 ธ.ค. 2026)
+        import stepbet as SB
+        out.update(SB.tg_items(db, now))
+    except Exception:  # noqa
+        pass
     fl = db.get("flow") or {}
     if FL.fresh(fl):
         for f in (fl.get("flags") or {}).values():
@@ -501,6 +509,7 @@ SYSTEMS = {"s": "🔎 ราคาหลุด ④ (ส่งทันทีท�
            "po": "⏱️ ⑭p สูงครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
            "pu": "⏱️ ⑭up ต่ำครึ่งแรก 0.5 ดีกว่า Pinnacle (หลังมีราคาปิด)",
            "a": "📋 ผลวิเคราะห์อัตโนมัติรายคู่ (การ์ด)",
+           "st": "🧩 สเตปประจำวัน (ไม้ ④/④h ของระบบที่ผ่านเกณฑ์ · ส่งเมื่อมีขาใหม่)",
            "m": "📋 สรุปรายคู่ รวมทุกระบบ (ไม่รวมระบบที่แพ้ราคาปิดชัด และ ⑭ · ตอนราคาปิด)"}
 # 26 ธ.ค. 2026 เจ้าของ: "ส่งเฉพาะคู่ที่น่าสนใจ คู่ที่มีผลจากหลายระบบให้รวมกัน แยกแล้วงง" -> เลือก "หลายระบบตรงกัน" + "ครั้งเดียวตอนราคาปิด"
 # · ค่าเริ่มต้นใหม่: ปิดแจ้งเตือนรายระบบทั้งหมด เหลือ "m" อย่างเดียว · สวิตช์เก็บใน state["tg_off2"] (ค่าเดิม tg_off ไม่ใช้แล้ว)

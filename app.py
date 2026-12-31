@@ -1314,6 +1314,81 @@ def _hdp_txt(x):
     return "0" if abs(x) < 1e-9 else f"{x:+g}"
 
 
+def _leg_bet(x):
+    import telebot as TB
+    import apiscan as SC
+    return TB._pick(x, SC.SIDE_TH)
+
+
+def step_section(store_):
+    """④h ราคาหลุดครึ่งแรก (ตัวนับใหม่) + 🧩 สเตปประจำวันจากระบบที่ผ่านเกณฑ์ (31 ธ.ค. 2026 เจ้าของสั่ง)"""
+    import stepbet as SB
+    import apiscan as SC
+    import apiodds as AO
+    import pandas as pd
+    from datetime import datetime
+    db_ = AO.load(DATA_DIR)
+    now_ = datetime.strptime(q.now_th("%Y-%m-%d %H:%M"), "%Y-%m-%d %H:%M")
+    live_ = SB.live_of(store_.state)
+    bank_ = SB._bank(store_.state)
+    log0_ = store_.state.get("step_log") or []
+    sm0_ = SB.summary(log0_)
+    st.subheader("🧩 สเตปประจำวัน · วัดผล")
+    c1_, c2_, c3_, c4_ = st.columns(4)
+    c1_.metric("สเตปที่มีผล", sm0_["n"], help=f"รอผล {sm0_['wait']}")
+    c2_.metric("ชนะ / เสียบางส่วน / แพ้", f"{sm0_['win']} / {sm0_['part']} / {sm0_['lose']}")
+    c3_.metric("กำไร (หน่วย)", f"{sm0_['profit']:+.2f}")
+    c4_.metric("ROI", "—" if sm0_["roi"] is None else f"{sm0_['roi']:+.0%}")
+    lg_ = SB.legs(db_, now_, live_)[:SB.STEP_MAX]
+    log_ = store_.state.get("step_log") or []
+    sm_ = SB.summary(log_)
+    st.markdown("**🧩 สเตปประจำวัน** · ใช้เฉพาะไม้ของระบบที่ผ่านเกณฑ์: "
+                + " · ".join(("✅ " if v[0] else "⏸️ ") + v[1] for v in live_.values())
+                + f" · คู่ละ 1 ขา ไม่เกิน {SB.STEP_MAX} ขา · ไม่ใช่คำสั่งแทง")
+    if len(lg_) >= SB.STEP_MIN:
+        c_ = SB.combo(lg_)
+        st.dataframe(pd.DataFrame([{"ระบบ": x["sys"], "เตะ": x["ko"][5:], "คู่": x.get("name"), "แทง": _leg_bet(x), "น้ำ": f"{x['w']:.2f}",
+                                    "เจ้า": AO.book_label(x.get("cid")), "ได้เปรียบ": f"{x['ev']:+.1%}",
+                                    "น้ำต่ำสุดที่ยังคุ้ม": f"{(1 + x['w']) / (1 + x['ev']) - 1:.2f}"} for x in sorted(lg_, key=lambda x: x["ko"])]),
+                     hide_index=True, use_container_width=True)
+        st.success(f"อัตราจ่ายรวม ×{c_['odds']:.2f} · ได้เปรียบรวม {c_['ev']:+.1%} · เงินแนะนำ {c_['frac']:.2%} ของทุน"
+                   + (f" ≈ {int(round(bank_ * c_['frac'] / 10) * 10):,} บาท" if bank_ else "") + " (¼ Kelly เพดาน 2%)")
+    else:
+        st.caption(f"ตอนนี้มีขาที่ใช้ได้ {len(lg_)} คู่ (ต้อง ≥ {SB.STEP_MIN}) · ไม้ต้องเป็นของระบบที่ผ่านเกณฑ์และยังไม่เตะ")
+    with st.expander(f"🧩 สเตปที่บันทึกไว้ · {sm_['n']} สเตปมีผล · กำไร {sm_['profit']:+.2f} หน่วย"
+                     + (f" (ROI {sm_['roi']:+.0%})" if sm_["roi"] is not None else "") + f" · รอผล {sm_['wait']}", expanded=True):
+        st.caption("บันทึกทุกครั้งที่มีขาใหม่ (≤ 8 สเตป/วัน) · ผลคิดแบบสเตป: ชนะเต็ม ×(1+น้ำ) · ชนะครึ่ง ×(1+น้ำ/2) · เจ๊า ×1 · เสียครึ่ง ×0.5 · แพ้ ×0 "
+                   "· ดูประกอบเท่านั้น ไม่มีเกณฑ์ผ่านแยก (ขึ้นกับไม้ ④/④h ที่นับอยู่แล้ว)")
+        if log_:
+            st.dataframe(pd.DataFrame([{"บันทึก": s_["at"][5:], "ขา": len(s_["legs"]),
+                                        "คู่": " + ".join(f'{x["sys"]} {x.get("name")}' for x in s_["legs"]),
+                                        "อัตราจ่าย": f'×{s_["odds"]:.2f}', "ได้เปรียบ": f'{s_["ev"]:+.1%}',
+                                        "ผล": "รอผล" if s_.get("pf") is None else f'×{s_["pay"]:.2f} ({s_["pf"]:+.2f})'} for s_ in log_[::-1][:60]]),
+                         hide_index=True, use_container_width=True)
+
+    rh = SC.stats(store_.state.get("api_scan_h") or [], half=True)
+    with st.expander(f"④h ราคาหลุดครึ่งแรก (นับตั้งแต่ {SC.AS_H_FROM}) · {rh['verdict']}"):
+        st.caption("ลงทะเบียน 31 ธ.ค. 2026 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้แฮนดิแคป/สูงต่ำครึ่งแรกเส้นหลัก: ราคายุติธรรม = Pinnacle ครึ่งแรก "
+                   f"ตัดค่าต๋ง · เจ้าอื่นเรตเดียวกันได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
+                   f"≤ {SC.AS_H_MAX} ไม้/วัน · ผลใช้สกอร์ครึ่งแรก · ผ่าน = ไม้ที่ราคาปิดเรตเดิม ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป")
+        st.dataframe(_crit_df(rh["crit"]), hide_index=True, use_container_width=True)
+        t_ = now_.strftime("%Y-%m-%d %H:%M")
+        op_ = [f for f in ((db_.get("scan_h") or {}).get("flags") or {}).values() if f.get("ko", "") > t_]
+        if op_:
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name"), "แทง": _leg_bet(f), "น้ำ": f"{f['w']:.2f}",
+                                        "เจ้า": AO.book_label(f.get("cid")), "ได้เปรียบ": f"{f['ev']:+.1%}",
+                                        "Pinnacle": (f"{f['pw'][0]:.2f}/{f['pw'][1]:.2f}" if f.get("pw") else "—"), "เจอเมื่อ": f["at"][11:]}
+                                       for f in _by_ko(op_)]), hide_index=True, use_container_width=True)
+        else:
+            st.caption("ยังไม่มีไม้ที่ยังไม่เตะ")
+        if rh["rows"]:
+            st.caption("ผลจริง (สกอร์ครึ่งแรก): " + AR_text(rh["rows"]))
+
+def AR_text(rows):
+    import apiresult as AR
+    return AR.text(AR.summary([f for f in rows if f.get("res") is not None], AR.line_scan))
+
+
 def api_scan_open():
     """ราคาหลุดที่กำลังติดตาม (ยังไม่เตะ) จาก api_odds.json"""
     import apiodds as AO
@@ -2545,13 +2620,14 @@ _boot.step(7)
 if IS_ADMIN:
     # 6 แท็บพอดีจอมือถือ: สำรองข้อมูล + จัดการผู้ใช้ รวมอยู่ในแท็บ "ระบบ" (12 ธ.ค. 2026)
     # แท็บ "ครึ่งแรก" (14 ธ.ค. 2026): เก็บราคา/สกอร์ครึ่งแรก ทดสอบหลักสูงครึ่งแรกในคู่ราคาเต็มเวลาสูง
-    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดลอง", "ราคา", "ครึ่งแรก", "ระบบ" if AUTH_ON else "สำรอง"]
+    # แท็บ "สเตป" (31 ธ.ค. 2026 เจ้าของ: "แยก tab วัดผลใหม่เลยนะครับ"): 🧩 สเตปประจำวัน + ④h ราคาหลุดครึ่งแรก
+    _tabs = ["วิเคราะห์", "บันทึกผล", "สถิติ", "ทดลอง", "ราคา", "ครึ่งแรก", "สเตป", "ระบบ" if AUTH_ON else "สำรอง"]
     _tdef = "บันทึกผล" if ss.pop("dlg_restored", False) else None
     try:                                           # แท็บแบบโหลดเฉพาะที่เปิด: รันและส่งเฉพาะแท็บที่ดูอยู่ (เดิมส่งทุกแท็บ ~2 MB ทุกครั้งที่กด/พิมพ์)
         _T = st.tabs(_tabs, default=_tdef, key="main_tabs", on_change="rerun")
     except TypeError:                              # Streamlit รุ่นเก่า: ทุกแท็บรันเหมือนเดิม
         _T = st.tabs(_tabs, default=_tdef)
-    tab1, tab2, tab3, tab_lab, tab_ps, tab_fh, tab5 = _T[:7]
+    tab1, tab2, tab3, tab_lab, tab_ps, tab_fh, tab_step, tab5 = _T[:8]
     tab6 = tab5 if AUTH_ON else None                # ผู้ใช้: แสดงต่อท้ายในแท็บเดียวกับสำรองข้อมูล
 else:
     tab1 = st.container()                         # User / Local เห็นเฉพาะหน้าวิเคราะห์
@@ -4448,6 +4524,13 @@ with tab_fh:
             fh_tab(page_store())
         except Exception as _e:  # noqa
             st.error(f"แสดงแท็บครึ่งแรกไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+
+with tab_step:
+    if _tab_open(tab_step):
+        try:
+            step_section(page_store())
+        except Exception as _e:  # noqa
+            st.error(f"แสดงแท็บสเตปไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # แท็บทดสอบย้อนหลัง (backtest.py) เอาออกจากหน้าแอป 4 ธ.ค. 2026 · โค้ดยังอยู่ เรียกใช้ได้ถ้าต้องการ
 
