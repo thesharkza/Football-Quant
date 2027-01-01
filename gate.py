@@ -322,6 +322,11 @@ def table(history, state):
         rows.append({"name": nm, "kind": "ราคาจาก API", "crit": f"≥{need} ไม้ · CLV ≥ +1.0% · z ≥ 2", "n": r.get("n") or 0, "need": need,
                      "mean": r.get("mean"), "z": r.get("z"), "status": stt, "ref": r.get("ref") or "",
                      "_rows": r.get("rows")})
+    try:                                               # ④e ⑭u2 ⑭up2 ตัวนับคู่ขนานจากกลุ่มย่อย (subsets · 1 ม.ค. 2027)
+        import subsets as SS
+        rows += SS.gate_rows(state)
+    except Exception:  # noqa
+        pass
     try:                                               # ⑮ ราคาไหลรายเจ้า (perbook · 29 ธ.ค. 2026)
         import perbook as PB
         rows += PB.gate_rows(state)

@@ -101,16 +101,20 @@ def combo(lg):
     return {"odds": round(od, 3), "ev": round(ev, 4), "kelly": k, "frac": max(0.0, min(RB.RB_KELLY * k, RB.RB_CAP))}
 
 
+def fresh(db, now, live):
+    """ขาที่ยังไม่เคยอยู่ในสเตปใด (เจ้าของสั่ง 1 ม.ค. 2027: คู่หนึ่งอยู่ได้สเตปเดียว ไม่ใช้คู่ซ้ำข้ามใบ) · ≤ STEP_MAX"""
+    used = set((db.get("step") or {}).get("used") or [])
+    return [x for x in legs(db, now, live) if x["key"] not in used][:STEP_MAX]
+
+
 def note(db, now, live):
-    """มีขาใหม่ที่ยังไม่อยู่ในสเตปใด และขาพอ -> บันทึกสเตปใหม่ (แก้ db ในที่) -> สเตปใหม่หรือ None"""
-    lg = legs(db, now, live)[:STEP_MAX]
+    """ขาใหม่ที่ยังไม่อยู่ในสเตปใด ≥ STEP_MIN -> บันทึกสเตปใหม่จากขาใหม่ล้วน (แก้ db ในที่) -> สเตปใหม่หรือ None"""
+    lg = fresh(db, now, live)
     if len(lg) < STEP_MIN:
         return None
     sp = db.setdefault("step", {})
     log = sp.setdefault("log", [])
     used = set(sp.setdefault("used", []))
-    if all(x["key"] in used for x in lg):
-        return None
     day = now.strftime("%Y-%m-%d")
     if sum(1 for s in log if s.get("at", "")[:10] == day) >= STEP_DAY_MAX:
         return None
