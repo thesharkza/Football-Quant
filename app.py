@@ -1366,23 +1366,75 @@ def step_section(store_):
                                         "ผล": "รอผล" if s_.get("pf") is None else f'×{s_["pay"]:.2f} ({s_["pf"]:+.2f})'} for s_ in log_[::-1][:60]]),
                          hide_index=True, use_container_width=True)
 
-    rh = SC.stats(store_.state.get("api_scan_h") or [], half=True)
-    with st.expander(f"④h ราคาหลุดครึ่งแรก (นับตั้งแต่ {SC.AS_H_FROM}) · {rh['verdict']}"):
-        st.caption("ลงทะเบียน 31 ธ.ค. 2026 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้แฮนดิแคป/สูงต่ำครึ่งแรกเส้นหลัก: ราคายุติธรรม = Pinnacle ครึ่งแรก "
-                   f"ตัดค่าต๋ง · เจ้าอื่นเรตเดียวกันได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
-                   f"≤ {SC.AS_H_MAX} ไม้/วัน · ผลใช้สกอร์ครึ่งแรก · ผ่าน = ไม้ที่ราคาปิดเรตเดิม ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป")
-        st.dataframe(_crit_df(rh["crit"]), hide_index=True, use_container_width=True)
-        t_ = now_.strftime("%Y-%m-%d %H:%M")
-        op_ = [f for f in ((db_.get("scan_h") or {}).get("flags") or {}).values() if f.get("ko", "") > t_]
-        if op_:
-            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name"), "แทง": _leg_bet(f), "น้ำ": f"{f['w']:.2f}",
-                                        "เจ้า": AO.book_label(f.get("cid")), "ได้เปรียบ": f"{f['ev']:+.1%}",
-                                        "Pinnacle": (f"{f['pw'][0]:.2f}/{f['pw'][1]:.2f}" if f.get("pw") else "—"), "เจอเมื่อ": f["at"][11:]}
-                                       for f in _by_ko(op_)]), hide_index=True, use_container_width=True)
-        else:
-            st.caption("ยังไม่มีไม้ที่ยังไม่เตะ")
-        if rh["rows"]:
-            st.caption("ผลจริง (สกอร์ครึ่งแรก): " + AR_text(rh["rows"]))
+    try:                                               # ⏳ ราคาหลุดอยู่ได้นานแค่ไหน (1 ม.ค. 2027)
+        offlife_view(store_, db_)
+    except Exception as e_:  # noqa
+        st.caption(f"⏳ คำนวณไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
+    for cfg_ in (("h", "api_scan_h", "scan_h", f"④h ราคาหลุดครึ่งแรก (นับตั้งแต่ {SC.AS_H_FROM})",
+                  "ลงทะเบียน 31 ธ.ค. 2026 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้แฮนดิแคป/สูงต่ำครึ่งแรกเส้นหลัก: ราคายุติธรรม = Pinnacle ครึ่งแรก "
+                  f"ตัดค่าต๋ง · เจ้าอื่นเรตเดียวกันได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
+                  f"≤ {SC.AS_H_MAX} ไม้/วัน · ผลใช้สกอร์ครึ่งแรก · ผ่าน = ไม้ที่ราคาปิดเรตเดิม ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป",
+                  "ผลจริง (สกอร์ครึ่งแรก): "),
+                 ("x", "api_scan_x", "scan_x", f"④x ราคาหลุดตลาด 1X2 (นับตั้งแต่ {SC.AS_X_FROM})",
+                  "ลงทะเบียน 1 ม.ค. 2027 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้ตลาด 1X2 (เจ้าบ้านชนะ/เสมอ/เยือนชนะ): ราคายุติธรรม = ราคา 1X2 ของ Pinnacle "
+                  f"ตัดค่าต๋ง 3 ทาง · เจ้าอื่นได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
+                  f"≤ {SC.AS_X_MAX} ไม้/วัน · ผล 90 นาที · ผ่าน = ไม้ที่มีราคาปิด Pinnacle ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป",
+                  "ผลจริง: ")):
+        md_, stk_, dbk_, ttl_, cap_, rtx_ = cfg_
+        rh = SC.stats(store_.state.get(stk_) or [], half=md_ == "h", x=md_ == "x")
+        with st.expander(f"{ttl_} · {rh['verdict']}"):
+            st.caption(cap_)
+            st.dataframe(_crit_df(rh["crit"]), hide_index=True, use_container_width=True)
+            t_ = now_.strftime("%Y-%m-%d %H:%M")
+            op_ = [f for f in ((db_.get(dbk_) or {}).get("flags") or {}).values() if f.get("ko", "") > t_]
+            if op_:
+                st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name"), "แทง": _leg_bet(f),
+                                            "น้ำ": f"{f['w']:.2f}" + (f" (ราคา {1 + f['w']:.2f})" if f["kind"] == "x12" else ""),
+                                            "เจ้า": AO.book_label(f.get("cid")), "ได้เปรียบ": f"{f['ev']:+.1%}",
+                                            "Pinnacle": ("/".join(f"{v:.2f}" for v in f["pw"]) if f.get("pw") else "—"), "เจอเมื่อ": f["at"][11:]}
+                                           for f in _by_ko(op_)]), hide_index=True, use_container_width=True)
+            else:
+                st.caption("ยังไม่มีไม้ที่ยังไม่เตะ")
+            if rh["rows"]:
+                st.caption(rtx_ + AR_text(rh["rows"]))
+
+def offlife_view(store_, db_):
+    """⏳ หลังระบบเจอราคาหลุด ราคาเดิมอยู่ได้อีกกี่นาที (offlife · คลังเส้นทางราคา 🛤️ · ดูประกอบ)"""
+    import offlife as OL
+    import apiodds as AO
+    import pandas as pd
+    rs = OL.rows(store_.state, db_, DATA_DIR)
+    with st.expander(f"⏳ ราคาหลุดอยู่ได้นานแค่ไหน ({len(rs)} ไม้ที่มีเส้นทางราคา · ดูประกอบ)"):
+        st.caption("คุณสั่ง 1 ม.ค. 2027 · จากคลังเส้นทางราคา 🛤️ (เริ่มเก็บ 30 ธ.ค. 2026) · \"ราคาเดิมหาย\" = รอบดึงแรกหลังเจอที่เจ้านั้นเปลี่ยนเรต "
+                   f"หรือน้ำฝั่งที่แทงลดเกิน {OL.LIFE_TOL} · \"ได้เปรียบหาย\" = ได้เปรียบเทียบ Pinnacle ตอนนั้นต่ำกว่า 2% · "
+                   "รู้ได้ละเอียดเท่าความถี่ที่ดึง (ราว 50 นาที ใกล้เตะ 5 นาที) และ API-Football อัปเดตราว 2 ชม./ครั้ง จึงเป็นค่าประมาณ "
+                   "· ไม่เปลี่ยนกฎหรือเกณฑ์ใด")
+        if not rs:
+            st.caption("ยังไม่มีไม้ที่มีเส้นทางราคาในคลัง")
+            return
+        tb = []
+        for nm in ("ทั้งหมด", "④", "④h", "④x"):
+            sub = rs if nm == "ทั้งหมด" else [r for r in rs if r["sys"] == nm]
+            if not sub:
+                continue
+            for key, lab in (("gone", "ราคาเดิม"), ("lost", "ได้เปรียบ ≥ 2%")):
+                sm = OL.summary(sub, key)
+                row = {"ระบบ": nm, "วัด": lab, "ไม้": sm["n"],
+                       "หายแล้ว (นาทีกลาง)": "—" if sm["med_gone"] is None else f'{sm["n_gone"]} ไม้ ({sm["med_gone"]:.0f} นาที)'}
+                for c, (a_, d_) in sm["alive"].items():
+                    row[f"ยังอยู่หลัง {c} นาที"] = f"{a_}/{d_} ({a_ / d_:.0%})" if d_ else "—"
+                row["อยู่ถึงราคาปิด"] = f'{sm["close"][0]}/{sm["close"][1]}'
+                row["ดึงรอบถัดไป (นาทีกลาง)"] = "—" if sm["gap"] is None else f'{sm["gap"]:.0f}'
+                tb.append(row)
+        st.dataframe(pd.DataFrame(tb), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame([{"ระบบ": r["sys"], "เตะ": r["f"]["ko"][5:], "คู่": r["f"].get("name"), "แทง": _leg_bet(r["f"]),
+                                    "น้ำ": f'{r["f"]["w"]:.2f}', "เจ้า": AO.book_label(r["f"].get("cid")), "เจอเมื่อ": r["f"]["at"][11:],
+                                    "ราคาเดิมหายหลัง": "ถึงราคาปิด" if r["life"]["gone"] is None else f'{r["life"]["gone"]} นาที',
+                                    "ได้เปรียบหายหลัง": "ถึงราคาปิด" if r["life"]["lost"] is None else f'{r["life"]["lost"]} นาที',
+                                    "ก่อนเตะตอนเจอ": f'{r["life"]["lead"]} นาที'}
+                                   for r in sorted(rs, key=lambda r: r["f"]["at"], reverse=True)[:100]]),
+                     hide_index=True, use_container_width=True)
+
 
 def AR_text(rows):
     import apiresult as AR
@@ -2099,7 +2151,7 @@ def perbook_section(state):
     import pandas as pd
     xs = PB.stats(state)
     nn = sum(len(x["rows"]) for x in xs)
-    with st.expander(f"⑮ ราคาไหลรายเจ้า · ⑤ ⑦ ⑬ ⑧ × 4 เจ้า · {nn} ไม้"):
+    with st.expander(f"⑮ ราคาไหลรายเจ้า · ⑤ ⑦ ⑬ ⑧ × 4 เจ้า · {nn} ไม้ · ⛔ หยุดสร้างไม้ใหม่ตั้งแต่ {PB.PB_STOP}"):
         st.caption(f"เจ้าของขอ 29 ธ.ค. 2026 (ก่อนยกเลิกระบบที่ไม่ผ่าน ลองกับราคาเจ้าอื่น) · ตัวนับคู่ขนาน 16 ตัว นับตั้งแต่ {PB.PB_FROM} · "
                    "⑤ ⑦ ⑬ ใช้กฎเดิมทุกข้อแต่ดูราคาไหลของเจ้านั้นเจ้าเดียว แล้วแทงที่เรต/น้ำของเจ้านั้น · ⑧ ใช้เจ้านั้นเป็นเจ้านำ "
                    "(แทงราคาดีสุดในเรตค่ากลางเหมือนเดิม) · ราคาปิด ≤ 15 นาทีก่อนเตะ · CLV = (1 + น้ำที่แทง) × โอกาสยุติธรรม Pinnacle ตอนปิด − 1 "
@@ -2810,14 +2862,22 @@ def gate_section(store_):
         _bs = CV.by_system(store_.state)
     except Exception:  # noqa
         CV, _bs = None, {}
-    st.dataframe(pd.DataFrame([{
-        "ระบบ": x["name"], "ประเภท": x["kind"], "สถานะ": _GATE_ST.get(x["status"], x["status"]),
-        "ไม้ที่นับ": f'{x["n"]}/{x["need"]}', "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}',
-        "z": "—" if x["z"] is None else f'{x["z"]:+.2f}',
-        "💰 ผลจริง (แพ้ชนะ)": _res_cell(x.get("res")), "🏁 ด่านระยะยาว": _lt_cell(x),
-        "📐 กำไรคาดหวังจากราคาปิด": CV.fmt(CV.for_gate(x["name"], _bs)) if CV else "—",
-        "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rows]),
-        hide_index=True, use_container_width=True)
+    def _gdf(rs_):
+        return pd.DataFrame([{
+            "ระบบ": x["name"], "ประเภท": x["kind"], "สถานะ": _GATE_ST.get(x["status"], x["status"]),
+            "ไม้ที่นับ": f'{x["n"]}/{x["need"]}', "CLV เฉลี่ย": "—" if x["mean"] is None else f'{x["mean"]:+.2%}',
+            "z": "—" if x["z"] is None else f'{x["z"]:+.2f}',
+            "💰 ผลจริง (แพ้ชนะ)": _res_cell(x.get("res")), "🏁 ด่านระยะยาว": _lt_cell(x),
+            "📐 กำไรคาดหวังจากราคาปิด": CV.fmt(CV.for_gate(x["name"], _bs)) if CV else "—",
+            "เกณฑ์": x["crit"], "ดูประกอบ": x["ref"]} for x in rs_])
+    st.dataframe(_gdf([x for x in rows if not x.get("retired")]), hide_index=True, use_container_width=True)
+    _ret = [x for x in rows if x.get("retired")]
+    if _ret:
+        with st.expander(f"🗄️ ระบบไหลราคาที่เลิกใช้ ({len(_ret)} ตัวนับ · ยังนับอยู่เบื้องหลัง)"):
+            st.caption("คุณสั่ง 1 ม.ค. 2027: ระบบที่ทายทิศจากการไหลของราคา (⑤ ⑤n ⑤w ⑤r ⑦ ⑧ ⑬ ⑬n ⑮) แพ้ราคาปิดทุกตัว "
+                       "(⑤ −3.3% และ ⑤r ฝั่งตรงข้ามก็ −4.9% = ทิศไม่มีข้อมูล) · เลิกแสดงในตารางหลักและใน Telegram สรุปรายคู่ · "
+                       "ยังนับต่อเพราะตัวกรอง ⑤p ⑦p ⑧p ⑬p (น้ำ ≥ ยุติธรรม Pinnacle) อ่านไม้จากระบบเหล่านี้ · ⑮ หยุดสร้างไม้ใหม่แล้ว · เกณฑ์ไม่เปลี่ยน")
+            st.dataframe(_gdf(_ret), hide_index=True, use_container_width=True)
     st.caption(f"💰 ผลจริง = ไม้ที่จบแล้วทั้งหมดในตัวนับ (ได้-เสมอ-เสีย · กำไรที่น้ำที่แทง · z กำไร) วัดคู่กับ CLV ไว้ดูผลระยะยาว · "
                f"🏁 ด่านระยะยาว (ลงทะเบียน 30 ธ.ค. 2026 ก่อนมีระบบผ่าน) ใช้เฉพาะระบบที่ผ่านเกณฑ์ CLV แล้ว: นับไม้ที่มีผลหลังจุดผ่าน "
                f"ตรวจทุก {G.LT_STEP} ไม้ ถ้า z กำไรจริง ≤ {G.LT_Z:g} -> ⛔ หยุดใช้ · ครบ {G.LT_NEED:,} ไม้ ROI > 0 -> ✅ ยืนยันระยะยาว ไม่ถึง -> ⛔ "

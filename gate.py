@@ -99,6 +99,11 @@ def _sys_calc(history):
 def _gen_bet(f):
     """ไม้ราคา (hdp/ou) -> (halves, กำไร) หรือ None · เรต = f["line"] หรือ f["to"][0] (⑤)"""
     import apiresult as AR
+    if f.get("kind") == "x12":                          # ④x 1X2 ไม่มีเรต
+        try:
+            return AR.bet(f, ("x12", None))
+        except Exception:  # noqa
+            return None
     L = f.get("line") if f.get("line") is not None else (f.get("to") or [None])[0]
     if L is None or f.get("kind") not in ("hdp", "ou", "hdph", "ouh"):
         return None
@@ -180,6 +185,12 @@ def systems(history):
     return q._hist_memo("gate_sys", history, lambda: _sys_calc(history), (GATE_VER, 1))
 
 
+# 🗄️ ระบบไหลราคาที่เลิกใช้ (เจ้าของสั่ง 1 ม.ค. 2027 "merge แล้วเริ่มทำเลยครับ" หลังข้อมูลชี้ว่าทายทิศจากการไหลของราคาไม่มีข้อได้เปรียบ:
+#  ⑤ −3.3% และ ⑤r ฝั่งตรงข้ามก็ −4.9% · ⑮ 16 ชุดติดลบทุกชุด) · ยังนับเบื้องหลัง (ตัวกรอง ⑤p ⑦p ⑧p ⑬p อ่านไม้จากระบบพวกนี้)
+#  · ตาราง 🏁 แยกไปไว้ใน expander "ระบบที่เลิกใช้" · เกณฑ์ไม่เปลี่ยน · ⑮ หยุดสร้างไม้ใหม่ (perbook.PB_STOP)
+RETIRED = {"⑤", "⑤n", "⑤w", "⑤r", "⑦", "⑧", "⑬", "⑬n", "⑮"}
+
+
 def table(history, state):
     """-> [{"name", "kind", "crit", "n", "need", "mean", "z", "status", "ref"}] เรียงผ่าน > รอ > ไม่ผ่าน"""
     rows = []
@@ -237,6 +248,7 @@ def table(history, state):
     try:                                               # ④h ราคาหลุดครึ่งแรก (31 ธ.ค. 2026 · ตัวนับแยก)
         import apiscan as SC
         api.append(("④h ราคาหลุดครึ่งแรก (API)", SC.AS_NEED, SC.stats(state.get("api_scan_h") or [], half=True)))
+        api.append(("④x ราคาหลุดตลาด 1X2 (API)", SC.AS_NEED, SC.stats(state.get("api_scan_x") or [], x=True)))
     except Exception:  # noqa
         pass
     try:
@@ -333,6 +345,8 @@ def table(history, state):
     except Exception:  # noqa
         pass
     rows = [_finish(x) for x in rows]
+    for x in rows:                                     # 🗄️ ระบบไหลราคาที่เลิกใช้ (1 ม.ค. 2027) · ยังนับ แต่แสดงแยก
+        x["retired"] = str(x.get("name", "")).split(" ")[0] in RETIRED
     order = {"pass": 0, "wait": 1, "fail": 2, "stop": 3}
     rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
     return rows

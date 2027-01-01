@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 PB_FROM = "2026-12-29 10:00"                  # เจ้าของเลื่อนจาก 30 ธ.ค. 00:00 (29 ธ.ค. 2026 · ก่อนมีไม้ใด)
 PB_BOOKS = {"47": "Pinnacle", "8": "Bet365", "31": "Sbobet", "af11": "1xBet"}
 PB_SYS = {"mv": "⑤ ราคาขยับแรง", "fl": "⑦ ราคาไหล", "tr": "⑬ ราคาไหลต่อเนื่อง", "sh": "⑧ เจ้านำตลาด"}
+PB_STOP = "2027-01-01 12:00"     # หยุดสร้างไม้ใหม่ (เจ้าของสั่ง 1 ม.ค. 2027: 16 ตัวนับติดลบทุกตัว) · ไม้ที่เปิดอยู่ยังได้ราคาปิด/ผลจนจบ
 PB_PIN = "47"
 PB_CLOSE_MAX = 15
 PB_DAY_MAX = 30
@@ -129,7 +130,7 @@ def update(pb, snaps, sched, now, early=None):
     done, flags = pb.setdefault("done", {}), pb.setdefault("flags", {})
     t = _t(now)
     new = {}
-    for mid, s in snaps.items():
+    for mid, s in (snaps.items() if t < PB_STOP else ()):   # ⛔ หยุดตั้งแต่ PB_STOP
         m = sched.get(mid)
         ko = LS.kick(m) if m else None
         if ko is None:

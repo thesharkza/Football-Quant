@@ -99,6 +99,12 @@ def bet(f, kind_line):
     kind, L = kind_line
     kind = {"hdph": "hdp", "ouh": "ou"}.get(kind, kind)     # ④h ครึ่งแรก (res = สกอร์ครึ่งแรก)
     hg, ag = res
+    if kind == "x12":                                    # ④x 1X2 (1 ม.ค. 2027) · ผล 90 นาที · ชนะได้น้ำ แพ้เสียทุน
+        won = {"h": hg > ag, "d": hg == ag, "a": hg < ag}.get(f["side"])
+        if won is None:
+            return None
+        hv = [1 if won else -1]
+        return hv, q.profit(hv, w)
     if kind == "hdp":
         hv = q.halves_hdp("home" if f["side"] == "a" else "away", L, hg, ag)
     else:
