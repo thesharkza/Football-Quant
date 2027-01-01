@@ -344,6 +344,11 @@ def _sec_systems(history, state=None):
         out.extend(PB.lines(state))
     except Exception:  # noqa
         pass
+    try:                                                   # ④e ⑭u2 ⑭up2 (1 ม.ค. 2027)
+        import subsets as SS
+        out.extend(SS.lines(state))
+    except Exception:  # noqa
+        pass
     try:                                                   # ⑤w ⑤n ⑬n ตัวนับคู่ขนาน (23 ธ.ค. 2026)
         import shadow as SV
         out.extend(SV.lines(state))

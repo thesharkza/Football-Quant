@@ -1339,12 +1339,12 @@ def step_section(store_):
     c2_.metric("ชนะ / เสียบางส่วน / แพ้", f"{sm0_['win']} / {sm0_['part']} / {sm0_['lose']}")
     c3_.metric("กำไร (หน่วย)", f"{sm0_['profit']:+.2f}")
     c4_.metric("ROI", "—" if sm0_["roi"] is None else f"{sm0_['roi']:+.0%}")
-    lg_ = SB.legs(db_, now_, live_)[:SB.STEP_MAX]
+    lg_ = SB.fresh(db_, now_, live_)              # ขาที่ยังไม่เคยอยู่ในสเตปใด (1 ม.ค. 2027: ไม่ใช้คู่ซ้ำข้ามใบ)
     log_ = store_.state.get("step_log") or []
     sm_ = SB.summary(log_)
     st.markdown("**🧩 สเตปประจำวัน** · ใช้เฉพาะไม้ของระบบที่ผ่านเกณฑ์: "
                 + " · ".join(("✅ " if v[0] else "⏸️ ") + v[1] for v in live_.values())
-                + f" · คู่ละ 1 ขา ไม่เกิน {SB.STEP_MAX} ขา · ไม่ใช่คำสั่งแทง")
+                + f" · คู่ละ 1 ขา · คู่หนึ่งอยู่ได้สเตปเดียว · ไม่เกิน {SB.STEP_MAX} ขา · ไม่ใช่คำสั่งแทง")
     if len(lg_) >= SB.STEP_MIN:
         c_ = SB.combo(lg_)
         st.dataframe(pd.DataFrame([{"ระบบ": x["sys"], "เตะ": x["ko"][5:], "คู่": x.get("name"), "แทง": _leg_bet(x), "น้ำ": f"{x['w']:.2f}",
@@ -1354,7 +1354,7 @@ def step_section(store_):
         st.success(f"อัตราจ่ายรวม ×{c_['odds']:.2f} · ได้เปรียบรวม {c_['ev']:+.1%} · เงินแนะนำ {c_['frac']:.2%} ของทุน"
                    + (f" ≈ {int(round(bank_ * c_['frac'] / 10) * 10):,} บาท" if bank_ else "") + " (¼ Kelly เพดาน 2%)")
     else:
-        st.caption(f"ตอนนี้มีขาที่ใช้ได้ {len(lg_)} คู่ (ต้อง ≥ {SB.STEP_MIN}) · ไม้ต้องเป็นของระบบที่ผ่านเกณฑ์และยังไม่เตะ")
+        st.caption(f"ตอนนี้มีขาใหม่ที่ใช้ได้ {len(lg_)} คู่ (ต้อง ≥ {SB.STEP_MIN}) · ไม้ต้องเป็นของระบบที่ผ่านเกณฑ์ ยังไม่เตะ และยังไม่เคยอยู่ในสเตปใบก่อน")
     with st.expander(f"🧩 สเตปที่บันทึกไว้ · {sm_['n']} สเตปมีผล · กำไร {sm_['profit']:+.2f} หน่วย"
                      + (f" (ROI {sm_['roi']:+.0%})" if sm_["roi"] is not None else "") + f" · รอผล {sm_['wait']}", expanded=True):
         st.caption("บันทึกทุกครั้งที่มีขาใหม่ (≤ 8 สเตป/วัน) · ผลคิดแบบสเตป: ชนะเต็ม ×(1+น้ำ) · ชนะครึ่ง ×(1+น้ำ/2) · เจ๊า ×1 · เสียครึ่ง ×0.5 · แพ้ ×0 "
@@ -1553,6 +1553,11 @@ def api_compare_section(store_):
         if fo or ag:
             st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
         st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(r_scan["rows"], AR.line_scan)))
+        try:                                           # ④e ตัวนับคู่ขนาน (1 ม.ค. 2027)
+            import subsets as SS
+            st.caption(SS.caption_e4(store_.state))
+        except Exception:  # noqa
+            pass
         _sp = SC.pin_split(r_scan["rows"])
         if any(g[1] for g in _sp):
             _rw = []
@@ -4414,6 +4419,12 @@ def fh05_section(store_, side="o"):
                      expanded=bool(op)):
         ou_ = "สูง" if F5.is_over(side) else "ต่ำ"
         pin_ = bool(sd.get("pin"))
+        if side in ("u", "pu"):                        # ⑭u2 ⑭up2 ตัวนับคู่ขนาน (1 ม.ค. 2027)
+            try:
+                import subsets as SS
+                st.info(SS.caption_f14(store_.state, side))
+            except Exception:  # noqa
+                pass
         if pin_:
             st.caption(f"คุณสั่ง 26 ธ.ค. 2026 · ตัวนับคู่ขนานของ ⑭/⑭u · ราคายุติธรรม = ราคา Pinnacle ครึ่งแรก 0.5 ตอนปิด ตัดค่าต๋ง (ไม่ใช้ตารางจาก iSports) "
                        f"· ไม่มีราคา Pinnacle = ข้าม · ราคาปิด = รอบสุดท้าย ≤ {F5.F5_CLOSE_MAX} นาทีก่อนเตะ · แทง{ou_}ครึ่งแรก 0.5 ที่ราคาดีสุด "
