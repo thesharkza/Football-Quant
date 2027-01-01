@@ -34,6 +34,7 @@
     เจ้าที่ไม่มีราคาแรกสุด -> ใช้ราคาแรกที่เห็นเดิม (afopen) · ไม้เก็บ osrc = "early" ถ้าราคาเปิดสูง/ต่ำครึ่งแรกมาจากราคาแรกสุด
   · เหตุผล: API-Football ไม่มีราคาเปิดจริง ราคาแรกที่เห็นในช่วง 12 ชม. แทบเท่าราคาปิด -> 26 ธ.ค. ข้าม "น้ำไม่เข้า" 118 จาก 245 คู่
   · ⑫b ไม่เปลี่ยน (ยังใช้ราคาเดิมทุกอย่าง)"""
+from pmark import pm as _pm
 from datetime import datetime, timedelta
 
 FHA_RV = 3
@@ -288,7 +289,7 @@ def stats(done, rv=None):
     m = q._vs_noskill(items)
     n = m["n"]
     crit = [("ไม้ที่มีสกอร์ครึ่งแรก", f"≥ {FHA_NEED}", str(n), n >= FHA_NEED),
-            ("กำไร (น้ำสูงค่ากลางตอนปิด)", "> 0", f'{m["profit"]:+.2f} หน่วย' if n else "—", (m["profit"] > 0) if n else None),
+            ("กำไร (น้ำสูงค่ากลางตอนปิด)", "> 0", f'{_pm(m["profit"], 2)} หน่วย' if n else "—", (m["profit"] > 0) if n else None),
             ("z เทียบคนแทงสุ่ม", f"≥ {FHA_Z:g}", f'{m["z"]:.2f}' if n else "—", (m["z"] >= FHA_Z) if n else None)]
     if n < FHA_NEED:
         verdict = f"รอข้อมูล: {n}/{FHA_NEED} ไม้"

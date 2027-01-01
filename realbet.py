@@ -5,6 +5,7 @@
 · ทุน (บาท) กรอกในตั้งค่า Telegram -> state["bankroll"] · ไม่กรอก = แสดงเฉพาะ %
 · ไม้ ④ เลือกเจ้าที่ได้เปรียบสูงสุดของคู่นั้นอยู่แล้ว (apiscan.find4 เรียงตาม ev)
 · แสดงผล/ส่งข้อความเท่านั้น ไม่เปลี่ยนกฎหรือการนับของระบบใด"""
+from pmark import pm as _pm
 import json
 import os
 
@@ -25,7 +26,7 @@ def live4(state):
     lt = G.long_term(r["rows"], SC.AS_NEED)
     if lt and lt["st"] == "stop":
         return False, f'④ โดนด่านระยะยาว ⛔ (หลังผ่าน {lt["n"]} ไม้ ROI {lt["roi"]:+.1%})'
-    return True, "④ ผ่านเกณฑ์ CLV" + (f' · หลังผ่าน {lt["n"]} ไม้ {lt["profit"]:+.1f} หน่วย' if lt and lt["n"] else "")
+    return True, "④ ผ่านเกณฑ์ CLV" + (f' · หลังผ่าน {lt["n"]} ไม้ {_pm(lt["profit"], 1)} หน่วย' if lt and lt["n"] else "")
 
 
 def bank_of(state):

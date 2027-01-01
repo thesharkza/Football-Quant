@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Football Quant V5.9 — หน้าเว็บ Streamlit (ใช้ engine จาก football_quant_v58.py)"""
+from pmark import pm as _pm
 import hmac
 import html as _html
 import json
@@ -1337,7 +1338,7 @@ def step_section(store_):
     c1_, c2_, c3_, c4_ = st.columns(4)
     c1_.metric("สเตปที่มีผล", sm0_["n"], help=f"รอผล {sm0_['wait']}")
     c2_.metric("ชนะ / เสียบางส่วน / แพ้", f"{sm0_['win']} / {sm0_['part']} / {sm0_['lose']}")
-    c3_.metric("กำไร (หน่วย)", f"{sm0_['profit']:+.2f}")
+    c3_.metric("กำไร (หน่วย)", f"{_pm(sm0_['profit'], 2)}")
     c4_.metric("ROI", "—" if sm0_["roi"] is None else f"{sm0_['roi']:+.0%}")
     lg_ = SB.fresh(db_, now_, live_)              # ขาที่ยังไม่เคยอยู่ในสเตปใด (1 ม.ค. 2027: ไม่ใช้คู่ซ้ำข้ามใบ)
     log_ = store_.state.get("step_log") or []
@@ -1355,7 +1356,7 @@ def step_section(store_):
                    + (f" ≈ {int(round(bank_ * c_['frac'] / 10) * 10):,} บาท" if bank_ else "") + " (¼ Kelly เพดาน 2%)")
     else:
         st.caption(f"ตอนนี้มีขาใหม่ที่ใช้ได้ {len(lg_)} คู่ (ต้อง ≥ {SB.STEP_MIN}) · ไม้ต้องเป็นของระบบที่ผ่านเกณฑ์ ยังไม่เตะ และยังไม่เคยอยู่ในสเตปใบก่อน")
-    with st.expander(f"🧩 สเตปที่บันทึกไว้ · {sm_['n']} สเตปมีผล · กำไร {sm_['profit']:+.2f} หน่วย"
+    with st.expander(f"🧩 สเตปที่บันทึกไว้ · {sm_['n']} สเตปมีผล · กำไร {_pm(sm_['profit'], 2)} หน่วย"
                      + (f" (ROI {sm_['roi']:+.0%})" if sm_["roi"] is not None else "") + f" · รอผล {sm_['wait']}", expanded=True):
         st.caption("บันทึกทุกครั้งที่มีขาใหม่ (≤ 8 สเตป/วัน) · ผลคิดแบบสเตป: ชนะเต็ม ×(1+น้ำ) · ชนะครึ่ง ×(1+น้ำ/2) · เจ๊า ×1 · เสียครึ่ง ×0.5 · แพ้ ×0 "
                    "· ดูประกอบเท่านั้น ไม่มีเกณฑ์ผ่านแยก (ขึ้นกับไม้ ④/④h ที่นับอยู่แล้ว)")
@@ -1363,7 +1364,7 @@ def step_section(store_):
             st.dataframe(pd.DataFrame([{"บันทึก": s_["at"][5:], "ขา": len(s_["legs"]),
                                         "คู่": " + ".join(f'{x["sys"]} {x.get("name")}' for x in s_["legs"]),
                                         "อัตราจ่าย": f'×{s_["odds"]:.2f}', "ได้เปรียบ": f'{s_["ev"]:+.1%}',
-                                        "ผล": "รอผล" if s_.get("pf") is None else f'×{s_["pay"]:.2f} ({s_["pf"]:+.2f})'} for s_ in log_[::-1][:60]]),
+                                        "ผล": "รอผล" if s_.get("pf") is None else f'×{s_["pay"]:.2f} ({_pm(s_["pf"], 2)})'} for s_ in log_[::-1][:60]]),
                          hide_index=True, use_container_width=True)
 
     try:                                               # ⏳ ราคาหลุดอยู่ได้นานแค่ไหน (1 ม.ค. 2027)
@@ -2336,8 +2337,8 @@ def api_move_par_section(store_, r_mv, r_par):
                 ("CLV เฉลี่ยไม้แทง: API ≥ รูป − 0.5 จุด", f"รูป {f_(img['clv'])} ({img['clv_n']})", f"API {f_(api['clv'])} ({api['clv_n']})",
                  None if img["clv"] is None or api["clv"] is None else api["clv"] >= img["clv"] - PA.PAR_CLV_GAP)]
         st.dataframe(_crit_df(crit), hide_index=True, use_container_width=True)
-        st.caption(f"ดูประกอบ: ไม้แทง รูป {img['bets']} / API {api['bets']} · กำไรที่ราคาดีสุด รูป {img['profit']:+.2f} ({img['pf_n']}) "
-                   f"/ API {api['profit']:+.2f} ({api['pf_n']}) · วิเคราะห์ไม่ได้ {r_par['errs']} คู่")
+        st.caption(f"ดูประกอบ: ไม้แทง รูป {img['bets']} / API {api['bets']} · กำไรที่ราคาดีสุด รูป {_pm(img['profit'], 2)} ({img['pf_n']}) "
+                   f"/ API {_pm(api['profit'], 2)} ({api['pf_n']}) · วิเคราะห์ไม่ได้ {r_par['errs']} คู่")
         rows = []
         for r in [x for x in store_.history if x.get("api_par")][-40:][::-1]:
             par = r["api_par"]
@@ -2531,7 +2532,7 @@ def ai_panel(store_, rec, key):
             s_ = _A.stats(stat_hist(store_))
             o = s_["own"]
             st.caption(f"ผลไปข้างหน้าของ AI (เริ่ม 17 ธ.ค. 2026 · เกณฑ์ {_A.AI_NEED} ไม้ กำไรบวก CLV บวก): "
-                       + (f"{o['n']} ไม้ กำไร {o['profit']:+.2f}" if o["n"] else "ยังไม่มีไม้ที่จบ")
+                       + (f"{o['n']} ไม้ กำไร {_pm(o['profit'], 2)}" if o["n"] else "ยังไม่มีไม้ที่จบ")
                        + (f" · CLV {s_['clv'][1] * 100:+.2f}% ({s_['clv'][0]})" if s_["clv"][1] is not None else "")
                        + (f" · รอผล {s_['pending']} คู่" if s_["pending"] else ""))
         except Exception:  # noqa
@@ -2765,7 +2766,7 @@ def _res_cell(r):
     """ผลจริง (แพ้ชนะ) ของแถว 🏁"""
     if not r:
         return "—"
-    return (f'{r["n"]} ไม้ {r["w"]}-{r["d"]}-{r["l"]} · {r["profit"]:+.1f} หน่วย (ROI {r["roi"]:+.1%})'
+    return (f'{r["n"]} ไม้ {r["w"]}-{r["d"]}-{r["l"]} · {_pm(r["profit"], 1)} หน่วย (ROI {r["roi"]:+.1%})'
             + (f' · z {r["z"]:+.1f}' if r["z"] is not None and r["n"] >= 10 else ""))
 
 
@@ -2780,7 +2781,7 @@ def _lt_cell(x):
     head = {"ok": "✅ ยืนยันระยะยาว", "stop": "⛔ หยุดใช้", "run": "🔄 นับต่อ"}[lt["st"]]
     if not lt["n"]:
         return head + " · ยังไม่มีไม้หลังผ่าน"
-    return (f'{head} · หลังผ่าน {lt["n"]}/{G.LT_NEED:,} ไม้ {lt["profit"]:+.1f} หน่วย (ROI {lt["roi"]:+.1%})'
+    return (f'{head} · หลังผ่าน {lt["n"]}/{G.LT_NEED:,} ไม้ {_pm(lt["profit"], 1)} หน่วย (ROI {lt["roi"]:+.1%})'
             + (f' · z {lt["z"]:+.1f}' if lt["z"] is not None else ""))
 
 
@@ -2797,7 +2798,7 @@ def gf_acc_view(hist, mark=()):
         if not x["n"]:
             return "—"
         wr = x["w"] / (x["w"] + x["l"]) if x["w"] + x["l"] else 0
-        return f'{x["n"]} ไม้ · {x["w"]}-{x["l"]} ({wr:.0%}) · {x["profit"]:+.1f} หน่วย ({x["profit"] / x["n"]:+.1%})'
+        return f'{x["n"]} ไม้ · {x["w"]}-{x["l"]} ({wr:.0%}) · {_pm(x["profit"], 1)} หน่วย ({x["profit"] / x["n"]:+.1%})'
 
     def win(a, b):
         if not a["n"] or not b["n"]:
@@ -3575,7 +3576,7 @@ def clv_lean_view(store_, rec, c=None):
             _o = _cs[_rule]
             _gl.append(f"{_GF.RULES[_rule]['name']} → **{q._mk_name(rec['features'], _gm)}**"
                        + (f" · CLV ราคาดีสุด {_v:+.2%}" if _v is not None else " · CLV ยังวัดไม่ได้") + "  \n"
-                       + (f"ย้อนหลัง (กฎเดียวกันอ่านจากราคาปิด) {_o['n']} ไม้ ชนะ {_o['w']} แพ้ {_o['l']} กำไร {_o['profit']:+.1f} หน่วย"
+                       + (f"ย้อนหลัง (กฎเดียวกันอ่านจากราคาปิด) {_o['n']} ไม้ ชนะ {_o['w']} แพ้ {_o['l']} กำไร {_pm(_o['profit'], 1)} หน่วย"
                           + (f" · CLV เฉลี่ย {_o['clv']:+.2%} ({_o['clv_n']} ไม้)" if _o["clv"] is not None else "")
                           if _o["n"] else "ย้อนหลัง: ยังไม่มีคู่"))
         _gl.append("ราคาปิดรู้หลังเตะเท่านั้น จึงใช้ดูย้อนหลัง แทงจริงไม่ได้ · ไม่นับเข้าตัวนับ /60")
@@ -3602,8 +3603,8 @@ def clv_lean_view(store_, rec, c=None):
         tr = q.clv_lean_track(stat_hist(store_))
         fo, fa = tr["follow"], tr["fade"]
         if fo["n"]:
-            st.caption(f"ผลจริงที่ผ่านมา (แทงที่ราคาปิด · {fo['n']} คู่): ตามฝั่งที่ราคาปิดเข้าข้าง {fo['profit']:+.1f} หน่วย (z {fo['z']:+.2f}) · "
-                       f"สวน {fa['profit']:+.1f} หน่วย (z {fa['z']:+.2f}) · "
+            st.caption(f"ผลจริงที่ผ่านมา (แทงที่ราคาปิด · {fo['n']} คู่): ตามฝั่งที่ราคาปิดเข้าข้าง {_pm(fo['profit'], 1)} หน่วย (z {fo['z']:+.2f}) · "
+                       f"สวน {_pm(fa['profit'], 1)} หน่วย (z {fa['z']:+.2f}) · "
                        + ("ยังไม่ต่างจากดวง (|z| < 2) ใช้ประกอบความมั่นใจเท่านั้น ไม่ใช่สัญญาณให้ตาม"
                           if abs(fo["z"]) < 2 else "ต่างจากดวงแล้ว แต่ควรดูต่ออีกระยะ"))
     except Exception:  # noqa
@@ -4132,9 +4133,9 @@ with tab3:
                 st.success("บันทึกแล้ว")
                 cloud_warn()
             m1, m2, m3, m4 = st.columns(4)
-            m1.metric("กำไรเงินจริง (หน่วย)", f"{rk_['cum']:+.2f}", f"{rk_['cum_money']:+,.0f} บาท" if "cum_money" in rk_ else None)
+            m1.metric("กำไรเงินจริง (หน่วย)", f"{_pm(rk_['cum'], 2)}", f"{rk_['cum_money']:+,.0f} บาท" if "cum_money" in rk_ else None)
             m2.metric("ช่วงดิ่งตอนนี้ (หน่วย)", f"{rk_['dd']:+.2f}", f"{rk_['dd_pct']:+.1%} ของทุน" if "dd_pct" in rk_ else None)
-            m3.metric("วันนี้ (หน่วย)", f"{rk_['day']:+.2f}", f"{rk_['day_n']} ไม้")
+            m3.metric("วันนี้ (หน่วย)", _pm(rk_['day'], 2), f"{rk_['day_n']} ไม้")
             m4.metric("ไม้กระดาษ", f"{rk_['paper_n']}")
             st.caption("นับเฉพาะไม้ที่ลงเงินจริง (ไม่นับไม้ที่ระบบข้ามและไม้กระดาษ) · เพดานไม่เปลี่ยนไม้ที่ระบบเลือก แค่เตือนให้หยุด")
         es_ = q.eval_status(store)                      # ช่วงประเมิน logic: ล็อกค่าที่เปลี่ยนการฟันธงจนกว่าไม้ที่มีราคาปิดจะครบ
@@ -4223,7 +4224,7 @@ with tab3:
                 st.markdown("**อนุมัติ Rule ป้องกัน (ระบบเรียนรู้เอง)** · เปิดใช้แล้ว ไม้ที่ตรงรูปแบบจะถูก “ข้าม”")
                 lcg_ = store.state.setdefault("lifecycle", {})
                 st.markdown(html_table(["Rule", "รูปแบบ", "ในอดีต", "ไม้ใหม่ (ใช้ตัดสิน)", "CLV ไม้ใหม่"],
-                                       [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {g['profit']:+.1f} (z {g['z']:+.2f})",
+                                       [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {_pm(g['profit'], 1)} (z {g['z']:+.2f})",
                                          f"{lcg_[g['id']].get('oos', {}).get('n', 0)} ไม้ {lcg_[g['id']].get('oos', {}).get('profit', 0):+.1f} "
                                          f"(z {lcg_[g['id']].get('oos', {}).get('z', 0):+.2f})",
                                          f"{lcg_[g['id']].get('clv', {}).get('mean', 0) * 100:+.2f}% ({lcg_[g['id']].get('clv', {}).get('n', 0)})"]
@@ -4274,7 +4275,7 @@ with tab3:
             flag_ = [x for x in bw_ if x["propose"] or x["propose_back"] or x["suspended"]]
             show_ = flag_ + [x for x in bw_ if x not in flag_][:max(0, 6 - len(flag_))]
             st.markdown(html_table(["Rule", "ชื่อ", "ครั้ง", "ผล", "กำไรถ้าแทงตาม", "z (เทียบแทงสุ่ม)", "สถานะ"],
-                                   [[x["rule"], q.RULE_NAMES.get(x["rule"], ""), x["n"], f"{x['w']}-{x['l']}", f"{x['profit']:+.2f}",
+                                   [[x["rule"], q.RULE_NAMES.get(x["rule"], ""), x["n"], f"{x['w']}-{x['l']}", f"{_pm(x['profit'], 2)}",
                                      f"{x['z']:+.2f}",
                                      ("พักอยู่" + (" · ผลกลับมาบวก เสนอเปิดคืน" if x["propose_back"] else "")) if x["suspended"] else
                                      "เสนอพัก" if x["propose"] else
@@ -4402,7 +4403,7 @@ def fh_auto_section(store_):
         refresh_button(store_, "fh")
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
-            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {_pm(r_["profit"], 2)} หน่วย (ROI {r_["roi"]:+.1%})'
                        + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
         if op:
             st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
@@ -4415,7 +4416,7 @@ def fh_auto_section(store_):
             def _res(f):
                 b = FA.bet(f)
                 if b:
-                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                    return f'{f["res"][0]}-{f["res"][1]} · {_pm(b[1], 2)}'
                 return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เปิด": pr(f.get("open")),
                                         "ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
@@ -4427,7 +4428,7 @@ def fh_auto_section(store_):
             r1 = FA.stats(store_.state.get("fh_auto") or [], rv_)
             if r1["rows"]:
                 st.caption(f'กฎ v{rv_} เดิม (ไม่นับแล้ว · ดูเทียบ · เตะ {FA.FHA_FROM_RV[rv_][:10]} ถึงก่อน {end_[:16]}): {r1["n"]} ไม้ · '
-                           f'ได้ {r1["w"]} เสีย {r1["l"]} · กำไร {r1["profit"]:+.2f} หน่วย' if r1["n"] else f"กฎ v{rv_} เดิม: ยังไม่มีผล")
+                           f'ได้ {r1["w"]} เสีย {r1["l"]} · กำไร {_pm(r1["profit"], 2)} หน่วย' if r1["n"] else f"กฎ v{rv_} เดิม: ยังไม่มีผล")
         sk = dict(store_.state.get("fh_auto_skip") or {})
         for d, v in (fa.get("skip") or {}).items():
             sk.setdefault(d, v)
@@ -4463,7 +4464,7 @@ def fh_b_section(store_):
                    f"· นับคู่ที่เตะตั้งแต่ {FA.FHB_FROM} · ตัดสินเมื่อครบ {FA.FHA_NEED} ไม้: กำไร > 0 และ z ≥ {FA.FHA_Z:g} (เทียบคนแทงสุ่ม)")
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
-            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {_pm(r_["profit"], 2)} หน่วย (ROI {r_["roi"]:+.1%})'
                        + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
         if op:
             st.markdown("**ตอนนี้เข้าเงื่อนไข** (ยังไม่ใช่ไม้ · ตัดสินด้วยราคาปิดจริงตอนเตะ)")
@@ -4475,7 +4476,7 @@ def fh_b_section(store_):
             def _res(f):
                 b = FA.bet(f)
                 if b:
-                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                    return f'{f["res"][0]}-{f["res"][1]} · {_pm(b[1], 2)}'
                 return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
             st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f.get("name", ""), "ลีก": f.get("league", ""), "เต็มเวลา (ปิด)": ft(f),
                                         "ครึ่งแรก ปิด": pr([f["line"], f["w"], f["wu"], f.get("n") or 0]),
@@ -4525,7 +4526,7 @@ def fh05_section(store_, side="o"):
                      + " · ".join(f"{k:g} → {pv:.1%} ({1 / pv:.2f})" for k, v in sorted(F5.FAIR.items()) for pv in [v if F5.is_over(side) else 1 - v]))
         st.dataframe(_crit_df(r_["crit"]), hide_index=True, use_container_width=True)
         if r_["n"]:
-            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {r_["profit"]:+.2f} หน่วย (ROI {r_["roi"]:+.1%})'
+            st.caption(f'ได้ {r_["w"]} เสีย {r_["l"]} · กำไร {_pm(r_["profit"], 2)} หน่วย (ROI {r_["roi"]:+.1%})'
                        + (f' · รอสกอร์ {r_["wait"]}' if r_["wait"] else "") + (f' · ยกเลิก/ไม่มีผล {r_["void"]}' if r_["void"] else ""))
         row = lambda c: {"เตะ": c["ko"][5:], "คู่": c.get("name", ""), "ลีก": c.get("league", ""), "เรตเต็มเวลา": c.get("ftl"),
                          "ยุติธรรม": f'{1 / c["p"]:.2f}' if c.get("p") else "—",
@@ -4540,7 +4541,7 @@ def fh05_section(store_, side="o"):
             def _res(f):
                 b = F5.bet(f)
                 if b:
-                    return f'{f["res"][0]}-{f["res"][1]} · {b[1]:+.2f}'
+                    return f'{f["res"][0]}-{f["res"][1]} · {_pm(b[1], 2)}'
                 return {"void": "ยกเลิก/เลื่อน", "none": "ไม่มีผล"}.get(f.get("res"), "รอสกอร์")
             st.dataframe(pd.DataFrame([dict(row(f), **{"ครึ่งแรก · กำไร": _res(f)}) for f in rows[:300]]),
                          hide_index=True, use_container_width=True)
