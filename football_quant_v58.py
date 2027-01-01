@@ -5085,7 +5085,23 @@ def remote_pull():
     return None
 
 
+# 📦 คีย์ที่เก็บเฉพาะไฟล์ในเครื่อง ไม่ส่งขึ้นชีต (เจ้าของสั่ง 1 ม.ค. 2027 "ทำทั้ง 4 ข้อเลยครับ" · state ส่งทุกครั้งที่บันทึก ~950 KB):
+#  lifecycle = ข้อมูลเรียนรู้ของโหมดการ์ด (ปิดตั้งแต่ 25 ธ.ค.) · api_pb = ⑮ หยุดสร้างไม้แล้ว · api_value/api_value365 = ⑨ ⑨b หยุดนับ ·
+#  apifb_probe = ผลกดทดสอบ API-Football ครั้งเดียว · ตอนดึงจากชีตเก็บค่าในเครื่องไว้ (pull_remote) · ไฟล์ในเครื่องหาย = คีย์เหล่านี้หาย (ยอมรับแล้ว)
+PUSH_SKIP = ("lifecycle", "api_pb", "api_value", "api_value365", "apifb_probe")
+PUSH_REPORTS = 2                                      # state["ai_reports"] ที่ส่งขึ้นชีต (weekly.RP_KEEP)
+
+
+def push_state(state):
+    """สำเนาตื้นของ state ที่ส่งขึ้นชีต: ไม่มี PUSH_SKIP · ai_reports เหลือ PUSH_REPORTS อันล่าสุด"""
+    out = {k: v for k, v in (state or {}).items() if k not in PUSH_SKIP}
+    if isinstance(out.get("ai_reports"), list):
+        out["ai_reports"] = out["ai_reports"][:PUSH_REPORTS]
+    return out
+
+
 def remote_push(state, history):
+    state = push_state(state)
     be = remote_backend()
     if not be:
         return False
@@ -5385,6 +5401,9 @@ class Store:
         if st_ is None and hi is None:
             return True
         if st_ is not None:
+            for k_ in PUSH_SKIP:                            # คีย์ที่ไม่ส่งขึ้นชีต: เก็บค่าในเครื่องไว้
+                if k_ not in st_ and k_ in (self.state or {}):
+                    st_[k_] = self.state[k_]
             self.state = st_
         merged = 0
         if hi is not None:

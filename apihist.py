@@ -23,7 +23,9 @@ HIST_MAX_BOOST = 400     # ช่วงโควตาพิเศษของ k
 HIST_GAP_BOOST = 2
 # ใช้ iSports เต็มที่ (24 ธ.ค. 2026 เจ้าของ: "คลังย้อนหลังสามารถใช้ iSports ได้อย่างเต็มที่") -> เมื่อราคาย้ายไป API-Football แล้ว
 # (apiodds.PX_SRC "af") คลังมีเธรดของตัวเอง เรียกต่อเนื่องจน API แจ้งว่า key หมด (เว้นระยะตาม livescore._get_paced เท่านั้น)
-HIST_VER = 3                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
+HIST_VER = 4                 # เปลี่ยนเมื่อแก้ลูป -> เธรดเก่าหยุด
+HIST_OFF = True              # ⏹️ หยุดเก็บคลัง (เจ้าของสั่ง 1 ม.ค. 2027 "ทำทั้ง 4 ข้อเลยครับ"): key โบนัส iSports หมด 31 ธ.ค. · เธรดนี้กินเครื่องมากสุด ·
+                             #  ไม่มีระบบไหนใช้ตัดสินใจ (ใช้คลัง 📦 afarch / 🛤️ afpath ของ API-Football แทน) · ข้อมูลเดิมอยู่ครบ · False = เก็บต่อ
 HIST_MAX_FULL = 100000       # ครั้ง/วัน (ไม่จำกัดจริง ๆ · หยุดเมื่อ API แจ้งว่าหมด)
 HIST_IDLE = 300              # วินาที: ไม่มีคู่ให้เก็บ/โควตาหมด -> รอเท่านี้แล้วลองใหม่
 HIST_DAYS = 10               # วัน: โหมดเต็มที่เลือกคู่จากตารางแข่งวันนี้ + ข้างหน้าเท่านี้วัน (25 ธ.ค. 2026: 4 -> 10 ได้ทีมมากขึ้นก่อน iSports หมดสิทธิ์)
@@ -212,6 +214,8 @@ def pick(d, sched, now, our_lgs):
 
 def step(data_dir, key, sched, now, kos=(), our_lgs=()):
     """หนึ่งรอบ (เรียกจากเธรด apiodds ทุกนาที) -> จำนวนนัดใหม่ที่เก็บ หรือ None ถ้าไม่ได้เรียก"""
+    if HIST_OFF:
+        return None
     import livescore as LS
     day = now.strftime("%Y-%m-%d")
     if _NEXT.get(data_dir) and now < _NEXT[data_dir]:
@@ -271,7 +275,11 @@ def _loop(data_dir, ver):
     sched, sat = {}, 0.0
     while True:
         mod = __import__("sys").modules.get("apihist")
-        if mod is None or getattr(mod, "HIST_VER", None) != ver or not mod.full():
+        if mod is None or getattr(mod, "HIST_VER", None) != ver or not mod.full() or getattr(mod, "HIST_OFF", False):
+            try:
+                flush(data_dir)
+            except Exception:  # noqa
+                pass
             return
         key = mod.STATUS.get("_key")
         wait = HIST_IDLE
@@ -309,7 +317,7 @@ def ensure(data_dir, key):
     """เริ่มเธรดคลัง (โหมดเต็มที่เท่านั้น) · อัปเดต key"""
     if key and key != "-":
         STATUS["_key"] = key
-    if not full() or not STATUS.get("_key"):
+    if HIST_OFF or not full() or not STATUS.get("_key"):
         return
     name = f"apihist-{HIST_VER}"
     if any(t.name == name and t.is_alive() for t in threading.enumerate()):
