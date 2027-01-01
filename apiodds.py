@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 62                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 63                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -278,7 +278,8 @@ def cycle(data_dir, key, now=None):
     due = {rid: v for rid, v in db["map"].items()
            if rid in pend and _parse_t(v["ko"]) and _parse_t(v["ko"]) > now}
     kos = [_parse_t(v["ko"]) for v in due.values()] + ([] if scan_over() else [_parse_t(k) for k in SC.watch_kos(scan, now)
-                                                                               + SC.watch_kos(db.setdefault("scan_h", {}), now)])
+                                                                               + SC.watch_kos(db.setdefault("scan_h", {}), now)
+                                                                               + SC.watch_kos(db.setdefault("scan_x", {}), now)])
     last = _parse_t(db.get("odds_at"))
     gap = (now - last).total_seconds() if last else 1e9
     closing = any(k and (k - now).total_seconds() <= AO_CLOSE_WIN * 60 for k in kos)
@@ -445,6 +446,10 @@ def cycle(data_dir, key, now=None):
                 SC.update(db.setdefault("scan_h", {}), snaps, sched, now, half=True)
             except Exception:  # noqa
                 pass
+            try:                                       # ④x ราคาหลุดตลาด 1X2 (1 ม.ค. 2027 · ตัวนับแยก)
+                SC.update(db.setdefault("scan_x", {}), snaps, sched, now, x=True)
+            except Exception:  # noqa
+                pass
             try:                                       # 🧩 สเตปประจำวัน จากไม้ ④/④h ของระบบที่ผ่านเกณฑ์ (31 ธ.ค. 2026)
                 import stepbet as SB
                 SB.note(db, now, SB.load(data_dir))
@@ -508,6 +513,7 @@ def cycle(data_dir, key, now=None):
         if not scan_over():
             AR.fill(list((scan.get("flags") or {}).values()) + list(((db.get("move") or {}).get("flags") or {}).values())
                     + list(((db.get("scan_h") or {}).get("flags") or {}).values())
+                    + list(((db.get("scan_x") or {}).get("flags") or {}).values())
                     + list(((db.get("flow") or {}).get("flags") or {}).values())
                     + list(((db.get("sharp") or {}).get("flags") or {}).values())
                     + list(((db.get("value") or {}).get("flags") or {}).values())
@@ -543,7 +549,7 @@ def cycle(data_dir, key, now=None):
         miss.pop(rid, None)
     with _LOCK:
         cur = load(data_dir)
-        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "scan_h", "step", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend", "pb",
+        for k in ("tried", "odds_at", "calls", "calls_by", "calls_k", "miss", "scan", "scan_h", "scan_x", "step", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend", "pb",
                   "af_scan_at", "afopen", "afearly", "afupd", "af_last", "af_calls", "px_src", "px_at", "afsx", "afsx_at"):
             if k in db:
                 cur[k] = db[k]
@@ -746,6 +752,8 @@ def open_snapshot(db, now):
             "scan_day": {d: n for d, n in (sc.get("day") or {}).items() if d >= t[:10]},
             "scan_h": {k: _strip(f) for k, f in (((db.get("scan_h") or {}).get("flags")) or {}).items() if f.get("ko", "") > t},
             "scan_h_day": {d: n for d, n in (((db.get("scan_h") or {}).get("day")) or {}).items() if d >= t[:10]},
+            "scan_x": {k: _strip(f) for k, f in (((db.get("scan_x") or {}).get("flags")) or {}).items() if f.get("ko", "") > t},
+            "scan_x_day": {d: n for d, n in (((db.get("scan_x") or {}).get("day")) or {}).items() if d >= t[:10]},
             "move_day": {d: n for d, n in (mv.get("day") or {}).items() if d >= t[:10]},
             "flow_day": {d: n for d, n in (fw.get("day") or {}).items() if d[:10] >= t[:10]},
             "sharp": {k: _strip(f) for k, f in (sh.get("flags") or {}).items() if f.get("ko", "") > t and SH.counted(f)},
@@ -783,6 +791,7 @@ def restore_open(state, db, now):
     n = 0
     for kind, tag, key_of, kept in (("scan", "scan", lambda f: f'{f["mid"]}:{f["kind"]}:{f["side"]}', state.get("api_scan") or []),
                                     ("scan_h", "scan_h", lambda f: f'{f["mid"]}:{f["kind"]}:{f["side"]}', state.get("api_scan_h") or []),
+                                    ("scan_x", "scan_x", lambda f: f'{f["mid"]}:{f["kind"]}:{f["side"]}', state.get("api_scan_x") or []),
                                     ("move", "move", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_move") or []),
                                     ("flow", "flow", lambda f: f'{f["mid"]}|{f["kind"]}', state.get("api_flow") or []),
                                     ("sharp", "sharp", lambda f: f'{f["mid"]}|{f["kind"]}|{f["bid"]}', state.get("api_sharp") or []),
@@ -996,7 +1005,7 @@ def apply(store, now=None):
             n_ += restore_cache(store.state, db, now)      # ข้อมูลชั่วคราว (ตัวนับ call · รอบก่อน ④⑤⑧ · เส้นทาง ⑦) จากชีต
             if n_:
                 cur = load(store.dir)
-                for k in ("scan", "scan_h", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend", "calls", "calls_k", "calls_by"):
+                for k in ("scan", "scan_h", "scan_x", "move", "flow", "sharp", "value", "value365", "fhauto", "fh05", "fh05u", "fh05p", "fh05pu", "trend", "calls", "calls_k", "calls_by"):
                     if k in db:
                         cur[k] = db[k]
                 save(store.dir, cur)
@@ -1169,21 +1178,22 @@ def apply(store, now=None):
             dirty = True
     except Exception:  # noqa
         pass
-    kept_h = store.state.setdefault("api_scan_h", [])      # ④h ราคาหลุดครึ่งแรก (31 ธ.ค. 2026) · แบบเดียวกับ ④
-    byh = {(x.get("mid"), x.get("kind"), x.get("side")): x for x in kept_h}
-    for fl in ((db.get("scan_h") or {}).get("flags") or {}).values():
-        k3 = (fl["mid"], fl["kind"], fl["side"])
-        if fl.get("ko", "") <= t and fl.get("close") and k3 not in byh:
-            fl = dict(fl)
-            SC.close_fix(fl)
-            kept_h.append(fl)
-            byh[k3] = fl
-            dirty = True
-        elif k3 in byh and fl.get("res") is not None and byh[k3].get("res") is None:
-            byh[k3]["res"] = fl["res"]
-            if fl.get("ft") is not None:
-                byh[k3]["ft"] = fl["ft"]
-            dirty = True
+    for dbk_, stk_ in (("scan_h", "api_scan_h"), ("scan_x", "api_scan_x")):   # ④h ครึ่งแรก (31 ธ.ค. 2026) · ④x 1X2 (1 ม.ค. 2027) · แบบเดียวกับ ④
+        kept_h = store.state.setdefault(stk_, [])
+        byh = {(x.get("mid"), x.get("kind"), x.get("side")): x for x in kept_h}
+        for fl in ((db.get(dbk_) or {}).get("flags") or {}).values():
+            k3 = (fl["mid"], fl["kind"], fl["side"])
+            if fl.get("ko", "") <= t and fl.get("close") and k3 not in byh:
+                fl = dict(fl)
+                SC.close_fix(fl)
+                kept_h.append(fl)
+                byh[k3] = fl
+                dirty = True
+            elif k3 in byh and fl.get("res") is not None and byh[k3].get("res") is None:
+                byh[k3]["res"] = fl["res"]
+                if fl.get("ft") is not None:
+                    byh[k3]["ft"] = fl["ft"]
+                dirty = True
     try:                                                   # สำรองไม้ที่ยังไม่เตะ (เปลี่ยนเมื่อมีไม้ใหม่/ไม้เตะ เท่านั้น)
         snap = open_snapshot(db, now)
         if snap != store.state.get("api_open"):
