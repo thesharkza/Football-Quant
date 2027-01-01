@@ -25,6 +25,7 @@
   · แทง (สูง ⑭p / ต่ำ ⑭up) ที่ราคาดีสุดของทุกเจ้าเมื่อ (1 + น้ำ) × โอกาสยุติธรรม − 1 ≥ 3% · ไม่ถึง = ข้าม (ev)
   · ราคาปิด ผล และเกณฑ์ผ่านเหมือน ⑭: 150 ไม้ที่มีสกอร์ครึ่งแรก · กำไร > 0 · z ≥ 2 · นับคู่ที่เตะตั้งแต่ FP_FROM
   · เก็บ evt (ค่าได้เปรียบตามตาราง ⑭) ไว้ดูเทียบเท่านั้น"""
+from pmark import pm as _pm
 from datetime import datetime, timedelta
 
 F5_FROM = "2026-12-26 00:00"     # เวลาเตะ (ไทย)
@@ -213,7 +214,7 @@ def stats(done):
     m = q._vs_noskill(items)
     n = m["n"]
     crit = [("ไม้ที่มีสกอร์ครึ่งแรก", f"≥ {F5_NEED}", str(n), n >= F5_NEED),
-            ("กำไร (ราคาดีสุดตอนปิด)", "> 0", f'{m["profit"]:+.2f} หน่วย' if n else "—", (m["profit"] > 0) if n else None),
+            ("กำไร (ราคาดีสุดตอนปิด)", "> 0", f'{_pm(m["profit"], 2)} หน่วย' if n else "—", (m["profit"] > 0) if n else None),
             ("z เทียบคนแทงสุ่ม", f"≥ {F5_Z:g}", f'{m["z"]:.2f}' if n else "—", (m["z"] >= F5_Z) if n else None)]
     if n < F5_NEED:
         verdict = f"รอข้อมูล: {n}/{F5_NEED} ไม้"

@@ -8,6 +8,7 @@
         เหตุผล: ย้อนหลัง ≤ 2.25 ทั้งสองตัวกำไรกว่า (+12% / +17% เทียบ +5%) · ตาราง ⑭ เคยเห็นว่าโอกาสมีประตูครึ่งแรกที่เรตต่ำถูกประเมินสูงเกิน
 นับเฉพาะไม้ที่ ④e: เจอ (at) / ⑭: เตะ (ko) ตั้งแต่ SS_FROM · ไม่เรียก API เพิ่ม ไม่เก็บอะไรเพิ่ม (อ่านจากไม้ของตัวหลัก)
 """
+from pmark import pm as _pm
 SS_FROM = "2027-01-01 09:00"      # เวลาไทย · หลัง deploy (ห้ามแก้)
 E4_MIN = 0.03
 L14_MAX = 2.25
@@ -53,7 +54,7 @@ def gate_rows(state):
         r = f14_stats(state, side)
         out.append({"name": nm + " (API)", "kind": "ราคาจาก API", "crit": f"≥{F5.F5_NEED} ไม้ · กำไร > 0 · z ≥ {F5.F5_Z:g}",
                     "n": r["n"], "need": F5.F5_NEED, "mean": None, "z": r["z"], "status": _st(r["verdict"]),
-                    "ref": (f'กำไร {r["profit"]:+.2f} หน่วย · ' if r["n"] else "") + f"นับคู่ที่เตะตั้งแต่ {SS_FROM}",
+                    "ref": (f'กำไร {_pm(r["profit"], 2)} หน่วย · ' if r["n"] else "") + f"นับคู่ที่เตะตั้งแต่ {SS_FROM}",
                     "_rows": r["rows"], "_bet": F5.bet, "_judged": lambda f: F5.bet(f) is not None})
     return out
 
@@ -67,7 +68,7 @@ def lines(state):
                    + (f" · CLV {r['mean']:+.2%}" if r["mean"] is not None else ""))
         for side, nm in F14:
             r = f14_stats(state, side)
-            out.append(f"- {nm}: {r['verdict']}" + (f" · กำไร {r['profit']:+.2f} หน่วย" if r["n"] else ""))
+            out.append(f"- {nm}: {r['verdict']}" + (f" · กำไร {_pm(r['profit'], 2)} หน่วย" if r["n"] else ""))
     except Exception:  # noqa
         pass
     return out
@@ -83,4 +84,4 @@ def caption_f14(state, side):
     r = f14_stats(state, side)
     nm = dict(F14)[side]
     return (f"{nm} (ตัวนับคู่ขนาน · คุณสั่ง 1 ม.ค. 2027): นับคู่ที่เตะตั้งแต่ {SS_FROM} · เกณฑ์เดียวกับ ⑭ · {r['verdict']}"
-            + (f" · กำไร {r['profit']:+.2f} หน่วย" if r["n"] else ""))
+            + (f" · กำไร {_pm(r['profit'], 2)} หน่วย" if r["n"] else ""))

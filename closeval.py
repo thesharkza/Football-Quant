@@ -102,7 +102,8 @@ def fmt(s):
     """stats -> ข้อความสั้นในตาราง"""
     if not s or not s.get("n"):
         return "—"
-    return f'{s["mean"]:+.2%} ({s["n"]} ไม้' + (f' · เปลี่ยนเรต {s["n_step"]}' if s["n_step"] else "") + ")"
+    from pmark import pm
+    return f'{pm(s["mean"], 2, pct=True)} ({s["n"]} ไม้' + (f' · เปลี่ยนเรต {s["n_step"]}' if s["n_step"] else "") + ")"
 
 
 _LOADED_AT = __import__("time").time()

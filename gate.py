@@ -9,6 +9,7 @@
 - ระบบที่มีเกณฑ์ของตัวเองอยู่แล้ว ใช้เกณฑ์เดิม: บทสรุป (verdict.stats), AI (askai.stats), ④ ⑤ ⑦ (CLV ≥ +1.0% z ≥ 2 ตามจำนวนของแต่ละอัน)
 - ไม่มีระบบไหนผ่าน -> โหมดไม้กระดาษ (ป้ายเตือนบนบทสรุปทุกใบ) · มีระบบผ่าน -> บอกว่าระบบไหนผ่าน ให้ใช้ไม้ของระบบนั้น"""
 
+from pmark import pm as _pm
 import math
 import statistics as _st
 
@@ -222,7 +223,7 @@ def table(history, state):
         rows.append({"name": "📌 บทสรุป (เกณฑ์ของตัวเอง)", "kind": "ระบบวิเคราะห์",
                      "crit": f"≥{V.VERD_NEED} ไม้ · กำไร > 0 · CLV > 0", "n": F["n"], "need": V.VERD_NEED, "mean": cf[1], "z": None,
                      "status": {"pending": "wait"}.get(vs["verdict"], vs["verdict"]),
-                     "ref": f'กำไร {F["profit"]:+.1f} หน่วย' + (f" · CLV {cf[0]} ไม้" if cf[0] else "")})
+                     "ref": f'กำไร {_pm(F["profit"], 1)} หน่วย' + (f" · CLV {cf[0]} ไม้" if cf[0] else "")})
     except Exception:  # noqa
         pass
     try:                                               # กรอบ 🧭 CLV อัตโนมัติ 2 กฎ (greenflow.py · นับตั้งแต่เวลาของแต่ละกฎ)
@@ -233,7 +234,7 @@ def table(history, state):
             rows.append({"name": ru["name"], "kind": "ระบบวิเคราะห์",
                          "crit": f"≥{GF.GF_NEED} ไม้ · CLV ราคาดีสุด ≥ {GF.GF_CLV:+.1%} · z ≥ {GF.GF_Z:g}", "n": g["n"], "need": GF.GF_NEED,
                          "mean": g["mean"], "z": g["z"], "status": _status(g["n"], g["mean"], g["z"]),
-                         "ref": ru["ref"] + (f' · ไปข้างหน้า กำไร {g["profit"]:+.1f} หน่วย ({g["settled"]} ไม้)' if g["settled"] else "")})
+                         "ref": ru["ref"] + (f' · ไปข้างหน้า กำไร {_pm(g["profit"], 1)} หน่วย ({g["settled"]} ไม้)' if g["settled"] else "")})
     except Exception:  # noqa
         pass
     try:                                               # AI: เกณฑ์เดิมของ askai.py
@@ -243,7 +244,7 @@ def table(history, state):
         rows.append({"name": "🤖 AI วิเคราะห์ (ไม้ที่ AI แทง)", "kind": "ระบบวิเคราะห์", "crit": f"≥{AI.AI_NEED} ไม้ · กำไร > 0 · CLV > 0",
                      "n": S["n"], "need": AI.AI_NEED, "mean": c[1], "z": None,
                      "status": "pass" if s["pass"] else ("wait" if S["n"] < AI.AI_NEED else "fail"),
-                     "ref": f'กำไร {S["profit"]:+.1f} หน่วย · รอผล {s["pending"]}'})
+                     "ref": f'กำไร {_pm(S["profit"], 1)} หน่วย · รอผล {s["pending"]}'})
     except Exception:  # noqa
         pass
     api = []
@@ -322,14 +323,14 @@ def table(history, state):
         rows.append({"name": "⑫ สูงครึ่งแรกอัตโนมัติ (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
                      "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                     "ref": f'กำไร {_pm(r["profit"], 2)} หน่วย' if r["n"] else "",
                      "_rows": r["rows"], "_bet": FA.bet, "_judged": lambda f: FA.bet(f) is not None})
         r = FA.stats(state.get("fh_auto") or [], "b")           # ⑫b ต่อ ≥ 1.5 + สูง ≥ 3.5 (23 ธ.ค. 2026)
         v = r["verdict"]
         rows.append({"name": "⑫b สูงครึ่งแรก ต่อ ≥ 1.5 + สูง ≥ 3.5 (API)", "kind": "ราคาจาก API", "crit": f"≥{FA.FHA_NEED} ไม้ · กำไร > 0 · z ≥ {FA.FHA_Z:g}",
                      "n": r["n"], "need": FA.FHA_NEED, "mean": None, "z": r["z"],
                      "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                     "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                     "ref": f'กำไร {_pm(r["profit"], 2)} หน่วย' if r["n"] else "",
                      "_rows": r["rows"], "_bet": FA.bet, "_judged": lambda f: FA.bet(f) is not None})
         import fh05 as F5                                       # ⑭ สูงครึ่งแรก 0.5 ราคาดีกว่ายุติธรรม (25 ธ.ค. 2026)
         for sd in F5.SIDES.values():                            # ⑭ สูง · ⑭u ต่ำ (ไม่มีประตูครึ่งแรก)
@@ -338,7 +339,7 @@ def table(history, state):
             rows.append({"name": sd["name"] + " (API)", "kind": "ราคาจาก API", "crit": f"≥{F5.F5_NEED} ไม้ · กำไร > 0 · z ≥ {F5.F5_Z:g}",
                          "n": r["n"], "need": F5.F5_NEED, "mean": None, "z": r["z"],
                          "status": "pass" if v.startswith("ผ่าน") else ("fail" if v.startswith("ไม่ผ่าน") else "wait"),
-                         "ref": f'กำไร {r["profit"]:+.2f} หน่วย' if r["n"] else "",
+                         "ref": f'กำไร {_pm(r["profit"], 2)} หน่วย' if r["n"] else "",
                          "_rows": r["rows"], "_bet": F5.bet, "_judged": lambda f: F5.bet(f) is not None})
     except Exception:  # noqa
         pass
