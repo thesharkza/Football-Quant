@@ -189,6 +189,20 @@ def systems(history):
 #  ⑤ −3.3% และ ⑤r ฝั่งตรงข้ามก็ −4.9% · ⑮ 16 ชุดติดลบทุกชุด) · ยังนับเบื้องหลัง (ตัวกรอง ⑤p ⑦p ⑧p ⑬p อ่านไม้จากระบบพวกนี้)
 #  · ตาราง 🏁 แยกไปไว้ใน expander "ระบบที่เลิกใช้" · เกณฑ์ไม่เปลี่ยน · ⑮ หยุดสร้างไม้ใหม่ (perbook.PB_STOP)
 RETIRED = {"⑤", "⑤n", "⑤w", "⑤r", "⑦", "⑧", "⑬", "⑬n", "⑮"}
+# 🗄️ ระบบที่ไม่มีวันได้ไม้ใหม่ (เจ้าของสั่ง 1 ม.ค. 2027 "ทำทั้ง 4 ข้อเลยครับ"): ⑨ ⑨b หยุดนับ 23 ธ.ค. · ⑩ อ่านไม้ ⑤/⑧ และงาน Gemini ปิด ·
+#  ⑪ ใช้คิว ⚡ ที่ปิดไปกับโหมดการ์ด · ⑭ ⑭p 6 วัน 0 ไม้ (ราคาฝั่งสูงไม่เคยได้เปรียบถึง 3%) · แถว "ระบบวิเคราะห์" ทั้งหมดเมื่อปิดโหมดการ์ด
+#  · ย้ายไป expander เดียวกัน · ยังนับตามเดิม (ถ้ามีไม้) · เกณฑ์ไม่เปลี่ยน
+STOPPED = {"⑨", "⑨b", "⑩", "⑪", "⑭", "⑭p"}
+
+
+def retire_of(x, card_off=True):
+    """-> "flow" (ระบบไหลราคาที่เลิกใช้) / "card" (ระบบวิเคราะห์ในโหมดการ์ดที่ปิดแล้ว) / "stop" (ไม่มีไม้ใหม่) / "" (ตารางหลัก)"""
+    t = str(x.get("name", "")).split(" ")[0]
+    if t in RETIRED:
+        return "flow"
+    if card_off and x.get("kind") == "ระบบวิเคราะห์":
+        return "card"
+    return "stop" if t in STOPPED else ""
 
 
 def table(history, state):
@@ -345,8 +359,9 @@ def table(history, state):
     except Exception:  # noqa
         pass
     rows = [_finish(x) for x in rows]
-    for x in rows:                                     # 🗄️ ระบบไหลราคาที่เลิกใช้ (1 ม.ค. 2027) · ยังนับ แต่แสดงแยก
-        x["retired"] = str(x.get("name", "")).split(" ")[0] in RETIRED
+    co = (state or {}).get("card_off", True) is not False
+    for x in rows:                                     # 🗄️ ระบบที่เลิกใช้/ไม่มีไม้ใหม่ (1 ม.ค. 2027) · ยังนับ แต่แสดงแยก
+        x["retired"] = retire_of(x, co)
     order = {"pass": 0, "wait": 1, "fail": 2, "stop": 3}
     rows.sort(key=lambda x: (order.get(x["status"], 3), -(x["mean"] if x["mean"] is not None else -9), -x["n"]))
     return rows

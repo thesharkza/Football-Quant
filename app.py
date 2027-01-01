@@ -1450,48 +1450,25 @@ def api_scan_open():
     return sorted(fl, key=lambda f: f["ko"]), SC
 
 
+_RET_SV = {"⑤w", "⑤n", "⑬n", "⑤r"}               # ตัวนับคู่ขนานของระบบไหลราคาที่เลิกใช้ (ย้ายไปท้ายแท็บ 1 ม.ค. 2027)
+
+
 def api_compare_section(store_):
     """แท็บราคา: ทดลอง key iSportsAPI (19 ธ.ค. 2026) · 4 การทดสอบ เกณฑ์เขียนไว้ก่อนเริ่มนับ · สรุปไว้ตัดสินใจซื้อแพ็กเกจ"""
     import apiodds as AO
     import apiscan as SC
     import pandas as pd
-    hist = store_.history
-    r_close, r_ana, r_fh = AO.compare(hist), AO.compare_ana(hist), AO.compare_fh(hist)
     r_scan = SC.stats(store_.state.get("api_scan") or [])
-    import apimove as MV
-    import apipar as PA
-    r_mv = MV.stats(store_.state.get("api_move") or [])
-    r_par = PA.stats(hist)
-    import apiflow as FL
-    r_fl = FL.stats(store_.state.get("api_flow") or [])
-    import apisharp as SH
-    r_sh = SH.stats(store_.state.get("api_sharp") or [])
-    import apivalue as VL
-    r_vl = VL.stats(store_.state.get("api_value") or [])
-    r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
-    import apitrend as TR
     import shadow as SV
-    r_tr = TR.stats(store_.state.get("api_trend") or [])
     st.subheader("🧪 ทดลอง API (ช่วง key ทดลอง)")
     quota_line()
     refresh_button(store_, "ps")
     st.caption(f"เริ่มนับ {AO.AOC_FROM[:10]} · เกณฑ์ทุกข้อเขียนไว้ก่อนเริ่มนับ (ไม่ขยับภายหลัง) · ผ่าน = ใช้ API แทนงานที่ทำเองได้ / มีประโยชน์จริง")
-    st.dataframe(pd.DataFrame([
-        {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
-        {"การทดสอบ": "② ราคาตอนวิเคราะห์ (ใส่ชื่อทีมแทนรูป)", "ผล": r_ana["verdict"]},
-        {"การทดสอบ": "③ ราคาครึ่งแรกอัตโนมัติ", "ผล": r_fh["verdict"]},
-        {"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]},
-        {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
-        {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
-        {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
-        {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
-        {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
-        {"การทดสอบ": "⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_v3["verdict"]},
-        {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
-        {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)},
-        {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]
-        + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()]),
+    st.dataframe(pd.DataFrame([{"การทดสอบ": "④ ตัวหาราคาหลุดทั้งตลาด", "ผล": r_scan["verdict"]}]
+        + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()
+           if nm_.split(" ")[0] not in _RET_SV]),
         hide_index=True, use_container_width=True)
+    st.caption("ระบบที่เลิกใช้หรือหมดหน้าที่ (①②③⑥ ⑤ ⑦ ⑧ ⑨ ⑩ ⑪ ⑬ ⑮ ⑤w ⑤n ⑬n ⑤r) อยู่ท้ายแท็บ · เปิดสวิตช์ \"🗄️ แสดงระบบที่เลิกใช้\" เพื่อดู")
     with st.expander("⑤w ⑤n ⑬n ⑤r ⑤p ⑦p ⑧p ⑬p ตัวนับคู่ขนาน (เริ่มนับ " + SV.SV_FROM + " · ตัวกรอง Pinnacle " + SV.PF_FROM + ")"):
         st.caption("ลงทะเบียน 23 ธ.ค. 2026 ก่อนเริ่มนับ · ใช้ไม้ของ ⑤/⑬ เดิม กรองด้วยน้ำตอนเข้า (เท่าเกณฑ์พอดี = ผ่าน) · "
                    "⑤r = แทงฝั่งตรงข้ามของทุกไม้ ⑤ ที่น้ำดีสุดฝั่งตรงข้ามตอนเห็น (เก็บตั้งแต่ 23 ธ.ค.) · "
@@ -1535,6 +1512,91 @@ def api_compare_section(store_):
     except Exception:  # noqa
         pass
 
+    with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
+        st.caption(f"กฎรุ่น {SC.AS_RV} (26 ธ.ค. 2026 · ปรับให้เข้ากับ API-Football): เจ้าใดก็ได้ยกเว้น Pinnacle ที่อยู่เรตเดียวกับ Pinnacle "
+                   f"ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle (ตัดค่าต๋งแล้ว) ≥ {SC.AS_EV4:.0%} · ไม่ต้องรอเรตขยับ · คู่ละ 1 ไม้ ไม่เกิน {SC.AS_MAX4} ไม้/วัน "
+                   f"· ตัวกรองราคาค้าง/ผิด: ได้เปรียบไม่เกิน {SC.AS_EV_MAX:.0%} และค่าต๋งของเจ้านั้น (และ Pinnacle) ≥ {SC.AS_MARGIN_MIN:.1%} "
+                   f"· CLV เทียบ Pinnacle ตอนปิด · ไม้กฎรุ่น 1–3 ไม่นับแล้ว")
+        try:
+            _flt = (AO.load(DATA_DIR).get("scan") or {}).get("filt") or {}
+            if _flt:
+                st.caption("ตัวกรองทิ้งไป (ดูประกอบ): " + " · ".join(
+                    f'{d[5:]} ได้เปรียบเกิน {v.get("evmax", 0)} · ค่าต๋งต่ำ {v.get("margin", 0)}' for d, v in sorted(_flt.items())))
+        except Exception:  # noqa
+            pass
+        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM4[:16]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
+                   f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
+        st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
+        fo, ag = r_scan["moved"]
+        if fo or ag:
+            st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+        st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(r_scan["rows"], AR.line_scan)))
+        try:                                           # ④e ตัวนับคู่ขนาน (1 ม.ค. 2027)
+            import subsets as SS
+            st.caption(SS.caption_e4(store_.state))
+        except Exception:  # noqa
+            pass
+        _sp = SC.pin_split(r_scan["rows"])
+        if any(g[1] for g in _sp):
+            _rw = []
+            for _nm, _fl, _cv in _sp:
+                _n, _m, _z = SC.mzn(_cv)
+                _rw.append({"กลุ่ม": _nm, "ไม้": len(_fl), "CLV เฉลี่ย": "—" if _m is None else f"{_m:+.2%}",
+                            "z": "—" if _z is None else f"{_z:+.1f}",
+                            "ทิศเรต (ตาม/สวน)": (f'{sum(f["close"]["dir"] == "for" for f in _fl)}/{sum(f["close"]["dir"] == "against" for f in _fl)}'
+                                               if _fl and not _cv else ""),
+                            "ผลจริง": AR.text(AR.summary(_fl, AR.line_scan)) if _fl else ""})
+            st.markdown("**แยกตามว่า Pinnacle ขยับก่อนปิดไหม** (ดูประกอบ ไม่อยู่ในเกณฑ์)")
+            st.dataframe(pd.DataFrame(_rw), hide_index=True, use_container_width=True)
+            st.caption(f"API-Football อัปเดตราคาราว 2 ชม./ครั้ง · ไม้ที่โอกาสยุติธรรม Pinnacle ตอนปิดต่างจากตอนเจอไม่ถึง {SC.PIN_MOVE_P * 100:.1f} จุด "
+                       "นับเป็น \"ค้าง\": CLV เท่ากับได้เปรียบตอนเจอ จึงบอกไม่ได้ว่าตลาดเห็นด้วย · กลุ่ม \"ขยับ\" คือหลักฐานที่เชื่อได้กว่า")
+        if r_scan["rows"]:
+            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
+                                        "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
+                                        "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
+                                        "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
+                                                "ไม่มีราคาปิด (ดึงห่างเตะเกิน 15 นาที)" if f["close"].get("late") else
+                                                "ไม่มีราคาปิด (ไม่มี Pinnacle ตอนปิด)" if f["close"].get("nopin") else
+                                                ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
+                                        "ผลจริง": AR.cell(f, AR.line_scan)}
+                                       for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
+
+    st.divider()
+    if not st.toggle("🗄️ แสดงระบบที่เลิกใช้ (①②③⑥ ⑤ ⑦ ⑧ ⑨ ⑩ ⑪ ⑬ ⑮)", key="ps_retired",
+                     help="คุณสั่ง 1 ม.ค. 2027: ระบบไหลราคาแพ้ราคาปิดทุกตัว · การทดสอบ ①②③⑥ (รูปเทียบ iSports) หมดหน้าที่ · ⑨ หยุดนับ · ⑩ ⑪ ไม่มีไม้ใหม่ · "
+                          "ระบบไหลราคายังนับเบื้องหลัง (ตัวกรอง ⑤p ⑦p ⑧p ⑬p ใช้) · ปิดไว้ = ไม่คำนวณ หน้าเร็วขึ้น"):
+        return
+    hist = store_.history
+    r_close, r_ana, r_fh = AO.compare(hist), AO.compare_ana(hist), AO.compare_fh(hist)
+    import apimove as MV
+    import apipar as PA
+    r_mv = MV.stats(store_.state.get("api_move") or [])
+    r_par = PA.stats(hist)
+    import apiflow as FL
+    r_fl = FL.stats(store_.state.get("api_flow") or [])
+    import apisharp as SH
+    r_sh = SH.stats(store_.state.get("api_sharp") or [])
+    import apivalue as VL
+    r_vl = VL.stats(store_.state.get("api_value") or [])
+    r_v3 = VL.stats(store_.state.get("api_value365") or [], "Bet365")
+    import apitrend as TR
+    r_tr = TR.stats(store_.state.get("api_trend") or [])
+    st.dataframe(pd.DataFrame([
+        {"การทดสอบ": "① ราคาปิด / CLV อัตโนมัติ", "ผล": r_close["verdict"]},
+        {"การทดสอบ": "② ราคาตอนวิเคราะห์ (ใส่ชื่อทีมแทนรูป)", "ผล": r_ana["verdict"]},
+        {"การทดสอบ": "③ ราคาครึ่งแรกอัตโนมัติ", "ผล": r_fh["verdict"]},
+        {"การทดสอบ": "⑤ ตามราคาขยับแรง", "ผล": r_mv["verdict"]},
+        {"การทดสอบ": "⑥ วิเคราะห์คู่ขนานด้วยราคา API (เทียบกับรูป)", "ผล": _par_verdict(r_par)},
+        {"การทดสอบ": "⑦ ทฤษฎีราคาไหล (ราคาเปิด → ไหลขึ้น/ลง)", "ผล": r_fl["verdict"]},
+        {"การทดสอบ": "⑧ เจ้าคมนำตลาด (Sbobet/Pinnacle ขยับก่อน)", "ผล": r_sh["verdict"]},
+        {"การทดสอบ": "⑨ Sbobet ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_vl["verdict"]},
+        {"การทดสอบ": "⑨b Bet365 ดีกว่าราคายุติธรรม Pinnacle", "ผล": r_v3["verdict"]},
+        {"การทดสอบ": "⑩ ข่าวอธิบายราคาขยับ (⑤/⑧ + Gemini)", "ผล": _news_verdict(store_.state)},
+        {"การทดสอบ": "⑪ AI ทายทิศราคาปิด (Gemini)", "ผล": _dir_verdict(store_.state)},
+        {"การทดสอบ": "⑬ ราคาไหลต่อเนื่อง + น้ำฝั่งที่ไหลไปต่ำกว่าเปิด", "ผล": r_tr["verdict"]}]
+        + [{"การทดสอบ": nm_ + " (คู่ขนาน)", "ผล": SV.stats(k_, store_.state)["verdict"]} for k_, (nm_, *_x) in SV.SETS.items()
+           if nm_.split(" ")[0] in _RET_SV]),
+        hide_index=True, use_container_width=True)
     # ---- ราคาขยับแรง (ทาง ก: เทียบ odds/main ระหว่างรอบ)
     try:
         mvd = AO.load(DATA_DIR).get("move") or {}
@@ -1586,54 +1648,6 @@ def api_compare_section(store_):
         st.dataframe(_crit_df(r_fh["crit"]), hide_index=True, use_container_width=True)
         if r_fh["rows"]:
             st.dataframe(pd.DataFrame(r_fh["rows"]).iloc[::-1], hide_index=True, use_container_width=True)
-    with st.expander(f"④ ตัวหาราคาหลุด · {r_scan['verdict']}"):
-        st.caption(f"กฎรุ่น {SC.AS_RV} (26 ธ.ค. 2026 · ปรับให้เข้ากับ API-Football): เจ้าใดก็ได้ยกเว้น Pinnacle ที่อยู่เรตเดียวกับ Pinnacle "
-                   f"ให้น้ำดีกว่าราคายุติธรรมของ Pinnacle (ตัดค่าต๋งแล้ว) ≥ {SC.AS_EV4:.0%} · ไม่ต้องรอเรตขยับ · คู่ละ 1 ไม้ ไม่เกิน {SC.AS_MAX4} ไม้/วัน "
-                   f"· ตัวกรองราคาค้าง/ผิด: ได้เปรียบไม่เกิน {SC.AS_EV_MAX:.0%} และค่าต๋งของเจ้านั้น (และ Pinnacle) ≥ {SC.AS_MARGIN_MIN:.1%} "
-                   f"· CLV เทียบ Pinnacle ตอนปิด · ไม้กฎรุ่น 1–3 ไม่นับแล้ว")
-        try:
-            _flt = (AO.load(DATA_DIR).get("scan") or {}).get("filt") or {}
-            if _flt:
-                st.caption("ตัวกรองทิ้งไป (ดูประกอบ): " + " · ".join(
-                    f'{d[5:]} ได้เปรียบเกิน {v.get("evmax", 0)} · ค่าต๋งต่ำ {v.get("margin", 0)}' for d, v in sorted(_flt.items())))
-        except Exception:  # noqa
-            pass
-        st.caption(f"ทุกราคาหลุดที่เจอตั้งแต่ {SC.AS_FROM4[:16]} วัดด้วยราคาปิด: CLV = (1 + น้ำที่หลุด) × โอกาสยุติธรรมตอนปิด − 1 "
-                   f"(นับเฉพาะคู่ที่ราคาปิดยังเรตเดิม) · ตัดสินเมื่อครบ {SC.AS_NEED} ไม้ · ไม่ต้องรอผลแข่ง")
-        st.dataframe(_crit_df(r_scan["crit"]), hide_index=True, use_container_width=True)
-        fo, ag = r_scan["moved"]
-        if fo or ag:
-            st.caption(f"เรตเปลี่ยนก่อนปิด: ไปทางฝั่งที่หลุด {fo} · สวน {ag} (ดูประกอบ ไม่อยู่ในเกณฑ์)")
-        st.caption("ผลจริง (ดูประกอบ ไม่อยู่ในเกณฑ์ · แทงที่น้ำที่หลุด): " + AR.text(AR.summary(r_scan["rows"], AR.line_scan)))
-        try:                                           # ④e ตัวนับคู่ขนาน (1 ม.ค. 2027)
-            import subsets as SS
-            st.caption(SS.caption_e4(store_.state))
-        except Exception:  # noqa
-            pass
-        _sp = SC.pin_split(r_scan["rows"])
-        if any(g[1] for g in _sp):
-            _rw = []
-            for _nm, _fl, _cv in _sp:
-                _n, _m, _z = SC.mzn(_cv)
-                _rw.append({"กลุ่ม": _nm, "ไม้": len(_fl), "CLV เฉลี่ย": "—" if _m is None else f"{_m:+.2%}",
-                            "z": "—" if _z is None else f"{_z:+.1f}",
-                            "ทิศเรต (ตาม/สวน)": (f'{sum(f["close"]["dir"] == "for" for f in _fl)}/{sum(f["close"]["dir"] == "against" for f in _fl)}'
-                                               if _fl and not _cv else ""),
-                            "ผลจริง": AR.text(AR.summary(_fl, AR.line_scan)) if _fl else ""})
-            st.markdown("**แยกตามว่า Pinnacle ขยับก่อนปิดไหม** (ดูประกอบ ไม่อยู่ในเกณฑ์)")
-            st.dataframe(pd.DataFrame(_rw), hide_index=True, use_container_width=True)
-            st.caption(f"API-Football อัปเดตราคาราว 2 ชม./ครั้ง · ไม้ที่โอกาสยุติธรรม Pinnacle ตอนปิดต่างจากตอนเจอไม่ถึง {SC.PIN_MOVE_P * 100:.1f} จุด "
-                       "นับเป็น \"ค้าง\": CLV เท่ากับได้เปรียบตอนเจอ จึงบอกไม่ได้ว่าตลาดเห็นด้วย · กลุ่ม \"ขยับ\" คือหลักฐานที่เชื่อได้กว่า")
-        if r_scan["rows"]:
-            st.dataframe(pd.DataFrame([{"เตะ": f["ko"][5:], "คู่": f["name"], "ฝั่ง": SC.SIDE_TH[(f["kind"], f["side"])],
-                                        "เรต": _hdp_txt(f["line"] if f["side"] == "a" else -f["line"]) if f["kind"] == "hdp" else f"{f['line']:g}",
-                                        "น้ำ": f"{f['w']:.2f}", "เจ้า": AO.book_label(f["cid"]), "ได้เปรียบตอนเจอ": f"{f['ev']:+.1%}",
-                                        "CLV": (f"{f['close']['clv']:+.1%}" if "clv" in f["close"] else
-                                                "ไม่มีราคาปิด (ดึงห่างเตะเกิน 15 นาที)" if f["close"].get("late") else
-                                                "ไม่มีราคาปิด (ไม่มี Pinnacle ตอนปิด)" if f["close"].get("nopin") else
-                                                ("เรตขยับเข้าข้าง" if f["close"].get("dir") == "for" else "เรตขยับสวน")),
-                                        "ผลจริง": AR.cell(f, AR.line_scan)}
-                                       for f in _by_ko(r_scan["rows"], True)]), hide_index=True, use_container_width=True)
     api_move_par_section(store_, r_mv, r_par)
     api_flow_section(r_fl, store_.state)
     api_trend_section(r_tr, store_.state)
@@ -2359,8 +2373,11 @@ def api_hist_section():
         st.caption(f"คลังข้อมูลย้อนหลังอ่านไม่ได้: {type(ex_).__name__}")
         return
     today = q.now_th("%Y-%m-%d")
-    with st.expander(f"📚 คลังข้อมูลย้อนหลังจาก API · {sm['n']:,} นัด"):
-        if HI.full():
+    with st.expander(f"📚 คลังข้อมูลย้อนหลังจาก API · {sm['n']:,} นัด" + (" · ⏹️ หยุดเก็บแล้ว" if getattr(HI, "HIST_OFF", False) else "")):
+        if getattr(HI, "HIST_OFF", False):
+            st.caption("⏹️ หยุดเก็บแล้ว (คุณสั่ง 1 ม.ค. 2027): key โบนัส iSports หมด 31 ธ.ค. และเธรดนี้กินเครื่องมากที่สุด · "
+                       "ไม่มีระบบไหนใช้ตัดสินใจ · ใช้คลังราคา 📦 และคลังเส้นทางราคา 🛤️ ของ API-Football (แท็บครึ่งแรก) แทน · ข้อมูลเดิมอยู่ครบ ดาวน์โหลดได้ด้านล่าง")
+        elif HI.full():
             hs = HI.STATUS
             st.caption(f"🔋 ใช้ iSports เต็มที่ (เจ้าของสั่ง 24 ธ.ค. 2026 · ราคาย้ายไป API-Football แล้ว): เธรดของคลังเรียก analysis ต่อเนื่อง "
                        f"ทีละคู่จาก iSports ตารางแข่งวันนี้ + {HI.HIST_DAYS} วันข้างหน้า (ทีมที่ยังไม่เคยเก็บก่อน · เก็บซ้ำได้เมื่อเกิน {HI.HIST_RESEEN} วัน) "
@@ -2873,11 +2890,19 @@ def gate_section(store_):
     st.dataframe(_gdf([x for x in rows if not x.get("retired")]), hide_index=True, use_container_width=True)
     _ret = [x for x in rows if x.get("retired")]
     if _ret:
-        with st.expander(f"🗄️ ระบบไหลราคาที่เลิกใช้ ({len(_ret)} ตัวนับ · ยังนับอยู่เบื้องหลัง)"):
-            st.caption("คุณสั่ง 1 ม.ค. 2027: ระบบที่ทายทิศจากการไหลของราคา (⑤ ⑤n ⑤w ⑤r ⑦ ⑧ ⑬ ⑬n ⑮) แพ้ราคาปิดทุกตัว "
-                       "(⑤ −3.3% และ ⑤r ฝั่งตรงข้ามก็ −4.9% = ทิศไม่มีข้อมูล) · เลิกแสดงในตารางหลักและใน Telegram สรุปรายคู่ · "
-                       "ยังนับต่อเพราะตัวกรอง ⑤p ⑦p ⑧p ⑬p (น้ำ ≥ ยุติธรรม Pinnacle) อ่านไม้จากระบบเหล่านี้ · ⑮ หยุดสร้างไม้ใหม่แล้ว · เกณฑ์ไม่เปลี่ยน")
-            st.dataframe(_gdf(_ret), hide_index=True, use_container_width=True)
+        with st.expander(f"🗄️ ระบบที่เลิกใช้หรือไม่มีไม้ใหม่ ({len(_ret)} ตัวนับ · ยังนับอยู่เบื้องหลังถ้ามีไม้)"):
+            for k_, t_, c_ in (
+                    ("stop", "⏸️ ไม่มีไม้ใหม่", "คุณสั่ง 1 ม.ค. 2027: ⑨ ⑨b หยุดนับตั้งแต่ 23 ธ.ค. · ⑩ อ่านไม้จาก ⑤/⑧ ที่เลิกใช้ และงาน Gemini ส่วนนี้ปิด · "
+                                                  "⑪ ใช้คิว ⚡ ที่ปิดไปกับโหมดการ์ด · ⑭ ⑭p นับ 6 วันได้ 0 ไม้ (ราคาฝั่งสูงครึ่งแรกไม่เคยได้เปรียบถึง 3%) · เกณฑ์ไม่เปลี่ยน"),
+                    ("card", "✂️ ระบบวิเคราะห์ในโหมดการ์ด", "โหมดการ์ดปิดตั้งแต่ 25 ธ.ค. 2026 จึงไม่มีระเบียนวิเคราะห์ใหม่ · เปิดโหมดการ์ดกลับเมื่อไหร่ แถวเหล่านี้กลับไปตารางหลัก"),
+                    ("flow", "🌊 ระบบไหลราคาที่เลิกใช้", "คุณสั่ง 1 ม.ค. 2027: ระบบที่ทายทิศจากการไหลของราคา (⑤ ⑤n ⑤w ⑤r ⑦ ⑧ ⑬ ⑬n ⑮) แพ้ราคาปิดทุกตัว "
+                                                        "(⑤ −3.3% และ ⑤r ฝั่งตรงข้ามก็ −4.9% = ทิศไม่มีข้อมูล) · เลิกแสดงในตารางหลักและใน Telegram สรุปรายคู่ · "
+                                                        "ยังนับต่อเพราะตัวกรอง ⑤p ⑦p ⑧p ⑬p (น้ำ ≥ ยุติธรรม Pinnacle) อ่านไม้จากระบบเหล่านี้ · ⑮ หยุดสร้างไม้ใหม่แล้ว · เกณฑ์ไม่เปลี่ยน")):
+                g_ = [x for x in _ret if x.get("retired") == k_]
+                if g_:
+                    st.markdown(f"**{t_}** ({len(g_)})")
+                    st.caption(c_)
+                    st.dataframe(_gdf(g_), hide_index=True, use_container_width=True)
     st.caption(f"💰 ผลจริง = ไม้ที่จบแล้วทั้งหมดในตัวนับ (ได้-เสมอ-เสีย · กำไรที่น้ำที่แทง · z กำไร) วัดคู่กับ CLV ไว้ดูผลระยะยาว · "
                f"🏁 ด่านระยะยาว (ลงทะเบียน 30 ธ.ค. 2026 ก่อนมีระบบผ่าน) ใช้เฉพาะระบบที่ผ่านเกณฑ์ CLV แล้ว: นับไม้ที่มีผลหลังจุดผ่าน "
                f"ตรวจทุก {G.LT_STEP} ไม้ ถ้า z กำไรจริง ≤ {G.LT_Z:g} -> ⛔ หยุดใช้ · ครบ {G.LT_NEED:,} ไม้ ROI > 0 -> ✅ ยืนยันระยะยาว ไม่ถึง -> ⛔ "
@@ -4169,7 +4194,7 @@ with tab3:
             act_rules = sorted(k for k, v in (store.state.get("lifecycle") or {}).items() if v.get("status") == "active")
             if act_rules:
                 st.markdown("**Rule ที่เปิดใช้อยู่ (มีผลต่อการฟันธง)**")
-                lc0_ = store.state["lifecycle"]
+                lc0_ = store.state.setdefault("lifecycle", {})
                 apv_ = set(store.params.get("approved_rules") or [])
                 rows_ar = []
                 for k in act_rules:
@@ -4196,7 +4221,7 @@ with tab3:
                        and (store.state.get("lifecycle") or {}).get(g["id"], {}).get("ready")]
             if g_ready:
                 st.markdown("**อนุมัติ Rule ป้องกัน (ระบบเรียนรู้เอง)** · เปิดใช้แล้ว ไม้ที่ตรงรูปแบบจะถูก “ข้าม”")
-                lcg_ = store.state["lifecycle"]
+                lcg_ = store.state.setdefault("lifecycle", {})
                 st.markdown(html_table(["Rule", "รูปแบบ", "ในอดีต", "ไม้ใหม่ (ใช้ตัดสิน)", "CLV ไม้ใหม่"],
                                        [[g["id"], q.guard_text(g), f"{g['n']} ไม้ {g['profit']:+.1f} (z {g['z']:+.2f})",
                                          f"{lcg_[g['id']].get('oos', {}).get('n', 0)} ไม้ {lcg_[g['id']].get('oos', {}).get('profit', 0):+.1f} "
@@ -4219,7 +4244,7 @@ with tab3:
             if not ready_:
                 st.caption("ยังไม่มี Rule เงาที่ผ่านเกณฑ์ · เมื่อมี จะขึ้นที่นี่ให้อนุมัติทีละข้อ (Rule ที่อนุมัติแล้วจะมีผลต่อการฟันธงนัดถัดไป)")
             else:
-                lc_ = store.state["lifecycle"]
+                lc_ = store.state.setdefault("lifecycle", {})
                 k_tested = sum(1 for k, v in lc_.items() if k in q.EXPERIMENTAL and v.get("status") in ("shadow", "retired", "active"))
                 rows_ = []
                 for k in ready_:
@@ -4341,14 +4366,15 @@ with tab_ps:
     if _tab_open(tab_ps):
         store = page_store()
         try:
-            import pricestate as PS
-            show(SP.pstate_story(PS.stats(stat_hist(store)), PS), key="pstate")
-        except Exception as _e:  # noqa
-            st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
-        try:
             api_compare_section(store)
         except Exception as _e:  # noqa
             st.error(f"แสดงการเทียบราคา API ไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
+        if ss.get("ps_retired"):                   # แผนที่สถานะราคา (ระเบียนโหมดการ์ด) ย้ายมาอยู่ในส่วนที่เลิกใช้ (1 ม.ค. 2027)
+            try:
+                import pricestate as PS
+                show(SP.pstate_story(PS.stats(stat_hist(store)), PS), key="pstate")
+            except Exception as _e:  # noqa
+                st.error(f"แสดงแผนที่สถานะราคาไม่ได้: {type(_e).__name__}: {str(_e)[:200]}")
 
 # ================================================================ ครึ่งแรก (เริ่มเก็บ 14 ธ.ค. 2026)
 def fh_auto_section(store_):
