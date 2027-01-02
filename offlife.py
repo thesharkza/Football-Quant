@@ -34,6 +34,8 @@ def _side_w(f, px):
             return None, float(px[("h", "d", "a").index(f["side"])]) - 1
         except (ValueError, IndexError, TypeError):
             return None
+    if f["kind"] == "o05":                              # ④o: คลังเก็บ [น้ำสูง, น้ำต่ำ] ไม่มีเรต
+        return None, px[0 if f["side"] == "a" else 1]
     return px[0], (px[1] if f["side"] == "a" else px[2])
 
 
@@ -45,6 +47,9 @@ def _fair(f, pin):
         if f["kind"] == "x12":
             inv = [1 / float(x) for x in pin[:3]]
             return None, inv[("h", "d", "a").index(f["side"])] / sum(inv)
+        if f["kind"] == "o05":
+            ia, ib = 1 / (1 + pin[0]), 1 / (1 + pin[1])
+            return None, (ia if f["side"] == "a" else ib) / (ia + ib)
         ia, ib = 1 / (1 + pin[1]), 1 / (1 + pin[2])
         pa = ia / (ia + ib)
         return pin[0], (pa if f["side"] == "a" else 1 - pa)
@@ -70,12 +75,12 @@ def life(f, m):
     gone = lost = None
     for t in fs:
         cur = _side_w(f, _at(bk, t))
-        same = cur is not None and (f["kind"] == "x12" or abs(cur[0] - f["line"]) < 1e-9) and cur[1] >= f["w"] - LIFE_TOL
+        same = cur is not None and (f["kind"] in ("x12", "o05") or abs(cur[0] - f["line"]) < 1e-9) and cur[1] >= f["w"] - LIFE_TOL
         if gone is None and not same:
             gone = t - t0
         if lost is None:
             fr = _fair(f, _at(pn, t))
-            ok = (cur is not None and fr is not None and (f["kind"] == "x12" or (abs(cur[0] - f["line"]) < 1e-9 and abs(fr[0] - f["line"]) < 1e-9))
+            ok = (cur is not None and fr is not None and (f["kind"] in ("x12", "o05") or (abs(cur[0] - f["line"]) < 1e-9 and abs(fr[0] - f["line"]) < 1e-9))
                   and (1 + cur[1]) * fr[1] - 1 >= SC.AS_EV4)
             if not ok:
                 lost = t - t0
@@ -90,7 +95,7 @@ def _flags(state, db):
     import apiscan as SC
     out, seen = [], set()
     for nm, stk, dbk, fn in (("④", "api_scan", "scan", SC.counted), ("④h", "api_scan_h", "scan_h", SC.counted_h),
-                             ("④x", "api_scan_x", "scan_x", SC.counted_x)):
+                             ("④x", "api_scan_x", "scan_x", SC.counted_x), ("④o", "api_scan_o", "scan_o", SC.counted_o)):
         for f in list((state or {}).get(stk) or []) + list((((db or {}).get(dbk) or {}).get("flags") or {}).values()):
             try:
                 k = (f["mid"], f["kind"], f["side"])

@@ -127,6 +127,8 @@ def _pick(f, side_th):
         return {"h": f"{h} ชนะ", "d": "เสมอ", "a": f"{a} ชนะ"}.get(f["side"], f["side"]) + " (1X2)"
     if f["kind"] == "ouh":
         return f'{"สูง" if f["side"] == "a" else "ต่ำ"}ครึ่งแรก {f["line"]:g}'
+    if f["kind"] == "o05":                               # ④o ครึ่งแรก 0.5 (2 ม.ค. 2027)
+        return "สูงครึ่งแรก 0.5 (มีประตู)" if f["side"] == "a" else "ต่ำครึ่งแรก 0.5 (ไม่มีประตู)"
     return f'{side_th.get(("ou", f["side"]), f["side"])} {f["line"]:g}'
 
 

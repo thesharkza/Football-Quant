@@ -44,7 +44,8 @@ AS_NEED, AS_CLV, AS_Z = 40, 0.010, 2.0
 AS_CLOSE_MAX = 15               # ราคาปิดต้องดึงไม่เกินกี่นาทีก่อนเตะ (26 ธ.ค. 2026 เจ้าของสั่ง · แก้วิธีวัด เหมือน ⑤ ⑦ ⑧ ⑬ · ไม่ใช่เปลี่ยนกฎ)
 SIDE_TH = {("hdp", "a"): "เจ้าบ้าน", ("hdp", "b"): "ทีมเยือน", ("ou", "a"): "สูง", ("ou", "b"): "ต่ำ",
            ("hdph", "a"): "เจ้าบ้าน (ครึ่งแรก)", ("hdph", "b"): "ทีมเยือน (ครึ่งแรก)", ("ouh", "a"): "สูงครึ่งแรก", ("ouh", "b"): "ต่ำครึ่งแรก",
-           ("x12", "h"): "เจ้าบ้านชนะ (1X2)", ("x12", "d"): "เสมอ (1X2)", ("x12", "a"): "ทีมเยือนชนะ (1X2)"}
+           ("x12", "h"): "เจ้าบ้านชนะ (1X2)", ("x12", "d"): "เสมอ (1X2)", ("x12", "a"): "ทีมเยือนชนะ (1X2)",
+           ("o05", "a"): "สูงครึ่งแรก 0.5 (มีประตู)", ("o05", "b"): "ต่ำครึ่งแรก 0.5 (ไม่มีประตู)"}
 # ④h ราคาหลุดครึ่งแรก (31 ธ.ค. 2026 เจ้าของเลือก "สร้าง ④ ครึ่งแรก" สำหรับสเตปรวมทุกตลาด · เขียนก่อนเริ่มนับ ห้ามขยับ)
 #  · กฎเดียวกับ ④ รุ่น 4 ทุกข้อ แต่ใช้ตลาดแฮนดิแคปครึ่งแรก (hdph) และสูงต่ำครึ่งแรก (ouh) เส้นหลัก:
 #    ราคายุติธรรม = Pinnacle ตัดค่าต๋งแบบสัดส่วนที่เรตหลักครึ่งแรกของ Pinnacle · เจ้าอื่นที่เรตเดียวกัน ได้เปรียบ ≥ 2% และ ≤ 15%
@@ -66,11 +67,22 @@ AS_X_RV = "x1"
 AS_X_FROM = "2027-01-01 12:00"
 AS_X_MAX = 30
 X_SIDES = ("h", "d", "a")
+# ④o ราคาหลุดตลาดครึ่งแรก 0.5 (2 ม.ค. 2027 เจ้าของสั่ง "เริ่มทำ ④o เลยครับ" หลัง ⑭u/⑭up ไม่ผ่านที่ 150 ไม้ เพราะเกณฑ์ผลจริงต้องใช้ไม้มาก ·
+#    เขียนก่อนเริ่มนับ ห้ามขยับ · ⑭ ทุกตัวนับต่อตามเดิม)
+#  · กฎเดียวกับ ④ รุ่น 4 บนราคาสูง/ต่ำครึ่งแรกเรต 0.5 (snapshot "o05" = [เจ้า, น้ำสูง, น้ำต่ำ]) ทั้งสองฝั่ง:
+#    ราคายุติธรรม = Pinnacle ตัดค่าต๋งแบบสัดส่วน · เจ้าอื่นได้เปรียบ (1 + น้ำ) × โอกาสยุติธรรม − 1 ≥ 2% และ ≤ 15%
+#    ค่าต๋งของเจ้านั้นและของ Pinnacle ≥ 1.5% · คู่ละ 1 ไม้ · ก่อนเตะ 20 นาที – 12 ชม. · ≤ AS_O_MAX 30 ไม้/วัน
+#  · ราคาปิด ≤ 15 นาทีก่อนเตะเทียบ Pinnacle 0.5 (เรตตายตัว จึงวัด CLV ได้ทุกไม้ที่มี Pinnacle · ไม่มี = ไม่มีราคาปิด)
+#  · ผลจริงใช้สกอร์ครึ่งแรก (half) · นับไม้ที่เจอตั้งแต่ AS_O_FROM · ผ่าน = 40 ไม้ที่มี CLV · CLV เฉลี่ย ≥ +1% · z ≥ 2
+#  · state["api_scan_o"] · ผ่านแล้วจึงเข้าสเตป
+AS_O_RV = "o1"
+AS_O_FROM = "2027-01-02 12:00"
+AS_O_MAX = 30
 
 
 def base_kind(k):
     """hdph -> hdp · ouh -> ou (ใช้ตัดสินผล/ทิศเรต)"""
-    return {"hdph": "hdp", "ouh": "ou"}.get(k, k)
+    return {"hdph": "hdp", "ouh": "ou", "o05": "ou"}.get(k, k)
 
 
 def _fair(rows, L):
@@ -215,6 +227,67 @@ def find4x(snaps, sched, now, skips=None):
     return out
 
 
+def _o_probs(r):
+    """แถว o05 [เจ้า, น้ำสูง, น้ำต่ำ] -> (โอกาสยุติธรรมฝั่งสูง, ค่าต๋ง) หรือ None"""
+    try:
+        io, iu = 1 / (1 + float(r[1])), 1 / (1 + float(r[2]))
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return None
+    return io / (io + iu), io + iu - 1
+
+
+def find4o(snaps, sched, now, skips=None):
+    """④o: เจ้าที่ให้น้ำสูง/ต่ำครึ่งแรก 0.5 ดีกว่าราคายุติธรรม Pinnacle ≥ AS_EV4 -> [ไม้] เรียงได้เปรียบมากสุด"""
+    import livescore as LS
+    out = []
+    for mid, s in snaps.items():
+        m = sched.get(mid)
+        ko = LS.kick(m) if m else None
+        if ko is None:
+            continue
+        lead = (ko - now).total_seconds() / 60
+        if not (AS_MIN_LEAD <= lead <= AS_MAX_LEAD):
+            continue
+        rows = s.get("o05") or []
+        pin = next((r for r in rows if str(r[0]) == AS_PIN), None)
+        pp = _o_probs(pin) if pin else None
+        if not pp or pp[1] < AS_MARGIN_MIN:
+            continue
+        for r in rows:
+            if str(r[0]) == AS_PIN:
+                continue
+            bp = _o_probs(r)
+            if not bp:
+                continue
+            for side, w, p in (("a", float(r[1]), pp[0]), ("b", float(r[2]), 1 - pp[0])):
+                ev = (1 + w) * p - 1
+                if ev < AS_EV4:
+                    continue
+                why = "margin" if bp[1] < AS_MARGIN_MIN else "evmax" if ev > AS_EV_MAX else None
+                if why:
+                    if skips is not None:
+                        skips[why] = skips.get(why, 0) + 1
+                    continue
+                out.append({"rv": AS_O_RV, "half": True, "mid": mid, "kind": "o05", "side": side, "cid": r[0], "line": 0.5, "w": round(w, 3),
+                            "ev": round(ev, 4), "p": round(p, 4), "mg": round(bp[1], 4), "pw": [float(pin[1]), float(pin[2])],
+                            "n": len(rows), "at": now.strftime("%Y-%m-%d %H:%M"), "ko": ko.strftime("%Y-%m-%d %H:%M"),
+                            "name": f'{m.get("homeName", "")} v {m.get("awayName", "")}',
+                            "league": m.get("leagueShortName") or m.get("leagueName") or ""})
+    out.sort(key=lambda x: -x["ev"])
+    return out
+
+
+def _close4o(f, rows, now):
+    """ราคาปิดครึ่งแรก 0.5 เทียบ Pinnacle -> dict (ไม่มี Pinnacle = {"nopin": True})"""
+    t = now.strftime("%Y-%m-%d %H:%M")
+    pin = next((r for r in rows if str(r[0]) == AS_PIN), None)
+    pp = _o_probs(pin) if pin else None
+    if not pp:
+        return {"at": t, "nopin": True}
+    p = pp[0] if f["side"] == "a" else 1 - pp[0]
+    return {"at": t, "line": 0.5, "n": len(rows), "p": round(p, 4), "clv": round((1 + f["w"]) * p - 1, 4)}
+
+
 def _close4x(f, rows, now):
     """ราคาปิด 1X2 เทียบ Pinnacle -> dict (ไม่มี Pinnacle = {"nopin": True})"""
     t = now.strftime("%Y-%m-%d %H:%M")
@@ -272,15 +345,17 @@ def find(snaps, sched, now, prev=None, skips=None):
     return out
 
 
-def update(scan, snaps, sched, now, prev=None, half=False, x=False):
+def update(scan, snaps, sched, now, prev=None, half=False, x=False, o=False):
     """เพิ่มราคาหลุดใหม่ (ไม่เกิน AS_MAX/วัน · คู่ละ 1 ไม้) และอัปเดตราคาปิดของที่ติดตามอยู่ -> scan (dict ใน api_odds.json)
-    half=True -> ④h ครึ่งแรก (db["scan_h"]) · x=True -> ④x 1X2 (db["scan_x"])"""
+    half=True -> ④h ครึ่งแรก (db["scan_h"]) · x=True -> ④x 1X2 (db["scan_x"]) · o=True -> ④o ครึ่งแรก 0.5 (db["scan_o"])"""
     flags = scan.setdefault("flags", {})
     day = now.strftime("%Y-%m-%d")
     per_day = scan.setdefault("day", {})
     seen = {f["mid"] for f in flags.values()}
     sk = {}
-    if x:
+    if o:
+        found, cap = find4o(snaps, sched, now, sk), AS_O_MAX
+    elif x:
         found, cap = find4x(snaps, sched, now, sk), AS_X_MAX
     elif half:
         found, cap = find4(snaps, sched, now, sk, AS_H_KINDS), AS_H_MAX
@@ -307,6 +382,9 @@ def update(scan, snaps, sched, now, prev=None, half=False, x=False):
         rows = snaps[f["mid"]].get(f["kind"]) or []
         if f["kind"] == "x12":
             f["close"] = _close4x(f, rows, now)
+            continue
+        if f["kind"] == "o05":
+            f["close"] = _close4o(f, rows, now)
             continue
         if f.get("half") or (isinstance(f.get("rv"), int) and f["rv"] >= 4):   # รุ่น 4 / ④h: ราคาปิดเทียบ Pinnacle
             f["close"] = _close4(f, rows, now)
@@ -387,9 +465,13 @@ def counted_x(f):
     return f.get("rv") == AS_X_RV and f.get("at", "") >= AS_X_FROM
 
 
-def stats(done, half=False, x=False):
+def counted_o(f):
+    return f.get("rv") == AS_O_RV and f.get("at", "") >= AS_O_FROM
+
+
+def stats(done, half=False, x=False, o=False):
     """done = ไม้ที่เตะแล้ว (store.state["api_scan"] / ["api_scan_h"] เมื่อ half) -> สรุปตามเกณฑ์ (เฉพาะกฎรุ่นปัจจุบัน)"""
-    done = [f for f in done if (counted_x(f) if x else counted_h(f) if half else counted(f)) and f.get("close")]
+    done = [f for f in done if (counted_o(f) if o else counted_x(f) if x else counted_h(f) if half else counted(f)) and f.get("close")]
     for f in done:                                     # กันไว้อีกชั้น: ราคาปิดห่างเตะเกิน AS_CLOSE_MAX นาที ไม่นับ
         close_fix(f)
     same = [f["close"]["clv"] for f in done if "clv" in f["close"]]

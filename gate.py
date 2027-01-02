@@ -106,7 +106,7 @@ def _gen_bet(f):
         except Exception:  # noqa
             return None
     L = f.get("line") if f.get("line") is not None else (f.get("to") or [None])[0]
-    if L is None or f.get("kind") not in ("hdp", "ou", "hdph", "ouh"):
+    if L is None or f.get("kind") not in ("hdp", "ou", "hdph", "ouh", "o05"):
         return None
     try:
         return AR.bet(f, (f["kind"], L))
@@ -264,6 +264,7 @@ def table(history, state):
         import apiscan as SC
         api.append(("④h ราคาหลุดครึ่งแรก (API)", SC.AS_NEED, SC.stats(state.get("api_scan_h") or [], half=True)))
         api.append(("④x ราคาหลุดตลาด 1X2 (API)", SC.AS_NEED, SC.stats(state.get("api_scan_x") or [], x=True)))
+        api.append(("④o ราคาหลุดครึ่งแรก 0.5 (API)", SC.AS_NEED, SC.stats(state.get("api_scan_o") or [], o=True)))
     except Exception:  # noqa
         pass
     try:
