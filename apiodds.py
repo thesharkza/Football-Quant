@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-AO_VER = 64                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
+AO_VER = 65                      # เปลี่ยนเลขเมื่อแก้ลูปเบื้องหลัง -> เธรดรุ่นเก่าหยุด เธรดรุ่นใหม่เริ่มแทน (เซิร์ฟเวอร์โหลดโค้ดใหม่โดยไม่รีสตาร์ต)
 AO_FILE = "api_odds.json"
 # แพ็กเกจทดลอง (19 ธ.ค. 2026): 200 ครั้ง/วัน -> เรียกเฉพาะเมื่อจำเป็น (เดิมทุก 5 นาที = 288 ครั้ง/วัน เกินโควตา)
 REFRESH_GAP = 300               # วินาที: ปุ่ม 🔄 ค้นหาใหม่ (22 ธ.ค. 2026 เจ้าของขอ) กดได้ไม่ถี่กว่านี้ (กันเปลืองโควตา)
@@ -457,7 +457,8 @@ def cycle(data_dir, key, now=None):
                 pass
             try:                                       # 🧩 สเตปประจำวัน จากไม้ ④/④h ของระบบที่ผ่านเกณฑ์ (31 ธ.ค. 2026)
                 import stepbet as SB
-                SB.note(db, now, SB.load(data_dir))
+                _lv = SB.load(data_dir)
+                SB.note(db, now, {k: v for k, v in _lv.items() if not k.startswith("_")}, _lv.get("_books"))
             except Exception:  # noqa
                 pass
         try:                                           # ราคาขยับแรง (apimove · ไม่ใช้โควตาเพิ่ม)

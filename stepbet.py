@@ -50,6 +50,7 @@ def load(data_dir):
             LIVE.clear()
             LIVE.update(live_of(stt))
             LIVE["_bank"] = _bank(stt)
+            LIVE["_books"] = {str(x) for x in stt.get("my_books") or []} or None   # 🏦 เจ้าที่แทงได้ (2 ม.ค. 2027)
             _AT[0] = mt
     except (OSError, ValueError, AttributeError, TypeError):
         pass
@@ -69,8 +70,8 @@ def _ok(live, nm):
     return bool(v and v[0])
 
 
-def legs(db, now, live):
-    """ไม้ที่ยังไม่เตะของระบบที่ใช้ได้ -> [ขา] คู่ละ 1 ขา เรียงได้เปรียบมากสุด"""
+def legs(db, now, live, books=None):
+    """ไม้ที่ยังไม่เตะของระบบที่ใช้ได้ -> [ขา] คู่ละ 1 ขา เรียงได้เปรียบมากสุด · books = เจ้าที่แทงได้ (None = ทุกเจ้า · 2 ม.ค. 2027)"""
     import apiscan as SC
     t = now.strftime("%Y-%m-%d %H:%M")
     best = {}
@@ -79,6 +80,8 @@ def legs(db, now, live):
             continue
         for f in ((db.get(dbk) or {}).get("flags") or {}).values():
             if f.get("ko", "") <= t or f.get("ev") is None or not f.get("w"):
+                continue
+            if books is not None and str(f.get("cid")) not in books:
                 continue
             if not (SC.counted_o(f) if half == "o" else SC.counted_x(f) if half == "x" else SC.counted_h(f) if half else SC.counted(f)):
                 continue
@@ -102,15 +105,15 @@ def combo(lg):
     return {"odds": round(od, 3), "ev": round(ev, 4), "kelly": k, "frac": max(0.0, min(RB.RB_KELLY * k, RB.RB_CAP))}
 
 
-def fresh(db, now, live):
+def fresh(db, now, live, books=None):
     """ขาที่ยังไม่เคยอยู่ในสเตปใด (เจ้าของสั่ง 1 ม.ค. 2027: คู่หนึ่งอยู่ได้สเตปเดียว ไม่ใช้คู่ซ้ำข้ามใบ) · ≤ STEP_MAX"""
     used = set((db.get("step") or {}).get("used") or [])
-    return [x for x in legs(db, now, live) if x["key"] not in used][:STEP_MAX]
+    return [x for x in legs(db, now, live, books) if x["key"] not in used][:STEP_MAX]
 
 
-def note(db, now, live):
+def note(db, now, live, books=None):
     """ขาใหม่ที่ยังไม่อยู่ในสเตปใด ≥ STEP_MIN -> บันทึกสเตปใหม่จากขาใหม่ล้วน (แก้ db ในที่) -> สเตปใหม่หรือ None"""
-    lg = fresh(db, now, live)
+    lg = fresh(db, now, live, books)
     if len(lg) < STEP_MIN:
         return None
     sp = db.setdefault("step", {})

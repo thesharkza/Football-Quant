@@ -1081,6 +1081,29 @@ def _fx_ln(x):
     return "-" if x is None else f"{x:+g}" if isinstance(x, (int, float)) and x else str(x)
 
 
+def my_books_ui(stt):
+    """🏦 เจ้าที่แทงได้จริง (realbet · 2 ม.ค. 2027 เจ้าของสั่ง) -> state["my_books"]"""
+    import realbet as RB
+    import telebot as TB
+    import apiodds as AO
+    db_ = AO.load(DATA_DIR)
+    seen_ = {}
+    for _nm, dbk_, stk_ in RB.REAL_SYS:
+        for f in list(stt.get(stk_) or []) + list(((db_.get(dbk_) or {}).get("flags") or {}).values()):
+            c_ = str(f.get("cid") or "")
+            if c_ and c_ != "47":
+                seen_[c_] = seen_.get(c_, 0) + 1
+    cur_ = [str(x) for x in stt.get("my_books") or []]
+    opts_ = sorted(set(seen_) | set(cur_), key=lambda c: -seen_.get(c, 0))
+    pick_ = st.multiselect("🏦 เจ้าที่คุณแทงได้จริง (ว่าง = ทุกเจ้า)", opts_, default=[c for c in cur_ if c in opts_], key="rb_books",
+                           format_func=lambda c: f"{TB._book(c)} ({seen_.get(c, 0)} ไม้)")
+    if sorted(pick_) != sorted(cur_):
+        stt["my_books"] = pick_ or None
+        page_store().save()
+    st.caption("ใช้กรองแจ้งเตือน ④ ใน Telegram และขาสเตปเท่านั้น · ระบบยังเจอและนับทุกเจ้าเหมือนเดิม · "
+               "④ เลือกเจ้าที่ได้เปรียบสูงสุดของคู่ ถ้าเจ้านั้นไม่อยู่ในรายการ คู่นั้นจะไม่ถูกแจ้ง")
+
+
 def telegram_ui():
     """ตั้งค่าขั้นสูง: 📨 แจ้งเตือน Telegram (telebot · 22 ธ.ค. 2026 เจ้าของขอ)"""
     import telebot as TB
@@ -1118,6 +1141,7 @@ def telegram_ui():
             page_store().save()
         st.caption(("✅ " if ok_ else "⏸️ ") + why_ + f" · ไม้ ④ ที่ส่งตอนระบบผ่านจะขึ้นหัว 💵 ไม้จริง พร้อมเงินแนะนำ ¼ Kelly เพดาน {RB.RB_CAP:.0%} ของทุน "
                    "(Kelly = ได้เปรียบเทียบ Pinnacle ÷ น้ำ) · ถ้าด่านระยะยาวขึ้น ⛔ จะกลับเป็นไม้กระดาษเอง")
+        my_books_ui(stt)
     except Exception as e_:  # noqa
         st.caption(f"💵 คำนวณไม่ได้: {type(e_).__name__}")
     bad_ = TB.bad_of(stt)                              # 27 ธ.ค. 2026: ระบบ/ตลาดที่แพ้ราคาปิดชัด ไม่นับใน 🔥
@@ -1340,7 +1364,8 @@ def step_section(store_):
     c2_.metric("ชนะ / เสียบางส่วน / แพ้", f"{sm0_['win']} / {sm0_['part']} / {sm0_['lose']}")
     c3_.metric("กำไร (หน่วย)", f"{_pm(sm0_['profit'], 2)}")
     c4_.metric("ROI", "—" if sm0_["roi"] is None else f"{sm0_['roi']:+.0%}")
-    lg_ = SB.fresh(db_, now_, live_)              # ขาที่ยังไม่เคยอยู่ในสเตปใด (1 ม.ค. 2027: ไม่ใช้คู่ซ้ำข้ามใบ)
+    import realbet as RB
+    lg_ = SB.fresh(db_, now_, live_, RB.books_of(store_.state))   # ขาที่ยังไม่เคยอยู่ในสเตปใด (1 ม.ค. 2027) · เฉพาะเจ้าที่แทงได้ (2 ม.ค. 2027)
     log_ = store_.state.get("step_log") or []
     sm_ = SB.summary(log_)
     st.markdown("**🧩 สเตปประจำวัน** · ใช้เฉพาะไม้ของระบบที่ผ่านเกณฑ์: "
@@ -1367,6 +1392,10 @@ def step_section(store_):
                                         "ผล": "รอผล" if s_.get("pf") is None else f'×{s_["pay"]:.2f} ({_pm(s_["pf"], 2)})'} for s_ in log_[::-1][:60]]),
                          hide_index=True, use_container_width=True)
 
+    try:                                               # 📝 ไม้ที่แทงจริง (2 ม.ค. 2027)
+        real_bets_view(store_, db_, now_)
+    except Exception as e_:  # noqa
+        st.caption(f"📝 แสดงไม่ได้: {type(e_).__name__}: {str(e_)[:160]}")
     try:                                               # ⏳ ราคาหลุดอยู่ได้นานแค่ไหน (1 ม.ค. 2027)
         offlife_view(store_, db_)
     except Exception as e_:  # noqa
@@ -1404,6 +1433,58 @@ def step_section(store_):
                 st.caption("ยังไม่มีไม้ที่ยังไม่เตะ")
             if rh["rows"]:
                 st.caption(rtx_ + AR_text(rh["rows"]))
+
+def real_bets_view(store_, db_, now_):
+    """📝 ไม้ที่แทงจริง (realbet · 2 ม.ค. 2027 เจ้าของสั่ง): กดบันทึกน้ำที่ได้จริง -> วัดน้ำหายและกำไรจริง · แสดงผลเท่านั้น"""
+    import realbet as RB
+    import apiodds as AO
+    import pandas as pd
+    rows_ = RB.real_rows(store_.state, db_)
+    sm_ = RB.real_summary(rows_)
+    with st.expander(f"📝 ไม้ที่แทงจริง · {sm_['n']} ไม้ · มีผล {sm_['settled']} · กำไร {_pm(sm_['pf'], 2)} หน่วย"
+                     + (f" ({_pm(sm_['baht'], 0)} บาท)" if sm_["staked"] else ""), expanded=bool(rows_)):
+        st.caption("กดบันทึกหลังแทงจริง พร้อมน้ำที่ได้จริงและเงิน · ใช้วัดว่าน้ำจริงต่ำกว่าน้ำที่ระบบเจอแค่ไหน (น้ำหาย) และกำไร/CLV ที่น้ำจริง "
+                   "· ไม่เปลี่ยนกฎหรือเกณฑ์ของระบบใด")
+        op_ = RB.open_flags(db_, now_)
+        if op_:
+            lab_ = {i: f'{nm} · {f["ko"][5:]} · {f.get("name")} · {_leg_bet(f)} @{f["w"]:.2f} ({AO.book_label(f.get("cid"))})'
+                    for i, (nm, f) in enumerate(op_)}
+            with st.form("rb_form", clear_on_submit=True):
+                i_ = st.selectbox("ไม้ที่แทง (ยังไม่เตะ)", list(lab_), format_func=lambda i: lab_[i], key="rb_pick")
+                a_, b_, c_ = st.columns(3)
+                w_ = a_.number_input("น้ำที่ได้จริง (ฮ่องกง เช่น 0.95)", 0.01, 50.0, 0.90, 0.01, key="rb_w")
+                bt_ = b_.number_input("เงินที่แทง (บาท · 0 = ไม่ระบุ)", 0.0, 1e8, 0.0, 100.0, key="rb_baht")
+                bk_ = c_.text_input("เจ้าที่แทง (ว่าง = เจ้าที่ระบบเจอ)", "", key="rb_bk")
+                if st.form_submit_button("✅ บันทึกว่าแทงแล้ว"):
+                    nm_, f_ = op_[i_]
+                    RB.add_real(store_.state, nm_, f_, w_, bt_ or None, bk_.strip() or f_.get("cid"), now_)
+                    store_.save()
+                    st.success("บันทึกแล้ว")
+                    st.rerun()
+            st.caption("น้ำ 1X2 (④x) ให้กรอกเป็นราคายุโรป − 1 เช่น ราคา 3.40 กรอก 2.40")
+        else:
+            st.caption("ตอนนี้ไม่มีไม้ ④ ④h ④x ④o ที่ยังไม่เตะ")
+        if rows_:
+            c1_, c2_, c3_, c4_ = st.columns(4)
+            c1_.metric("ได้ / เสมอ / เสีย", f"{sm_['w']} / {sm_['d']} / {sm_['l']}")
+            c2_.metric("กำไร (หน่วย)", _pm(sm_["pf"], 2), help=f"ที่น้ำจริง · {sm_['settled']} ไม้ที่มีผล")
+            c3_.metric("น้ำหาย (ค่ากลาง)", "—" if sm_["slip"] is None else f"{sm_['slip']:+.3f}", help="น้ำจริง − น้ำที่ระบบเจอ (ติดลบ = ได้น้ำแย่กว่า)")
+            c4_.metric("CLV ที่น้ำจริง", "—" if sm_["clv_real"] is None else f"{sm_['clv_real']:+.2%}",
+                       help=(f"{sm_['n_clv']} ไม้ · CLV ที่น้ำระบบ {sm_['clv_sys']:+.2%}" if sm_["clv_sys"] is not None else ""))
+            st.dataframe(pd.DataFrame([{"บันทึก": r["at"][5:], "ระบบ": r["sys"], "เตะ": r["ko"][5:], "คู่": r.get("name"), "แทง": _leg_bet(r),
+                                        "เจ้า": AO.book_label(r["cid"]), "น้ำระบบ": f'{r["w_sys"]:.2f}', "น้ำจริง": f'{r["w_real"]:.2f}',
+                                        "น้ำหาย": f'{r["slip"]:+.2f}', "เงิน": "—" if not r.get("baht") else f'{r["baht"]:,.0f}',
+                                        "CLV น้ำจริง": "—" if r["clv_real"] is None else f'{r["clv_real"]:+.1%}',
+                                        "ผล": "รอผล" if r["pf"] is None else _pm(r["pf"], 2) + (f' ({_pm(r["pf_baht"], 0)} บ.)' if r.get("pf_baht") is not None else "")}
+                                       for r in rows_[::-1]]), hide_index=True, use_container_width=True)
+            with st.popover("🗑️ ลบไม้ที่บันทึกผิด"):
+                ids_ = st.multiselect("เลือกไม้", [r["id"] for r in rows_[::-1]], key="rb_del",
+                                      format_func=lambda i: next((f'{r["at"][5:]} {r.get("name")}' for r in rows_ if r["id"] == i), i))
+                if st.button("ลบ", key="rb_del_go", disabled=not ids_):
+                    RB.del_real(store_.state, ids_)
+                    store_.save()
+                    st.rerun()
+
 
 def offlife_view(store_, db_):
     """⏳ หลังระบบเจอราคาหลุด ราคาเดิมอยู่ได้อีกกี่นาที (offlife · คลังเส้นทางราคา 🛤️ · ดูประกอบ)"""
@@ -1490,8 +1571,9 @@ def api_compare_section(store_):
         import realbet as RB
         _live4, _why4 = RB.live4(store_.state)
         _bank4 = RB.bank_of(store_.state)
+        _bk4 = RB.books_of(store_.state)
     except Exception:  # noqa
-        RB, _live4, _why4, _bank4 = None, False, "", None
+        RB, _live4, _why4, _bank4, _bk4 = None, False, "", None, None
     if _live4:
         st.success("💵 " + _why4 + " · ไม้ ④ ด้านล่างเป็นไม้จริง (เงินแนะนำ ¼ Kelly เพดาน 2% ของทุน · ตรวจน้ำจริงก่อนแทง)")
     st.markdown("**🔎 ราคาหลุดตอนนี้** · เจ้าที่ให้ค่าน้ำดีกว่าราคายุติธรรมของ Pinnacle (เรตเดียวกัน ตัดค่าต๋งแล้ว) จนได้เปรียบ ≥ "
@@ -1507,7 +1589,8 @@ def api_compare_section(store_):
             "เทียบกับ": (f"Pinnacle {f['pw'][0]:.2f}/{f['pw'][1]:.2f}" if f.get("pw") else f"{f['n']} เจ้า"),
             "เจอเมื่อ": f["at"][11:],
             **({"💰 เงินแนะนำ": (lambda s_: "—" if not s_ else f'{s_["frac"]:.1%}' + (f' ≈ {s_["baht"]:,} บ.' if s_["baht"] else ""))(RB.stake(f, _bank4))}
-               if _live4 else {})} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
+               if _live4 else {}),
+            **({"🏦 แทงได้": "✅" if RB.book_ok(f["cid"], _bk4) else "—"} if _bk4 else {})} for f in _by_ko(fl)]), hide_index=True, use_container_width=True)
     else:
         st.caption("ยังไม่มี (สแกนทุกครั้งที่ดึงราคา อย่างน้อยทุก 90 นาที เมื่อแอปตื่นอยู่)")
     import apiresult as AR
@@ -1543,6 +1626,19 @@ def api_compare_section(store_):
             st.caption(SS.caption_e4(store_.state))
         except Exception:  # noqa
             pass
+        try:                                           # 🏦 ผล ④ แยกตามเจ้า (2 ม.ค. 2027 · ดูประกอบ)
+            import realbet as RB_
+            _bb = []
+            for _c, _fl in RB_.by_book(r_scan["rows"]):
+                _n, _m, _z = SC.mzn([f["close"]["clv"] for f in _fl if "clv" in (f.get("close") or {})])
+                _bb.append({"เจ้า": AO.book_label(_c), "ไม้": len(_fl), "มี CLV": _n, "CLV เฉลี่ย": "—" if _m is None else f"{_m:+.2%}",
+                            "z": "—" if _z is None else f"{_z:+.1f}", "ได้เปรียบตอนเจอ (เฉลี่ย)": f'{sum(f["ev"] for f in _fl) / len(_fl):+.1%}',
+                            "ผลจริง": AR.text(AR.summary(_fl, AR.line_scan))})
+            if _bb:
+                st.markdown("**🏦 แยกตามเจ้า** (ดูประกอบ ไม่อยู่ในเกณฑ์ · ไม้น้อยต่อเจ้า อย่าเพิ่งสรุป)")
+                st.dataframe(pd.DataFrame(_bb), hide_index=True, use_container_width=True)
+        except Exception as e_:  # noqa
+            st.caption(f"🏦 แยกตามเจ้าไม่ได้: {type(e_).__name__}")
         _sp = SC.pin_split(r_scan["rows"])
         if any(g[1] for g in _sp):
             _rw = []

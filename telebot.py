@@ -191,6 +191,8 @@ def items(db, now):
         if f.get("ko", "") <= t or f.get("rv") != SC.AS_RV:
             continue
         import realbet as RB                           # 💵 ไม้จริง เมื่อ ④ ผ่านเกณฑ์ (30 ธ.ค. 2026)
+        if not RB.book_ok(f.get("cid"), RB.LIVE.get("books")):
+            continue                                   # 🏦 เจ้าที่แทงไม่ได้ (2 ม.ค. 2027) · ไม่ทำเครื่องหมายส่ง เพิ่มเจ้าทีหลังก็ยังส่งได้
         _live = RB.LIVE.get("ok")
         out[f's|{f.get("mid")}|{f["kind"]}|{f["side"]}|{f.get("cid")}'] = (f["ko"], _card(
             "💵 ④ ไม้จริง · ระบบผ่านเกณฑ์" if _live else "🔎 ④ ราคาหลุด", f,
