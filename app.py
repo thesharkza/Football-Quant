@@ -1380,9 +1380,15 @@ def step_section(store_):
                   "ลงทะเบียน 1 ม.ค. 2027 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้ตลาด 1X2 (เจ้าบ้านชนะ/เสมอ/เยือนชนะ): ราคายุติธรรม = ราคา 1X2 ของ Pinnacle "
                   f"ตัดค่าต๋ง 3 ทาง · เจ้าอื่นได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
                   f"≤ {SC.AS_X_MAX} ไม้/วัน · ผล 90 นาที · ผ่าน = ไม้ที่มีราคาปิด Pinnacle ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป",
-                  "ผลจริง: ")):
+                  "ผลจริง: "),
+                 ("o", "api_scan_o", "scan_o", f"④o ราคาหลุดครึ่งแรก 0.5 (นับตั้งแต่ {SC.AS_O_FROM})",
+                  "ลงทะเบียน 2 ม.ค. 2027 ก่อนเริ่มนับ · กฎเดียวกับ ④ รุ่น 4 แต่ใช้ตลาดสูง/ต่ำครึ่งแรกเรต 0.5 ทั้งสองฝั่ง: ราคายุติธรรม = Pinnacle 0.5 "
+                  f"ตัดค่าต๋ง · เจ้าอื่นได้เปรียบ {SC.AS_EV4:.0%}–{SC.AS_EV_MAX:.0%} · ค่าต๋ง ≥ {SC.AS_MARGIN_MIN:.1%} · คู่ละ 1 ไม้ · "
+                  f"≤ {SC.AS_O_MAX} ไม้/วัน · ผลใช้สกอร์ครึ่งแรก · ผ่าน = ไม้ที่มีราคาปิด Pinnacle ≥ {SC.AS_NEED} · CLV ≥ +1% · z ≥ 2 · ผ่านแล้วจึงเข้าสเตป "
+                  "· วัดด้วย CLV แทนผลจริง (⑭ ต้องใช้ไม้หลายพัน) · ⑭ ทุกตัวนับต่อตามเดิม",
+                  "ผลจริง (สกอร์ครึ่งแรก): ")):
         md_, stk_, dbk_, ttl_, cap_, rtx_ = cfg_
-        rh = SC.stats(store_.state.get(stk_) or [], half=md_ == "h", x=md_ == "x")
+        rh = SC.stats(store_.state.get(stk_) or [], half=md_ == "h", x=md_ == "x", o=md_ == "o")
         with st.expander(f"{ttl_} · {rh['verdict']}"):
             st.caption(cap_)
             st.dataframe(_crit_df(rh["crit"]), hide_index=True, use_container_width=True)
@@ -1414,7 +1420,7 @@ def offlife_view(store_, db_):
             st.caption("ยังไม่มีไม้ที่มีเส้นทางราคาในคลัง")
             return
         tb = []
-        for nm in ("ทั้งหมด", "④", "④h", "④x"):
+        for nm in ("ทั้งหมด", "④", "④h", "④x", "④o"):
             sub = rs if nm == "ทั้งหมด" else [r for r in rs if r["sys"] == nm]
             if not sub:
                 continue

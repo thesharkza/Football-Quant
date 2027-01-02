@@ -98,7 +98,7 @@ def bet(f, kind_line):
     if not isinstance(res, list) or w is None:
         return None
     kind, L = kind_line
-    kind = {"hdph": "hdp", "ouh": "ou"}.get(kind, kind)     # ④h ครึ่งแรก (res = สกอร์ครึ่งแรก)
+    kind = {"hdph": "hdp", "ouh": "ou", "o05": "ou"}.get(kind, kind)     # ④h ครึ่งแรก · ④o ครึ่งแรก 0.5 (res = สกอร์ครึ่งแรก)
     hg, ag = res
     if kind == "x12":                                    # ④x 1X2 (1 ม.ค. 2027) · ผล 90 นาที · ชนะได้น้ำ แพ้เสียทุน
         won = {"h": hg > ag, "d": hg == ag, "a": hg < ag}.get(f["side"])

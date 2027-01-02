@@ -15,7 +15,8 @@ STEP_MIN = 2
 STEP_MAX = 4
 STEP_DAY_MAX = 8
 STEP_KEEP = 200                 # สเตปที่เก็บใน state["step_log"]
-SYS = (("④", "scan", "api_scan", False), ("④h", "scan_h", "api_scan_h", True), ("④x", "scan_x", "api_scan_x", "x"))   # ④x 1X2 (1 ม.ค. 2027)
+SYS = (("④", "scan", "api_scan", False), ("④h", "scan_h", "api_scan_h", True), ("④x", "scan_x", "api_scan_x", "x"),
+       ("④o", "scan_o", "api_scan_o", "o"))   # ④x 1X2 (1 ม.ค. 2027) · ④o ครึ่งแรก 0.5 (2 ม.ค. 2027)
 LIVE = {}                       # {"④": (ok, why), "④h": (ok, why)}
 _AT = [None]
 
@@ -27,7 +28,7 @@ def live_of(state):
     out = {}
     for nm, _db, key, half in SYS:
         try:
-            r = SC.stats((state or {}).get(key) or [], half=half is True, x=half == "x")
+            r = SC.stats((state or {}).get(key) or [], half=half is True, x=half == "x", o=half == "o")
             if not str(r.get("verdict") or "").startswith("ผ่าน"):
                 out[nm] = (False, f'{nm} ยังไม่ผ่านเกณฑ์ ({r.get("n") or 0}/{SC.AS_NEED})')
                 continue
@@ -79,11 +80,11 @@ def legs(db, now, live):
         for f in ((db.get(dbk) or {}).get("flags") or {}).values():
             if f.get("ko", "") <= t or f.get("ev") is None or not f.get("w"):
                 continue
-            if not (SC.counted_x(f) if half == "x" else SC.counted_h(f) if half else SC.counted(f)):
+            if not (SC.counted_o(f) if half == "o" else SC.counted_x(f) if half == "x" else SC.counted_h(f) if half else SC.counted(f)):
                 continue
             x = {"sys": nm, "key": f'{f["mid"]}:{f["kind"]}:{f["side"]}', "mid": f["mid"], "kind": f["kind"], "side": f["side"],
                  "line": f["line"], "w": f["w"], "ev": f["ev"], "cid": f.get("cid"), "ko": f["ko"], "name": f.get("name"),
-                 "league": f.get("league"), **({"half": True} if half is True else {})}
+                 "league": f.get("league"), **({"half": True} if half in (True, "o") else {})}
             if f["mid"] not in best or x["ev"] > best[f["mid"]]["ev"]:
                 best[f["mid"]] = x
     return sorted(best.values(), key=lambda x: -x["ev"])
